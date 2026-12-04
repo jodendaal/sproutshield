@@ -5,22 +5,22 @@
 [![Web / Server CI](https://github.com/jodendaal/sproutshield/actions/workflows/web.yml/badge.svg)](https://github.com/jodendaal/sproutshield/actions/workflows/web.yml)
 [![GitHub Pages](https://img.shields.io/badge/Website-sproutshield.github.io%2Fsproutshield-10b981)](https://jodendaal.github.io/sproutshield/)
 
-> **Grow safe. Stay connected.**
+> **Stay safe online. Together.**
 
-SproutShield is a **free, open-source parental control platform** for Android and Windows. It helps families set healthy digital boundaries — screen-time limits, app blocking, web filtering, location awareness, and on-device risk alerts — while keeping the child's data as local and transparent as possible.
+SproutShield is a **free, open-source family safety, parental control, and scam protection platform** for Android and Windows. It helps protect **children, teens, elderly relatives, and anyone who wants a privacy-first safety net online** — with app/web blocking, screen-time insights, Scam Shield warnings, location awareness, and on-device risk detection — without spying on private messages.
 
-This project started as a self-hostable, auditable alternative to apps like [Bark](https://www.bark.us). Instead of routing all of your child's messages and browsing history through a third-party cloud, SproutShield enforces rules **on the device** and only sends the minimum necessary data to the parent dashboard or optional self-hosted server.
+This project started as a self-hostable, auditable alternative to apps like [Bark](https://www.bark.us), and has grown to also protect elderly family members and adults from online scams (gift-card urgency, "Hi mum" impersonation, fake tax/safe-account threats, and remote-access traps like AnyDesk/TeamViewer). Rules and ML models run **on the device** first, with optional ephemeral server-side LLM triage that analyses suspicious text in memory only and **never stores or displays raw messages**.
 
-**Core belief:** Parental safety software should be free. Every family deserves protection online, regardless of income.
+**Core belief:** Online safety and scam protection should be free. Every family deserves protection online, regardless of income.
 
 ---
 
 ## 🚀 What we're building
 
-- **Child Android app** — native Kotlin + Jetpack Compose that lives on the child's device and enforces rules locally.
-- **Child Windows agent** — C# / .NET 8 Windows Service + WPF tray app with UI Automation text analysis and web/app blocking.
-- **Parent dashboard** — Next.js web app for managing family devices, viewing alerts, and tracking location.
-- **Optional sync server + LLM stack** — FastAPI backend with Docker Compose profiles for local Ollama or LiteLLM-powered risk analysis.
+- **Android app** — native Kotlin + Jetpack Compose with on-device ONNX risk detection, Scam Shield warnings, app/website blocking, "My Activity" screen-time view, and Parent/Carer PIN lock.
+- **Windows agent** — C# / .NET 8 Windows Service + WPF tray app with UI Automation text analysis, Scam Shield warnings, app/hosts blocking, "My Activity" category charts, Parent PIN lock, and a self-healing watchdog.
+- **Family dashboard** — Next.js web app supporting Child, Teen, and Elder/Adult profiles, per-device policies, usage charts, location map, and redacted safety alerts.
+- **Self-hosted server + optional ephemeral AI** — FastAPI backend with Docker Compose profiles for local Ollama or LiteLLM triage (zero persistence of raw content).
 
 ## 🐳 Quick start
 
@@ -78,13 +78,12 @@ See [docs/HOSTING_OPTIONS.md](./docs/HOSTING_OPTIONS.md) for a full comparison a
 
 | Layer | Technology |
 |---|---|
-| Child app | Kotlin, Jetpack Compose, Room, AccessibilityService, VpnService |
-| Parent dashboard | Next.js 15, React, TypeScript, Tailwind CSS |
-| Backend | FastAPI, SQLite |
-| Real-time | WebSocket / Server-Sent Events |
-| On-device ML | TensorFlow Lite / ML Kit |
-| Local LLM | Ollama (Docker) |
-| External LLM gateway | LiteLLM (optional Docker) |
+| Android app | Kotlin, Jetpack Compose, Room, AccessibilityService, UsageStatsManager |
+| Windows agent | C# / .NET 8 Windows Service, WPF Tray App, UI Automation |
+| Family dashboard | Next.js 15, React, TypeScript, AG Grid |
+| Backend | FastAPI, SQLAlchemy, SQLite |
+| On-device ML | ONNX Runtime (Lighthouse Keeper + MiniLMv2 toxicity + Scam Shield patterns) |
+| Ephemeral AI triage | Optional Ollama (local Docker) or LiteLLM gateway |
 | CI/CD | GitHub Actions |
 
 ## 🤝 Contributing
