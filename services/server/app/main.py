@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect, text
 
-from app.api.v1 import alerts, auth, devices, families, llm
+from app.api.v1 import alerts, auth, devices, families, llm, updates
 from app.core.config import settings
 from app.db.base import Base, check_database_connection, engine
 
@@ -75,14 +75,19 @@ async def lifespan(app: FastAPI):
 
 
 def _ensure_alert_columns() -> None:
-    """Idempotently add newly introduced Alert columns to existing databases."""
+    """Idempotently add newly introduced columns to existing databases."""
     inspector = inspect(engine)
-    if "alerts" not in inspector.get_table_names():
-        return
-    existing = {col["name"] for col in inspector.get_columns("alerts")}
-    if "app_name" not in existing:
-        with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE alerts ADD COLUMN app_name VARCHAR"))
+    tables = set(inspector.get_table_names())
+    if "alerts" in tables:
+        existing = {col["name"] for col in inspector.get_columns("alerts")}
+        if "app_name" not in existing:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE alerts ADD COLUMN app_name VARCHAR"))
+    if "devices" in tables:
+        existing = {col["name"] for col in inspector.get_columns("devices")}
+        if "app_version" not in existing:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN app_version VARCHAR"))
 
 
 # ---------------------------------------------------------------------------
@@ -124,3 +129,4 @@ app.include_router(families.router, prefix="/api/v1")
 app.include_router(devices.router, prefix="/api/v1")
 app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(llm.router, prefix="/api/v1")
+app.include_router(updates.router, prefix="/api/v1")

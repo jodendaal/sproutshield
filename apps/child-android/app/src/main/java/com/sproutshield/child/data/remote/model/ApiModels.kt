@@ -44,7 +44,8 @@ data class MlSettingsDto(
     @SerializedName("llm_pre_threshold") val llmPreThreshold: Float? = null,
     @SerializedName("llm_include_screenshot") val llmIncludeScreenshot: Boolean? = null,
     @SerializedName("llm_suppress_false_positives") val llmSuppressFalsePositives: Boolean? = null,
-    @SerializedName("llm_cooldown_seconds") val llmCooldownSeconds: Int? = null
+    @SerializedName("llm_cooldown_seconds") val llmCooldownSeconds: Int? = null,
+    @SerializedName("auto_update_mode") val autoUpdateMode: String? = null
 )
 
 data class PolicyRuleDto(
@@ -110,4 +111,17 @@ data class AppUsagePayloadDto(
 data class UsageIngestResponse(
     val received: Boolean,
     val count: Int = 0
+)
+
+data class UpdateManifestDto(
+    val platform: String,
+    @SerializedName("latest_version") val latestVersion: String,
+    @SerializedName("min_supported_version") val minSupportedVersion: String,
+    @SerializedName("current_version") val currentVersion: String? = null,
+    @SerializedName("update_available") val updateAvailable: Boolean,
+    val required: Boolean,
+    @SerializedName("download_url") val downloadUrl: String? = null,
+    val sha256: String? = null,
+    @SerializedName("release_url") val releaseUrl: String? = null,
+    @SerializedName("release_notes") val releaseNotes: String? = null
 )

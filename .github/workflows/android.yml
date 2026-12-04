@@ -45,7 +45,11 @@ jobs:
         run: bash ../../scripts/fetch-keeper.sh
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: |
+          APP_VER=$(grep -oP '(?<=<Version>)[^<]+' ../child-windows/Directory.Build.props || echo "0.1.0")
+          IFS='.' read -r MAJ MIN PAT <<< "$APP_VER"
+          VER_CODE=$(( ${MAJ:-0} * 10000 + ${MIN:-1} * 100 + ${PAT:-0} ))
+          gradle assembleDebug -PversionName="$APP_VER" -PversionCode="$VER_CODE"
 
       - name: Run unit tests
         run: gradle testDebugUnitTest

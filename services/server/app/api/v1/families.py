@@ -78,6 +78,7 @@ def get_family_details(
                 "id": d.id,
                 "name": d.name,
                 "platform": d.platform,
+                "app_version": d.app_version,
                 "child_user_id": d.child_user_id,
                 "is_paired": bool(d.access_token_hash),
                 "last_check_in": d.last_check_in.isoformat() if d.last_check_in else None,

@@ -52,4 +52,7 @@ public sealed class MlSettings
 
     [JsonPropertyName("llm_cooldown_seconds")]
     public int LlmCooldownSeconds { get; set; } = 30;
+
+    [JsonPropertyName("auto_update_mode")]
+    public string AutoUpdateMode { get; set; } = "all";
 }

@@ -72,6 +72,7 @@ class Device(Base):
     child_user_id = Column(String, ForeignKey("users.id"), nullable=True)
     name = Column(String, nullable=False)
     platform = Column(String, nullable=False, default="android")
+    app_version = Column(String, nullable=True)
     pairing_code = Column(String, unique=True, index=True, nullable=True)
     pairing_code_expires_at = Column(DateTime, nullable=True)
     access_token_hash = Column(String, unique=True, index=True, nullable=True)

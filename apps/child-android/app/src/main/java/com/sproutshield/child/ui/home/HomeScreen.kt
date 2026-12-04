@@ -57,10 +57,12 @@ import androidx.compose.ui.unit.dp
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.remote.model.AlertRequest
+import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.repository.ChildRepository
 import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.ITextRiskAnalyzer
 import com.sproutshield.child.service.AlertReporter
+import com.sproutshield.child.service.AppUpdater
 import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ScreenTimeTracker
@@ -104,6 +106,10 @@ fun HomeScreen(
     var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
     var showDiagnostics by remember { mutableStateOf(false) }
 
+    var updateManifest by remember { mutableStateOf<UpdateManifestDto?>(null) }
+    var isUpdating by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+
     var syncStatus by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf("") }
@@ -121,6 +127,14 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) {
         refreshUsage(1)
+        val mode = PolicyCache.current().mlSettings.autoUpdateMode
+        if (mode != "off") {
+            repository.getLatestUpdate().onSuccess { manifest ->
+                if (manifest.updateAvailable && (mode == "all" || manifest.required)) {
+                    updateManifest = manifest
+                }
+            }
+        }
         analyzer = withContext(Dispatchers.IO) {
             CompositeTextRiskAnalyzer.create(context)
         }
@@ -266,6 +280,22 @@ fun HomeScreen(
             ) {
                 Text(
                     text = "\u26a0 $it is blocked by your family policy.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        if (updateManifest?.required == true) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                Text(
+                    text = "Update required (v${updateManifest?.latestVersion}). Please open Parent Settings to install the update.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier.padding(12.dp)
@@ -596,6 +626,64 @@ fun HomeScreen(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    updateManifest?.let { manifest ->
+                        if (manifest.updateAvailable) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                Text(
+                                    text = if (manifest.required) {
+                                        "Required update available: v${manifest.latestVersion}"
+                                    } else {
+                                        "Update available: v${manifest.latestVersion}"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (manifest.required) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                                Button(
+                                    onClick = {
+                                        if (!AppUpdater.canRequestPackageInstalls(context)) {
+                                            updateStatus = "Enable 'Allow from this source', then tap Update again."
+                                            context.startActivity(AppUpdater.installPermissionIntent(context))
+                                            return@Button
+                                        }
+                                        isUpdating = true
+                                        updateStatus = "Downloading & verifying v${manifest.latestVersion}…"
+                                        scope.launch {
+                                            AppUpdater.downloadAndLaunchInstaller(context, manifest)
+                                                .onSuccess { updateStatus = "Installer opened." }
+                                                .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
+                                            isUpdating = false
+                                        }
+                                    },
+                                    enabled = !isUpdating,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (isUpdating) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .padding(end = 8.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    }
+                                    Text("Download & Install v${manifest.latestVersion}")
+                                }
+                                updateStatus?.let {
+                                    Text(
+                                        text = it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

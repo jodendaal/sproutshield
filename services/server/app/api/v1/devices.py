@@ -460,6 +460,10 @@ def check_in(
     now = utc_now()
     device.last_check_in = now
 
+    reported_version = (request.headers.get("X-SproutShield-Version") or "").strip().lstrip("vV")
+    if reported_version:
+        device.app_version = reported_version[:32]
+
     latest = device.locations[-1] if device.locations else None
     has_recent_location = (
         latest is not None

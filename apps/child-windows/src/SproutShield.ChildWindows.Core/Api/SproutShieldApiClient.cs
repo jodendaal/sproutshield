@@ -152,6 +152,33 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
                ?? new List<AppUsageAggregate>();
     }
 
+    public async Task<UpdateManifest?> GetLatestUpdateAsync(
+        string platform,
+        string currentVersion,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await SendAuthorizedAsync(
+                HttpMethod.Get,
+                $"/api/v1/updates/latest?platform={Uri.EscapeDataString(platform)}&current_version={Uri.EscapeDataString(currentVersion)}",
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Update check failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<UpdateManifest>(JsonOptions, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Update check error");
+            return null;
+        }
+    }
+
     public async Task<AlertResponse?> PostAlertAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken = default)
     {
         var response = await SendAuthorizedAsync(
@@ -211,12 +238,21 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return trimmed;
     }
 
+    public static readonly string ClientVersion = ResolveClientVersion();
+
+    private static string ResolveClientVersion()
+    {
+        var ver = typeof(SproutShieldApiClient).Assembly.GetName().Version;
+        return ver is null ? "0.1.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
+    }
+
     private async Task<HttpResponseMessage> SendAuthorizedAsync(
         HttpMethod method,
         string relativePath,
         CancellationToken cancellationToken)
     {
         var request = new HttpRequestMessage(method, MakeUri(relativePath));
+        request.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
 
         if (!string.IsNullOrEmpty(_accessToken))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
@@ -232,6 +268,7 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
     {
         var request = new HttpRequestMessage(method, MakeUri(relativePath));
         request.Content = JsonContent.Create(body, options: JsonOptions);
+        request.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
 
         if (!string.IsNullOrEmpty(_accessToken))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);

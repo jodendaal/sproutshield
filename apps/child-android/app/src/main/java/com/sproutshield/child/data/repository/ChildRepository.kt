@@ -17,6 +17,7 @@ import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -167,6 +168,19 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
+    /** Check if a newer Android APK release is available. */
+    suspend fun getLatestUpdate(): Result<UpdateManifestDto> =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = api.getLatestUpdate("android", BuildConfig.VERSION_NAME)
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "getLatestUpdate failed", e)
+                Result.failure(e)
+            }
+        }
+
     /** Convenience helper to report a simple alert without building a request object. */
     suspend fun reportAlert(category: String, severity: String, summary: String, details: String? = null) =
         sendAlert(AlertRequest(category, severity, summary, details))
@@ -210,6 +224,12 @@ class ChildRepository private constructor(context: Context) {
                 }
             }
             val client = OkHttpClient.Builder()
+                .addInterceptor { chain ->
+                    val req = chain.request().newBuilder()
+                        .header("X-SproutShield-Version", BuildConfig.VERSION_NAME)
+                        .build()
+                    chain.proceed(req)
+                }
                 .addInterceptor(logging)
                 .build()
 

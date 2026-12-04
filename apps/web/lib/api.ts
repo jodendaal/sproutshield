@@ -214,7 +214,27 @@ export const api = {
   getLlmStatus: () => fetchJson("/api/v1/llm/status") as Promise<LlmStatus>,
   testLlmConnection: () =>
     fetchJson("/api/v1/llm/test", { method: "POST" }) as Promise<LlmTestResult>,
+
+  // Updates
+  getLatestUpdate: (platform: "windows" | "android", currentVersion?: string) => {
+    const query = new URLSearchParams({ platform });
+    if (currentVersion) query.set("current_version", currentVersion);
+    return fetchJson(`/api/v1/updates/latest?${query.toString()}`) as Promise<UpdateManifest>;
+  },
 };
+
+export interface UpdateManifest {
+  platform: string;
+  latest_version: string;
+  min_supported_version: string;
+  current_version: string | null;
+  update_available: boolean;
+  required: boolean;
+  download_url: string | null;
+  sha256: string | null;
+  release_url: string | null;
+  release_notes: string | null;
+}
 
 export interface LlmStatus {
   enabled: boolean;
@@ -252,6 +272,7 @@ export interface MlSettings {
   llm_include_screenshot?: boolean;
   llm_suppress_false_positives?: boolean;
   llm_cooldown_seconds?: number;
+  auto_update_mode?: "all" | "required_only" | "off";
 }
 
 export interface Policy {
@@ -272,6 +293,7 @@ export interface Family {
     id: string;
     name: string;
     platform: string;
+    app_version?: string | null;
     child_user_id?: string;
     is_paired?: boolean;
     last_check_in?: string;

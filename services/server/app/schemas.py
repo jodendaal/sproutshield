@@ -42,6 +42,7 @@ class DeviceOut(BaseModel):
     id: str
     name: str
     platform: str
+    app_version: str | None = None
     created_at: datetime
     is_paired: bool = False
     last_check_in: datetime | None = None
@@ -83,6 +84,7 @@ class MlSettings(BaseModel):
     llm_include_screenshot: bool = False
     llm_suppress_false_positives: bool = True
     llm_cooldown_seconds: int = Field(30, ge=5, le=300)
+    auto_update_mode: Literal["all", "required_only", "off"] = "all"
 
 
 class DeviceTriageRequest(BaseModel):

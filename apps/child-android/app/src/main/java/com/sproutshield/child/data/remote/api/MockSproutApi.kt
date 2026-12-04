@@ -11,6 +11,7 @@ import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.PolicyRuleDto
+import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
 import java.util.UUID
@@ -120,5 +121,21 @@ class MockSproutApi : SproutApi {
         request: AppUsagePayloadDto
     ): Response<UsageIngestResponse> {
         return Response.success(UsageIngestResponse(received = true, count = request.entries.size))
+    }
+
+    override suspend fun getLatestUpdate(
+        platform: String,
+        currentVersion: String
+    ): Response<UpdateManifestDto> {
+        return Response.success(
+            UpdateManifestDto(
+                platform = platform,
+                latestVersion = currentVersion,
+                minSupportedVersion = currentVersion,
+                currentVersion = currentVersion,
+                updateAvailable = false,
+                required = false
+            )
+        )
     }
 }

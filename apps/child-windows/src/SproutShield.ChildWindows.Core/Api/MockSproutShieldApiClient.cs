@@ -114,4 +114,20 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
             new AppUsageAggregate { ProcessName = "discord", TotalSeconds = 1200, Sessions = 3 },
         });
     }
+
+    public Task<UpdateManifest?> GetLatestUpdateAsync(
+        string platform,
+        string currentVersion,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<UpdateManifest?>(new UpdateManifest
+        {
+            Platform = platform,
+            LatestVersion = currentVersion,
+            MinSupportedVersion = currentVersion,
+            CurrentVersion = currentVersion,
+            UpdateAvailable = false,
+            Required = false,
+        });
+    }
 }

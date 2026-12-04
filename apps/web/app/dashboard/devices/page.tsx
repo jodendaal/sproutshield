@@ -3,11 +3,21 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Settings, BarChart3, Trash2, Copy, Check, Plus } from "lucide-react";
-import { api, Family } from "@/lib/api";
+import { api, Family, UpdateManifest } from "@/lib/api";
 import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
 
 export default function DevicesPage() {
   const [family, setFamily] = useState<Family | null>(null);
+  const [latestUpdates, setLatestUpdates] = useState<Record<string, UpdateManifest>>({});
   const [deviceName, setDeviceName] = useState("");
   const [platform, setPlatform] = useState("android");
   const [childUserId, setChildUserId] = useState("");
@@ -40,6 +50,15 @@ export default function DevicesPage() {
       }
     }
     load();
+    Promise.all([
+      api.getLatestUpdate("windows").catch(() => null),
+      api.getLatestUpdate("android").catch(() => null),
+    ]).then(([win, andr]) => {
+      const map: Record<string, UpdateManifest> = {};
+      if (win) map.windows = win;
+      if (andr) map.android = andr;
+      setLatestUpdates(map);
+    });
   }, []);
 
   async function generateCode(e: React.FormEvent) {
@@ -199,7 +218,34 @@ export default function DevicesPage() {
                           ))}
                         </select>
                       </td>
-                      <td>{formatPlatform(device.platform)}</td>
+                      <td>
+                        {formatPlatform(device.platform)}
+                        {device.app_version && (
+                          <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.15rem" }}>
+                            v{device.app_version}
+                            {(() => {
+                              const manifest = latestUpdates[device.platform.toLowerCase()];
+                              if (!manifest?.latest_version) return null;
+                              if (compareSemver(device.app_version, manifest.latest_version) >= 0) return null;
+                              const required = compareSemver(device.app_version, manifest.min_supported_version) < 0;
+                              return (
+                                <>
+                                  {" "}
+                                  <a
+                                    href={manifest.release_url || manifest.download_url || "#"}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={`badge ${required ? "badge-red" : "badge-amber"}`}
+                                    style={{ textDecoration: "none" }}
+                                  >
+                                    {required ? `Update required (v${manifest.latest_version})` : `v${manifest.latest_version} available`}
+                                  </a>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
                           {device.is_paired ? "paired" : "pending"}

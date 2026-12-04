@@ -105,7 +105,8 @@ data class MlSettings(
     val llmPreThreshold: Float = 0.5f,
     val llmIncludeScreenshot: Boolean = false,
     val llmSuppressFalsePositives: Boolean = true,
-    val llmCooldownSeconds: Int = 30
+    val llmCooldownSeconds: Int = 30,
+    val autoUpdateMode: String = "all"
 )
 
 /**
@@ -218,7 +219,8 @@ fun PolicyResponse.toPolicy(): Policy {
             llmPreThreshold = (dto.llmPreThreshold ?: 0.5f).coerceIn(0f, 1f),
             llmIncludeScreenshot = dto.llmIncludeScreenshot ?: false,
             llmSuppressFalsePositives = dto.llmSuppressFalsePositives ?: true,
-            llmCooldownSeconds = (dto.llmCooldownSeconds ?: 30).coerceIn(5, 300)
+            llmCooldownSeconds = (dto.llmCooldownSeconds ?: 30).coerceIn(5, 300),
+            autoUpdateMode = dto.autoUpdateMode?.lowercase() ?: "all"
         )
     } ?: parseMlSettings(rules)
 

@@ -10,6 +10,7 @@ using SproutShield.ChildWindows.Core.ML;
 using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
 using SproutShield.ChildWindows.Core.Security;
+using SproutShield.ChildWindows.Core.Updates;
 
 namespace SproutShield.ChildWindows.Core.Worker;
 
@@ -106,6 +107,7 @@ public sealed class AgentWorker : BackgroundService
         var lastLocationUpdate = DateTime.MinValue;
         var lastCheckIn = DateTime.MinValue;
         var lastTrayCheck = DateTime.MinValue;
+        var lastUpdateCheck = DateTime.UtcNow.AddHours(-6).AddMinutes(2); // first check ~2 min after boot, then every 6h
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -128,6 +130,9 @@ public sealed class AgentWorker : BackgroundService
 
                     if (ShouldRun(ref lastCheckIn, _settings.CheckInInterval))
                         await CheckInAsync(credentials.DeviceId, stoppingToken);
+
+                    if (_workerOptions.EnforcementEnabled && ShouldRun(ref lastUpdateCheck, TimeSpan.FromHours(6)))
+                        await WindowsAutoUpdater.CheckAndApplyAsync(_apiClient, _cachedPolicy.MlSettings.AutoUpdateMode, _logger, stoppingToken);
 
                     if (_workerOptions.EnforcementEnabled)
                         EnforcePolicy();

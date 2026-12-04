@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     notify_dashboard_url: str = ""
     notify_cooldown_seconds: int = 120
 
+    # Client update manifest settings
+    update_github_repo: str = "jodendaal/sproutshield"
+    update_cache_ttl_seconds: int = 1800
+    min_supported_windows_version: str = "0.1.48"
+    min_supported_android_version: str = "0.1.48"
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]

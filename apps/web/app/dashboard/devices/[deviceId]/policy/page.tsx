@@ -23,6 +23,7 @@ const defaultMlSettings: Policy["ml_settings"] = {
   llm_include_screenshot: false,
   llm_suppress_false_positives: true,
   llm_cooldown_seconds: 30,
+  auto_update_mode: "all",
 };
 
 const appPresets = [
@@ -543,6 +544,27 @@ export default function PolicyPage() {
                 </div>
               </div>
             )}
+          </div>
+
+          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
+            <label htmlFor="auto-update-mode"><strong>App auto-updates</strong></label>
+            <select
+              id="auto-update-mode"
+              value={mlSettings.auto_update_mode ?? "all"}
+              onChange={(e) =>
+                updateMlSettings({
+                  auto_update_mode: e.target.value as "all" | "required_only" | "off",
+                })
+              }
+              style={{ marginTop: "0.35rem", maxWidth: 380, display: "block" }}
+            >
+              <option value="all">All updates (recommended — silent on Windows, prompt on Android)</option>
+              <option value="required_only">Required security/compatibility updates only</option>
+              <option value="off">Off (manual updates only)</option>
+            </select>
+            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0" }}>
+              Windows agents verify SHA-256 checksums and install updates silently in the background. Android shows a 1-tap update prompt in Parent Settings.
+            </p>
           </div>
         </div>
       </div>

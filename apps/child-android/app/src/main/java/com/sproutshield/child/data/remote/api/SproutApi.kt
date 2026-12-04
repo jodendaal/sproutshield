@@ -10,6 +10,7 @@ import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
 import retrofit2.http.Body
@@ -17,6 +18,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Retrofit service definition for the SproutShield child device API.
@@ -65,4 +67,10 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: AppUsagePayloadDto
     ): Response<UsageIngestResponse>
+
+    @GET("updates/latest")
+    suspend fun getLatestUpdate(
+        @Query("platform") platform: String,
+        @Query("current_version") currentVersion: String
+    ): Response<UpdateManifestDto>
 }
