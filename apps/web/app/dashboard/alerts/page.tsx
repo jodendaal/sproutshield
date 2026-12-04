@@ -6,6 +6,7 @@ import { AgGridReact } from "ag-grid-react";
 import type { ColDef, SelectionChangedEvent, SortChangedEvent } from "ag-grid-community";
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
+import { formatAlertSummary } from "@/lib/apps";
 import { formatCategory, formatRelative } from "@/lib/format";
 
 import "ag-grid-community/styles/ag-grid.css";
@@ -68,6 +69,10 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
       current.lastAt = alert.created_at;
       current.count += 1;
       current.reviewed = current.reviewed && Boolean(alert.acknowledged_at);
+      if (alert.confidence != null) {
+        current.confidence =
+          current.confidence == null ? alert.confidence : Math.max(current.confidence, alert.confidence);
+      }
     }
   }
 
@@ -314,7 +319,13 @@ export default function AlertsPage() {
         minWidth: 66,
         valueFormatter: (p: any) => formatConfidence(p.value),
       },
-      { headerName: "Summary", field: "summary", flex: 1.9, minWidth: 150 },
+      {
+        headerName: "Summary",
+        field: "summary",
+        flex: 1.9,
+        minWidth: 150,
+        valueFormatter: (p: any) => (p.value ? formatAlertSummary(String(p.value)) : ""),
+      },
       {
         headerName: "Device",
         field: "deviceId",
@@ -690,7 +701,7 @@ export default function AlertsPage() {
                           {group.reviewed ? "Reviewed" : "Needs review"}
                         </span>
                       </div>
-                      <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{group.summary}</div>
+                      <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
                       <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
                         {deviceNameMap[group.deviceId] || group.deviceId.slice(0, 8)} · {formatGroupTime(group)}
                         {group.count > 1 ? ` · ${group.count}×` : ""}
@@ -797,7 +808,7 @@ export default function AlertsPage() {
               <span style={{ marginLeft: "0.5rem", fontWeight: 600 }}>{formatCategory(selectedGroup.category)}</span>
             </div>
 
-            <p style={{ fontSize: "1rem", marginBottom: "1rem" }}>{selectedGroup.summary}</p>
+            <p style={{ fontSize: "1rem", marginBottom: "1rem" }}>{formatAlertSummary(selectedGroup.summary)}</p>
 
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
               <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
@@ -826,8 +837,9 @@ export default function AlertsPage() {
                 <li key={alert.id} style={{ display: "block", padding: "0.5rem 0" }}>
                   <div style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
                     {new Date(alert.created_at).toLocaleString()}
+                    {alert.confidence != null ? ` · ${formatConfidence(alert.confidence)}` : ""}
                   </div>
-                  <div style={{ fontSize: "0.9rem" }}>{alert.summary}</div>
+                  <div style={{ fontSize: "0.9rem" }}>{formatAlertSummary(alert.summary)}</div>
                 </li>
               ))}
             </ul>

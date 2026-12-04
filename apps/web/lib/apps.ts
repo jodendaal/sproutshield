@@ -34,14 +34,23 @@ const appDisplayNames: Record<string, string> = {
 
   // Android
   "com.android.chrome": "Chrome",
+  "com.brave.browser": "Brave",
+  "org.mozilla.firefox": "Firefox",
+  "com.microsoft.emmx": "Microsoft Edge",
+  "com.opera.browser": "Opera",
+  "com.sec.android.app.sbrowser": "Samsung Internet",
   "com.google.android.youtube": "YouTube",
   "com.google.android.gm": "Gmail",
   "com.google.android.apps.maps": "Google Maps",
   "com.google.android.apps.photos": "Google Photos",
+  "com.google.android.apps.messaging": "Google Messages",
+  "com.google.android.googlequicksearchbox": "Google",
   "com.instagram.android": "Instagram",
   "com.facebook.katana": "Facebook",
   "com.facebook.orca": "Messenger",
   "com.whatsapp": "WhatsApp",
+  "org.telegram.messenger": "Telegram",
+  "org.thoughtcrime.securesms": "Signal",
   "com.zhiliaoapp.musically": "TikTok",
   "com.snapchat.android": "Snapchat",
   "com.discord": "Discord",
@@ -162,7 +171,29 @@ export function getAppCategory(processName: string): AppCategory {
 
 export function getAppDisplayName(processName: string): string {
   const lower = processName.toLowerCase();
-  return appDisplayNames[lower] || processName;
+  if (appDisplayNames[lower]) return appDisplayNames[lower];
+
+  // Fallback prettifier for unmapped Android package IDs like "com.vendor.appname"
+  if (/^(com|org|net|io|uk|de|fr)\.[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(processName)) {
+    const parts = processName
+      .split(".")
+      .filter((p) => !["com", "org", "net", "io", "android", "app", "apps", "client", "mobile"].includes(p.toLowerCase()));
+    if (parts.length > 0) {
+      return parts
+        .slice(-2)
+        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
+        .join(" ");
+    }
+  }
+
+  return processName;
+}
+
+export function formatAlertSummary(summary: string): string {
+  return summary.replace(
+    /\b(?:com|org|net|io)\.[a-z0-9_]+(?:\.[a-z0-9_]+)+\b/gi,
+    (pkg) => getAppDisplayName(pkg)
+  );
 }
 
 export function isLikelySystemProcess(processName: string): boolean {
