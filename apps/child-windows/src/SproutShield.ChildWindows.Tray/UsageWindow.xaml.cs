@@ -77,7 +77,7 @@ public partial class UsageWindow : Window
 
     public async Task RefreshUsageAsync()
     {
-        StatusText.Text = "Updating…";
+        SetStatus("Refreshing…");
         try
         {
             var credentials = await _credentialStore.LoadAsync();
@@ -88,7 +88,7 @@ public partial class UsageWindow : Window
                 UsageScrollViewer.Visibility = Visibility.Collapsed;
                 EmptyStateText.Visibility = Visibility.Visible;
                 EmptyStateText.Text = "This PC is not paired yet. Open Parent Settings to pair it.";
-                StatusText.Text = string.Empty;
+                SetStatus(string.Empty);
                 return;
             }
 
@@ -139,11 +139,11 @@ public partial class UsageWindow : Window
                 UsageScrollViewer.Visibility = Visibility.Visible;
             }
 
-            StatusText.Text = $"Updated {DateTime.Now:HH:mm}";
+            SetStatus($"Last refreshed at {DateTime.Now:HH:mm}");
         }
         catch
         {
-            StatusText.Text = "Could not load usage right now.";
+            SetStatus("Could not load usage right now.");
             if (UsageScrollViewer.Visibility != Visibility.Visible)
             {
                 EmptyStateText.Visibility = Visibility.Visible;
@@ -151,6 +151,9 @@ public partial class UsageWindow : Window
             }
         }
     }
+
+    private void SetStatus(string status) =>
+        StatusRun.Text = status.Length == 0 ? string.Empty : $" · {status}";
 
     private void UpdateRangeButtonStyles()
     {

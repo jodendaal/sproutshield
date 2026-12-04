@@ -2,6 +2,7 @@ package com.sproutshield.child.ui.home
 
 import android.content.Intent
 import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,7 @@ import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutWorker
+import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,6 +107,7 @@ fun HomeScreen(
     var todayUsage by remember { mutableStateOf<List<ScreenTimeTracker.AppUsageSummary>>(emptyList()) }
     var rangeDays by remember { mutableIntStateOf(1) }
     var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
+    var lastRefreshedAt by remember { mutableStateOf<String?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
 
     var updateManifest by remember { mutableStateOf<UpdateManifestDto?>(null) }
@@ -123,6 +126,7 @@ fun HomeScreen(
             todayUsage = withContext(Dispatchers.IO) {
                 screenTimeTracker.getUsageSummary(days = days, limit = 12)
             }
+            lastRefreshedAt = if (hasUsagePerm) DateFormat.getTimeFormat(context).format(Date()) else null
         }
     }
 
@@ -262,7 +266,7 @@ fun HomeScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Protected by SproutShield · v${BuildConfig.VERSION_NAME}",
+                    text = "Protected by SproutShield",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -567,18 +571,11 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = "Parent Settings",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "SproutShield v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "Parent Settings",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
                         if (hasParentPin) {
                             TextButton(onClick = { parentUnlocked = false }) {
                                 Text("Lock")
@@ -796,6 +793,15 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Footer
+        Text(
+            text = "SproutShield v${BuildConfig.VERSION_NAME}" +
+                (lastRefreshedAt?.let { " · Last refreshed at $it" } ?: ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp)
+        )
     }
 
     if (showUnlockDialog) {
