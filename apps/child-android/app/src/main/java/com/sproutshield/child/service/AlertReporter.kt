@@ -46,7 +46,7 @@ class AlertReporter(context: Context) {
                 val result = repository.sendAlert(AlertRequest(category, severity, summary, details, confidence))
                 if (result.isSuccess) return@launch
             }
-            queueAlert(category, severity, summary, details)
+            queueAlert(category, severity, summary, details, confidence)
         }
     }
 
@@ -65,7 +65,7 @@ class AlertReporter(context: Context) {
             var alert = dao.oldest(1).firstOrNull() ?: return@launch
             while (true) {
                 val result = repository.sendAlert(
-                    AlertRequest(alert.category, alert.severity, alert.summary, alert.details)
+                    AlertRequest(alert.category, alert.severity, alert.summary, alert.details, alert.confidence)
                 )
                 if (result.isSuccess) {
                     dao.delete(alert.id)
@@ -82,7 +82,8 @@ class AlertReporter(context: Context) {
         category: String,
         severity: String,
         summary: String,
-        details: String?
+        details: String?,
+        confidence: Float?
     ) {
         try {
             database.pendingAlertDao().insert(
@@ -90,7 +91,8 @@ class AlertReporter(context: Context) {
                     category = category,
                     severity = severity,
                     summary = summary,
-                    details = details
+                    details = details,
+                    confidence = confidence
                 )
             )
             Log.i(TAG, "Alert queued for later delivery: $summary")

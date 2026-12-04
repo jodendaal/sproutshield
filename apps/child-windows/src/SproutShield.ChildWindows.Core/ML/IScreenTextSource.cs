@@ -7,6 +7,7 @@ public sealed class TextSnapshot
 {
     public string Source { get; set; } = string.Empty;
     public string Text { get; set; } = string.Empty;
+    public string? Domain { get; set; }
     public DateTimeOffset CapturedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

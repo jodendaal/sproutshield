@@ -18,6 +18,16 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     private const int MinWindowWidth = 150;
     private const int MinWindowHeight = 100;
 
+    private static readonly HashSet<string> BrowserProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome",
+        "msedge",
+        "firefox",
+        "brave",
+        "opera",
+        "arc",
+    };
+
     private static readonly HashSet<string> DefaultBackgroundProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
         "discord",
@@ -159,10 +169,13 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             if (string.IsNullOrWhiteSpace(text))
                 return null;
 
+            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
+
             return new TextSnapshot
             {
                 Source = processName,
                 Text = text,
+                Domain = domain,
             };
         }
         catch (OperationCanceledException)
@@ -198,16 +211,76 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             if (string.IsNullOrWhiteSpace(text))
                 return null;
 
+            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
+
             return new TextSnapshot
             {
                 Source = processName,
                 Text = text,
+                Domain = domain,
             };
         }
         catch
         {
             return null;
         }
+    }
+
+    private static string? ExtractBrowserDomain(AutomationElement root)
+    {
+        try
+        {
+            var edits = root.FindAll(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
+
+            foreach (AutomationElement edit in edits)
+            {
+                try
+                {
+                    if (edit.TryGetCurrentPattern(ValuePattern.Pattern, out var obj) && obj is ValuePattern vp)
+                    {
+                        var domain = ParseDomainOnly(vp.Current.Value);
+                        if (domain is not null)
+                            return domain;
+                    }
+                }
+                catch
+                {
+                    // Ignore inaccessible edit controls.
+                }
+            }
+        }
+        catch
+        {
+            // Ignore UIA traversal errors.
+        }
+
+        return null;
+    }
+
+    internal static string? ParseDomainOnly(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return null;
+
+        var trimmed = rawUrl.Trim();
+        if (trimmed.Contains(' ') || !trimmed.Contains('.'))
+            return null;
+
+        var withScheme = trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                         trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : "https://" + trimmed;
+
+        if (!Uri.TryCreate(withScheme, UriKind.Absolute, out var uri))
+            return null;
+
+        var host = uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.", StringComparison.Ordinal))
+            host = host[4..];
+
+        return host.Contains('.') && host.Length is >= 3 and <= 253 ? host : null;
     }
 
     private static List<(IntPtr Hwnd, string ProcessName)> EnumerateVisibleBackgroundWindows(

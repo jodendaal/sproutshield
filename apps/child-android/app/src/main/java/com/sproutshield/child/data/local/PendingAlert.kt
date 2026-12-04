@@ -17,5 +17,6 @@ data class PendingAlert(
     val severity: String,
     val summary: String,
     val details: String?,
+    val confidence: Float? = null,
     val createdAt: Long = System.currentTimeMillis()
 )

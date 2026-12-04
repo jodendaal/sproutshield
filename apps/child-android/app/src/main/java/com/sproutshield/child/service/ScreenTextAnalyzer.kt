@@ -102,6 +102,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
         lastAnalyzedAt = now
 
         scope.launch {
+            val domain = if (packageName in BROWSER_PACKAGES) extractBrowserDomain(root) else null
             val text = extractText(root, settings.maxTextLength)
             if (text.isBlank()) return@launch
 
@@ -116,18 +117,54 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             val result = analyzer.analyze(windowResult.windowText) ?: return@launch
             if (result.severity !in REPORT_SEVERITIES) return@launch
 
+            val domainSuffix = if (domain != null) " on $domain" else ""
             alertReporter.report(
                 category = result.category,
                 severity = result.severity,
-                summary = "${result.category.replaceFirstChar { it.uppercase() }} detected in $packageName",
+                summary = "${result.category.replaceFirstChar { it.uppercase() }} detected in $packageName$domainSuffix",
                 details = buildString {
                     append("Severity: ${result.severity}")
                     append(", confidence: ${"%.1f".format(result.confidence * 100)}%")
                     append(", inference: ${result.ms}ms")
+                    if (domain != null) append(", domain: $domain")
                     append(", fingerprint: $fingerprint")
                 },
                 confidence = result.confidence
             )
+        }
+    }
+
+    private fun extractBrowserDomain(root: AccessibilityNodeInfo): String? {
+        for (viewId in BROWSER_URL_BAR_IDS) {
+            val nodes = try {
+                root.findAccessibilityNodeInfosByViewId(viewId)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            for (node in nodes) {
+                val raw = node.text?.toString()
+                val domain = parseDomainOnly(raw)
+                node.recycle()
+                if (domain != null) return domain
+            }
+        }
+        return null
+    }
+
+    private fun parseDomainOnly(rawUrl: String?): String? {
+        if (rawUrl.isNullOrBlank()) return null
+        val trimmed = rawUrl.trim()
+        if (trimmed.contains(' ') || !trimmed.contains('.')) return null
+        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        return try {
+            val host = java.net.URI(withScheme).host?.lowercase()?.removePrefix("www.") ?: return null
+            if (host.contains('.') && host.length in 3..253) host else null
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -176,5 +213,23 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     companion object {
         private const val LOW_BATTERY_PCT = 20
         private val REPORT_SEVERITIES = setOf("high", "review")
+
+        private val BROWSER_PACKAGES = setOf(
+            "com.android.chrome",
+            "com.brave.browser",
+            "org.mozilla.firefox",
+            "com.microsoft.emmx",
+            "com.opera.browser",
+            "com.sec.android.app.sbrowser",
+        )
+
+        private val BROWSER_URL_BAR_IDS = listOf(
+            "com.android.chrome:id/url_bar",
+            "com.brave.browser:id/url_bar",
+            "com.microsoft.emmx:id/url_bar",
+            "com.opera.browser:id/url_field",
+            "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+        )
     }
 }

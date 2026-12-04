@@ -154,12 +154,13 @@ public sealed class TrayScreenTextWorker : IDisposable
                     continue;
                 }
 
+                var domainSuffix = string.IsNullOrWhiteSpace(snapshot.Domain) ? string.Empty : $" on {snapshot.Domain}";
                 await _alertReporter.ReportAsync(new AlertPayload
                 {
                     Category = result.Category,
                     Severity = result.Severity,
-                    Summary = $"{char.ToUpperInvariant(result.Category[0])}{result.Category[1..]} detected in {snapshot.Source}",
-                    Details = $"Confidence: {result.Confidence * 100:F1}%, inference: {result.Ms}ms, fingerprint: {fingerprint}",
+                    Summary = $"{char.ToUpperInvariant(result.Category[0])}{result.Category[1..]} detected in {snapshot.Source}{domainSuffix}",
+                    Details = $"Confidence: {result.Confidence * 100:F1}%, inference: {result.Ms}ms{(string.IsNullOrWhiteSpace(snapshot.Domain) ? "" : $", domain: {snapshot.Domain}")}, fingerprint: {fingerprint}",
                     Confidence = result.Confidence,
                 });
                 _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}");

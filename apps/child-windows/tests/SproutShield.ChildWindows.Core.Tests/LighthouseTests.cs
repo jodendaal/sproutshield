@@ -110,6 +110,15 @@ public class LighthouseTests
     }
 
     [Fact]
+    public void UiAutomationTextSource_ParseDomainOnly_Extracts_Host_Without_Path_Or_Query()
+    {
+        Assert.Equal("example.com", UiAutomationTextSource.ParseDomainOnly("https://www.example.com/path/to/page?q=secret"));
+        Assert.Equal("reddit.com", UiAutomationTextSource.ParseDomainOnly("reddit.com/r/gaming"));
+        Assert.Null(UiAutomationTextSource.ParseDomainOnly("not a url at all"));
+        Assert.Null(UiAutomationTextSource.ParseDomainOnly("localhost"));
+    }
+
+    [Fact]
     public void ScreenTextSanitizer_Strips_Benign_Ui_Urls_And_Timestamps()
     {
         Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("Verify your email address to complete registration"));
