@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="SproutShield Child Agent" Height="560" Width="580"
+        Title="SproutShield Agent" Height="560" Width="580"
         Icon="pack://application:,,,/Assets/sproutshield.ico"
         MinHeight="480" MinWidth="500"
         ResizeMode="CanResize"
@@ -127,7 +127,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text="SproutShield Child Agent" FontSize="20" FontWeight="Bold" Foreground="#111827" />
+                <TextBlock Text="SproutShield Agent" FontSize="20" FontWeight="Bold" Foreground="#111827" />
                 <TextBlock Text="Connect this PC to your family dashboard." FontSize="12.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" />
             </StackPanel>
             <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="999" Padding="10,4">
@@ -183,7 +183,7 @@
                                 <TextBlock Text="Device name" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Style="{StaticResource InputStyle}" Text="{Binding DeviceName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
 
-                                <TextBlock Text="6-character pairing code (from parent dashboard)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBlock Text="6-character pairing code (from family dashboard)" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox Style="{StaticResource InputStyle}" Text="{Binding PairingCode, UpdateSourceTrigger=PropertyChanged}" MaxLength="16" CharacterCasing="Upper" Margin="0,0,0,14" />
 
                                 <StackPanel Orientation="Horizontal">

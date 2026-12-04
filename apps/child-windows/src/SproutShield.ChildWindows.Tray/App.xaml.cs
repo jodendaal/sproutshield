@@ -238,7 +238,7 @@ public partial class App : Application
     {
         _notifyIcon = new NotifyIcon
         {
-            Text = "SproutShield Child Agent",
+            Text = "SproutShield",
             Visible = true,
             Icon = LoadTrayIcon(),
         };

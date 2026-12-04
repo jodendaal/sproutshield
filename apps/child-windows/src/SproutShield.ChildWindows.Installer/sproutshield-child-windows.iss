@@ -3,13 +3,13 @@
 ; Assumes Service + Tray have been published to:
 ;   apps\child-windows\src\SproutShield.ChildWindows.Installer\publish
 
-#define MyAppName "SproutShield Child Agent"
+#define MyAppName "SproutShield Agent"
 #define MyAppShortName "SproutShieldChild"
-#define MyAppVersion "0.1.55"
+#define MyAppVersion "0.1.56"
 #define MyAppPublisher "SproutShield"
 #define MyAppURL "https://github.com/jodendaal/sproutshield"
 #define ServiceName "SproutShieldChild"
-#define ServiceDisplayName "SproutShield Child Agent"
+#define ServiceDisplayName "SproutShield Agent"
 
 [Setup]
 AppId={{B1C3F5E7-9A2D-4E6B-8C1F-7D3E9A5B2C4D}
@@ -49,8 +49,8 @@ Source: ".\publish\appsettings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\..\..\keeper\*"; DestDir: "{app}\keeper"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\SproutShield Child Setup"; Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"
-Name: "{group}\Uninstall SproutShield Child Agent"; Filename: "{uninstallexe}"
+Name: "{group}\SproutShield Setup"; Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"
+Name: "{group}\Uninstall SproutShield Agent"; Filename: "{uninstallexe}"
 
 [Registry]
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "SproutShieldChildTray"; ValueData: """{app}\SproutShield.ChildWindows.Tray.exe"""; Flags: uninsdeletevalue; Tasks: startuptray

@@ -161,7 +161,7 @@ fun HomeScreen(
                 AlertRequest(
                     category = "manual_test",
                     severity = "low",
-                    summary = "Manual test alert from child device"
+                    summary = "Manual test alert from protected device"
                 )
             ).onSuccess {
                 syncStatus = "Test alert sent"
