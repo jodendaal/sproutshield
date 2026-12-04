@@ -64,7 +64,7 @@ BUILD_SERVICES=""
 
 echo "==> Deploying to Proxmox LXC $LXC_ID..."
 ssh $SSH_OPTS "$PROXMOX_USER@$PROXMOX_HOST" \
-  "$REMOTE_CMD 'cd $DEPLOY_DIR && git pull origin main && docker compose up -d --build$BUILD_SERVICES'"
+  "$REMOTE_CMD 'cd $DEPLOY_DIR && export VERSION=$VERSION && git pull origin main && docker compose up -d --build$BUILD_SERVICES'"
 
 echo "==> Waiting for services..."
 sleep 5

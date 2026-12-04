@@ -45,7 +45,7 @@ fi
 # docker-compose.yml default fallback
 COMPOSE_FILE="$REPO_ROOT/docker-compose.yml"
 if [ -f "$COMPOSE_FILE" ]; then
-    sed -i "s/VERSION=\${VERSION:-[^}]*/VERSION=\${VERSION:-$VERSION}/" "$COMPOSE_FILE"
+    sed -i "s/VERSION=\\\${VERSION:-[^}]*}/VERSION=\\\${VERSION:-$VERSION}/" "$COMPOSE_FILE"
     echo "  Updated $COMPOSE_FILE default"
 fi
 
