@@ -1,6 +1,8 @@
 package com.sproutshield.child.service
 
+import android.app.KeyguardManager
 import android.content.Context
+import android.os.PowerManager
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -39,6 +41,15 @@ class SproutWorker(
         if (!storage.isPaired) {
             Log.i(TAG, "Device not paired yet; skipping sync")
             return@withContext Result.retry()
+        }
+
+        val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguardManager = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isScreenOff = powerManager != null && !powerManager.isInteractive
+        val isLocked = keyguardManager != null && keyguardManager.isKeyguardLocked
+        if (isScreenOff || isLocked) {
+            Log.d(TAG, "Device screen is off or locked; skipping background sync")
+            return@withContext Result.success()
         }
 
         // 1. Sync policy

@@ -1,6 +1,7 @@
 package com.sproutshield.child.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private val lastFingerprints = mutableMapOf<String, String>()
     private val alertReporter = AlertReporter.getInstance(service)
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var lastAnalyzedAt = 0L
@@ -91,7 +93,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
         val settings = PolicyCache.current().mlSettings
         if (!settings.screenTextAnalysisEnabled) return
         if (!PolicyCache.current().shouldScanPackage(packageName)) return
-        if (settings.pauseWhenScreenOff && !screenOn) return
+        if (settings.pauseWhenScreenOff && (!screenOn || keyguardManager?.isKeyguardLocked == true)) return
         if (settings.pauseOnLowBattery && lowBattery) return
 
         val debounceMs = settings.scanIntervalSeconds * 1000L
