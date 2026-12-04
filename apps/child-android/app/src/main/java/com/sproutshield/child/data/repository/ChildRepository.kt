@@ -31,10 +31,33 @@ class ChildRepository private constructor(context: Context) {
 
     private val storage = SecureStorage.getInstance(context)
 
-    private val realApi: SproutApi by lazy { createRealApi(storage.baseUrl) }
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
+    @Volatile
+    private var cachedRealApi: SproutApi? = null
+
+    private fun getRealApi(): SproutApi {
+        val currentUrl = normalizeBaseUrl(storage.baseUrl)
+        val existing = cachedRealApi
+        if (existing != null && cachedBaseUrl == currentUrl) {
+            return existing
+        }
+        return synchronized(this) {
+            val rechecked = cachedRealApi
+            if (rechecked != null && cachedBaseUrl == currentUrl) {
+                rechecked
+            } else {
+                createRealApi(currentUrl).also {
+                    cachedBaseUrl = currentUrl
+                    cachedRealApi = it
+                }
+            }
+        }
+    }
 
     private val api: SproutApi
-        get() = if (storage.useMockBackend) MockSproutApi() else realApi
+        get() = if (storage.useMockBackend) MockSproutApi() else getRealApi()
 
     private fun authHeader(): String = "Bearer ${storage.accessToken ?: ""}"
 
@@ -126,11 +149,25 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
+        fun normalizeBaseUrl(rawUrl: String): String {
+            var cleaned = rawUrl.trim().trimEnd('/')
+            if (cleaned.isEmpty()) {
+                cleaned = BuildConfig.DEFAULT_BASE_URL
+            }
+            if (!cleaned.startsWith("http://", ignoreCase = true) &&
+                !cleaned.startsWith("https://", ignoreCase = true)
+            ) {
+                cleaned = "http://$cleaned"
+            }
+            return cleaned
+        }
+
         /**
          * Build a new Retrofit instance pointing at [baseUrl].
          * Visible for tests that want to point at a local MockWebServer.
          */
         fun createRealApi(baseUrl: String): SproutApi {
+            val normalized = normalizeBaseUrl(baseUrl)
             val logging = HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) {
                     HttpLoggingInterceptor.Level.BODY
@@ -143,7 +180,7 @@ class ChildRepository private constructor(context: Context) {
                 .build()
 
             return Retrofit.Builder()
-                .baseUrl("$baseUrl${BuildConfig.API_PATH}/")
+                .baseUrl("$normalized${BuildConfig.API_PATH}/")
                 .client(client)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
