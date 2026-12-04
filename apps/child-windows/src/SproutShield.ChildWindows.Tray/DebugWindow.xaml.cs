@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
-using Microsoft.Win32;
 
 namespace SproutShield.ChildWindows.Tray;
 
@@ -39,12 +38,12 @@ public partial class DebugWindow : Window
         {
             var snapshot = _debugLog.Entries.ToList();
             var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-            Clipboard.SetText(json);
-            MessageBox.Show($"Copied {snapshot.Count} log entries to clipboard as JSON.", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.Clipboard.SetText(json);
+            System.Windows.MessageBox.Show($"Copied {snapshot.Count} log entries to clipboard as JSON.", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Failed to copy JSON: {ex.Message}", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show($"Failed to copy JSON: {ex.Message}", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -52,7 +51,7 @@ public partial class DebugWindow : Window
     {
         try
         {
-            var dialog = new SaveFileDialog
+            var dialog = new Microsoft.Win32.SaveFileDialog
             {
                 Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
                 DefaultExt = "json",
@@ -65,11 +64,11 @@ public partial class DebugWindow : Window
             var snapshot = _debugLog.Entries.ToList();
             var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(dialog.FileName, json);
-            MessageBox.Show($"Exported {snapshot.Count} log entries to:\n{dialog.FileName}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show($"Exported {snapshot.Count} log entries to:\n{dialog.FileName}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Failed to export JSON: {ex.Message}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show($"Failed to export JSON: {ex.Message}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }
