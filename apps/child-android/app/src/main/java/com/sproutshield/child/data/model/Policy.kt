@@ -73,7 +73,8 @@ data class MlSettings(
     val scanIntervalSeconds: Int = 5,
     val maxTextLength: Int = 2000,
     val pauseOnLowBattery: Boolean = true,
-    val pauseWhenScreenOff: Boolean = true
+    val pauseWhenScreenOff: Boolean = true,
+    val riskThreshold: Float = 0.8f
 )
 
 /**
@@ -166,7 +167,18 @@ fun PolicyResponse.toPolicy(): Policy {
         }
     }
 
-    val mlSettings = parseMlSettings(rules)
+    val parsedMlSettings = mlSettings?.let { dto ->
+        MlSettings(
+            screenTextAnalysisEnabled = dto.screenTextAnalysisEnabled ?: true,
+            scanMode = dto.scanMode?.lowercase() ?: "all",
+            scanPackages = dto.scanPackages?.toSet() ?: emptySet(),
+            scanIntervalSeconds = (dto.scanIntervalSeconds ?: 5).coerceAtLeast(1),
+            maxTextLength = (dto.maxTextLength ?: 2000).coerceAtLeast(100),
+            pauseOnLowBattery = dto.pauseOnLowBattery ?: true,
+            pauseWhenScreenOff = dto.pauseWhenScreenOff ?: true,
+            riskThreshold = (dto.riskThreshold ?: 0.8f).coerceIn(0f, 1f)
+        )
+    } ?: parseMlSettings(rules)
 
     return Policy(
         version = version,
@@ -174,7 +186,7 @@ fun PolicyResponse.toPolicy(): Policy {
         webRules = parsedWebRules,
         timeRules = parsedTimeRules,
         locationRules = parsedLocationRules,
-        mlSettings = mlSettings
+        mlSettings = parsedMlSettings
     )
 }
 

@@ -112,6 +112,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             if (lastFingerprints[packageName] == fingerprint) return@launch
             lastFingerprints[packageName] = fingerprint
 
+            analyzer.minRisk = settings.riskThreshold
             val result = analyzer.analyze(windowResult.windowText) ?: return@launch
             if (result.severity !in REPORT_SEVERITIES) return@launch
 
@@ -124,7 +125,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     append(", confidence: ${"%.1f".format(result.confidence * 100)}%")
                     append(", inference: ${result.ms}ms")
                     append(", fingerprint: $fingerprint")
-                }
+                },
+                confidence = result.confidence
             )
         }
     }

@@ -34,10 +34,16 @@ class AlertReporter(context: Context) {
      * If the network is available, the alert is sent immediately. Otherwise it
      * is queued and flushed later.
      */
-    fun report(category: String, severity: String, summary: String, details: String? = null) {
+    fun report(
+        category: String,
+        severity: String,
+        summary: String,
+        details: String? = null,
+        confidence: Float? = null
+    ) {
         scope.launch {
             if (isOnline()) {
-                val result = repository.sendAlert(AlertRequest(category, severity, summary, details))
+                val result = repository.sendAlert(AlertRequest(category, severity, summary, details, confidence))
                 if (result.isSuccess) return@launch
             }
             queueAlert(category, severity, summary, details)

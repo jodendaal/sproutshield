@@ -36,6 +36,7 @@ class SproutWorker(
     private val repository = ChildRepository.getInstance(context)
     private val storage = SecureStorage.getInstance(context)
     private val locationTracker = LocationTracker(context)
+    private val screenTimeTracker = ScreenTimeTracker(context)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (!storage.isPaired) {
@@ -76,10 +77,31 @@ class SproutWorker(
             Log.e(TAG, "Location read failed", e)
         }
 
-        // 3. Flush any queued alerts that could not be sent while offline.
+        // 3. Upload app usage sessions (best-effort)
+        try {
+            if (screenTimeTracker.hasUsageStatsPermission()) {
+                val batch = screenTimeTracker.collectPendingUsage()
+                if (batch.entries.isNotEmpty()) {
+                    repository.postUsage(batch.entries).onSuccess {
+                        screenTimeTracker.markSynced(batch.windowEndMs)
+                        Log.i(TAG, "Uploaded ${batch.entries.size} usage entries")
+                    }.onFailure { error ->
+                        Log.e(TAG, "Usage upload failed", error)
+                    }
+                } else {
+                    screenTimeTracker.markSynced(batch.windowEndMs)
+                }
+            } else {
+                Log.w(TAG, "Usage stats permission not granted")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Usage read failed", e)
+        }
+
+        // 4. Flush any queued alerts that could not be sent while offline.
         AlertReporter.getInstance(applicationContext).flush()
 
-        // 4. Check-in heartbeat
+        // 5. Check-in heartbeat
         repository.checkIn().onFailure {
             Log.e(TAG, "Check-in failed", it)
         }

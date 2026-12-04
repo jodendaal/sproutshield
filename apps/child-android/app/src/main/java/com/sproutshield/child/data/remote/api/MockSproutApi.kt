@@ -2,12 +2,14 @@ package com.sproutshield.child.data.remote.api
 
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.PolicyRuleDto
+import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -90,5 +92,13 @@ class MockSproutApi : SproutApi {
                 received = true
             )
         )
+    }
+
+    override suspend fun postUsage(
+        deviceId: String,
+        authHeader: String,
+        request: AppUsagePayloadDto
+    ): Response<UsageIngestResponse> {
+        return Response.success(UsageIngestResponse(received = true, count = request.entries.size))
     }
 }

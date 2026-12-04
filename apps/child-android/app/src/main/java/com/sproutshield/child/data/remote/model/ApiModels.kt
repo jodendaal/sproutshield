@@ -25,7 +25,19 @@ data class PolicyResponse(
     @SerializedName("app_rules") val appRules: List<Map<String, Any>>? = null,
     @SerializedName("web_rules") val webRules: List<Map<String, Any>>? = null,
     @SerializedName("time_rules") val timeRules: List<Map<String, Any>>? = null,
-    @SerializedName("location_rules") val locationRules: List<Map<String, Any>>? = null
+    @SerializedName("location_rules") val locationRules: List<Map<String, Any>>? = null,
+    @SerializedName("ml_settings") val mlSettings: MlSettingsDto? = null
+)
+
+data class MlSettingsDto(
+    @SerializedName("screen_text_analysis_enabled") val screenTextAnalysisEnabled: Boolean? = null,
+    @SerializedName("scan_mode") val scanMode: String? = null,
+    @SerializedName("scan_packages") val scanPackages: List<String>? = null,
+    @SerializedName("scan_interval_seconds") val scanIntervalSeconds: Int? = null,
+    @SerializedName("max_text_length") val maxTextLength: Int? = null,
+    @SerializedName("pause_on_low_battery") val pauseOnLowBattery: Boolean? = null,
+    @SerializedName("pause_when_screen_off") val pauseWhenScreenOff: Boolean? = null,
+    @SerializedName("risk_threshold") val riskThreshold: Float? = null
 )
 
 data class PolicyRuleDto(
@@ -39,7 +51,8 @@ data class AlertRequest(
     val category: String,
     val severity: String = "medium",
     val summary: String,
-    val details: String? = null
+    val details: String? = null,
+    val confidence: Float? = null
 )
 
 data class AlertResponse(
@@ -54,4 +67,20 @@ data class LocationRequest(
 
 data class CheckInResponse(
     val received: Boolean
+)
+
+data class AppUsageEntryDto(
+    @SerializedName("process_name") val processName: String,
+    @SerializedName("window_title") val windowTitle: String? = null,
+    @SerializedName("started_at") val startedAt: String,
+    @SerializedName("duration_seconds") val durationSeconds: Int
+)
+
+data class AppUsagePayloadDto(
+    val entries: List<AppUsageEntryDto>
+)
+
+data class UsageIngestResponse(
+    val received: Boolean,
+    val count: Int = 0
 )

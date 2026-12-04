@@ -8,11 +8,14 @@ import com.sproutshield.child.data.remote.api.MockSproutApi
 import com.sproutshield.child.data.remote.api.SproutApi
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppUsageEntryDto
+import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -129,6 +132,21 @@ class ChildRepository private constructor(context: Context) {
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
                 Log.e(TAG, "sendAlert failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Upload app usage sessions to the parent dashboard. */
+    suspend fun postUsage(entries: List<AppUsageEntryDto>): Result<UsageIngestResponse> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            if (entries.isEmpty()) return@withContext Result.success(UsageIngestResponse(received = true, count = 0))
+            try {
+                val response = api.postUsage(deviceId, authHeader(), AppUsagePayloadDto(entries))
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "postUsage failed", e)
                 Result.failure(e)
             }
         }

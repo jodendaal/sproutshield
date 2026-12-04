@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +30,9 @@ import com.sproutshield.child.data.repository.ChildRepository
 import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.ITextRiskAnalyzer
 import com.sproutshield.child.service.AlertReporter
+import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.PolicyCache
+import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,6 +54,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val repository = remember { ChildRepository.getInstance(context) }
     val alertReporter = remember { AlertReporter.getInstance(context) }
+    val screenTimeTracker = remember { ScreenTimeTracker(context) }
+    val locationTracker = remember { LocationTracker(context) }
 
     var analyzer by remember { mutableStateOf<ITextRiskAnalyzer?>(null) }
     var modelStatus by remember { mutableStateOf<String?>("Loading model...") }
@@ -79,6 +85,34 @@ fun HomeScreen(
             }.onFailure {
                 results.add("Policy failed: ${it.localizedMessage}")
             }
+
+            if (screenTimeTracker.hasUsageStatsPermission()) {
+                val batch = withContext(Dispatchers.IO) { screenTimeTracker.collectPendingUsage() }
+                if (batch.entries.isNotEmpty()) {
+                    repository.postUsage(batch.entries).onSuccess {
+                        screenTimeTracker.markSynced(batch.windowEndMs)
+                        results.add("Uploaded ${batch.entries.size} usage sessions")
+                    }.onFailure {
+                        results.add("Usage failed: ${it.localizedMessage}")
+                    }
+                } else {
+                    results.add("No new usage yet")
+                }
+            } else {
+                results.add("Usage access not granted")
+            }
+
+            if (locationTracker.hasPermission()) {
+                val loc = withContext(Dispatchers.IO) { locationTracker.getLastLocation() }
+                if (loc != null) {
+                    repository.postLocation(loc.first, loc.second).onSuccess {
+                        results.add("Location updated")
+                    }.onFailure {
+                        results.add("Location failed: ${it.localizedMessage}")
+                    }
+                }
+            }
+
             repository.checkIn().onSuccess {
                 results.add("Checked in")
             }.onFailure {
@@ -121,12 +155,13 @@ fun HomeScreen(
             val result = currentAnalyzer.analyze(testMessage)
             isAnalyzing = false
             riskStatus = if (result != null) {
-                if (result.severity == "high") {
+                if (result.severity == "high" || result.severity == "review") {
                     alertReporter.report(
-                        category = "risk_detected",
-                        severity = "high",
-                        summary = "High-risk ${result.category} detected",
-                        details = "Confidence: ${"%.1f".format(result.confidence * 100)}%, inference: ${result.ms}ms"
+                        category = result.category,
+                        severity = result.severity,
+                        summary = "${result.category.replaceFirstChar { it.uppercase() }} detected via manual test",
+                        details = "Confidence: ${"%.1f".format(result.confidence * 100)}%, inference: ${result.ms}ms",
+                        confidence = result.confidence
                     )
                 }
                 "${result.category} — ${result.severity} (${"%.1f".format(result.confidence * 100)}%) in ${result.ms}ms"
@@ -139,6 +174,7 @@ fun HomeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
@@ -168,6 +204,13 @@ fun HomeScreen(
             modifier = Modifier.padding(bottom = 8.dp)
         ) {
             Text("Open accessibility settings")
+        }
+
+        Button(
+            onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
+            modifier = Modifier.padding(bottom = 8.dp)
+        ) {
+            Text("Grant usage access")
         }
 
         Button(

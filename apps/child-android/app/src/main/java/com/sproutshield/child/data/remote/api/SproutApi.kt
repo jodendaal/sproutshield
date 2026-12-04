@@ -2,11 +2,13 @@ package com.sproutshield.child.data.remote.api
 
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -47,4 +49,11 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: AlertRequest
     ): Response<AlertResponse>
+
+    @POST("devices/{device_id}/usage")
+    suspend fun postUsage(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Body request: AppUsagePayloadDto
+    ): Response<UsageIngestResponse>
 }
