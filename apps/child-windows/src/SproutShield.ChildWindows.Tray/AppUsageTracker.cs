@@ -28,7 +28,7 @@ public sealed class AppUsageTracker : IDisposable
     private string _currentProcessName = string.Empty;
     private string? _currentWindowTitle;
     private DateTime _currentSessionStart;
-    private int _currentSessionDurationSeconds;
+    private double _currentSessionDurationSeconds;
     private DateTime _lastSample;
     private volatile bool _isPaused;
     private bool _isIdle;
@@ -95,22 +95,7 @@ public sealed class AppUsageTracker : IDisposable
     private void PauseTracking()
     {
         _isPaused = true;
-        if (!string.IsNullOrWhiteSpace(_currentProcessName) && _currentSessionDurationSeconds > 0)
-        {
-            lock (_pending)
-            {
-                _pending.Add(new AppUsageEntry
-                {
-                    ProcessName = _currentProcessName,
-                    WindowTitle = _currentWindowTitle,
-                    StartedAt = _currentSessionStart,
-                    DurationSeconds = _currentSessionDurationSeconds,
-                });
-            }
-        }
-        _currentProcessName = string.Empty;
-        _currentWindowTitle = null;
-        _currentSessionDurationSeconds = 0;
+        FinalizeCurrentSession();
     }
 
     private void ResumeTracking()
@@ -150,8 +135,12 @@ public sealed class AppUsageTracker : IDisposable
                 _currentSessionDurationSeconds = 0;
             }
 
-            var sampleDuration = (int)(now - _lastSample).TotalSeconds;
+            var sampleDuration = (now - _lastSample).TotalSeconds;
             _lastSample = now;
+
+            // Ignore negative or anomalously large gaps (e.g. system clock jump / sleep).
+            if (sampleDuration < 0 || sampleDuration > 60)
+                sampleDuration = 0;
 
             var (processName, windowTitle) = GetForegroundProcessInfo();
             if (string.IsNullOrWhiteSpace(processName))
@@ -163,7 +152,7 @@ public sealed class AppUsageTracker : IDisposable
                 processName = string.Empty;
             }
 
-            // The elapsed time since the last sample was spent on the currently active app.
+            // Accumulate exact double seconds so fractional intervals are never truncated away.
             if (!string.IsNullOrWhiteSpace(_currentProcessName) && sampleDuration > 0)
             {
                 _currentSessionDurationSeconds += sampleDuration;
@@ -187,7 +176,8 @@ public sealed class AppUsageTracker : IDisposable
 
     private void FinalizeCurrentSession()
     {
-        if (!string.IsNullOrWhiteSpace(_currentProcessName) && _currentSessionDurationSeconds > 0)
+        var roundedSeconds = (int)Math.Round(_currentSessionDurationSeconds);
+        if (!string.IsNullOrWhiteSpace(_currentProcessName) && roundedSeconds > 0)
         {
             lock (_pending)
             {
@@ -196,7 +186,7 @@ public sealed class AppUsageTracker : IDisposable
                     ProcessName = _currentProcessName,
                     WindowTitle = _currentWindowTitle,
                     StartedAt = _currentSessionStart,
-                    DurationSeconds = _currentSessionDurationSeconds,
+                    DurationSeconds = roundedSeconds,
                 });
             }
         }
@@ -224,18 +214,19 @@ public sealed class AppUsageTracker : IDisposable
                 _pending.Clear();
             }
 
-            // Flush the currently active session so the dashboard updates in real time.
-            if (!string.IsNullOrWhiteSpace(_currentProcessName) && _currentSessionDurationSeconds > 0)
+            // Flush whole seconds of the currently active session while preserving any fractional remainder.
+            var wholeSeconds = (int)Math.Floor(_currentSessionDurationSeconds);
+            if (!string.IsNullOrWhiteSpace(_currentProcessName) && wholeSeconds > 0)
             {
                 batch.Add(new AppUsageEntry
                 {
                     ProcessName = _currentProcessName,
                     WindowTitle = _currentWindowTitle,
                     StartedAt = _currentSessionStart,
-                    DurationSeconds = _currentSessionDurationSeconds,
+                    DurationSeconds = wholeSeconds,
                 });
                 _currentSessionStart = DateTime.UtcNow;
-                _currentSessionDurationSeconds = 0;
+                _currentSessionDurationSeconds -= wholeSeconds;
             }
 
             if (batch.Count == 0)
