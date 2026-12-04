@@ -906,34 +906,71 @@ export default function UsagePage() {
             {filteredEntries.length === 0 ? (
               <p>No usage records match the current filters.</p>
             ) : (
-              <AgGridReact
-                rowData={filteredEntries}
-                columnDefs={columnDefs}
-                defaultColDef={{ sortable: true, filter: false, resizable: true }}
-                pagination={false}
-                rowSelection={{ mode: "singleRow", checkboxes: false }}
-                domLayout="autoHeight"
-                onSortChanged={handleSortChanged}
-              />
+              <>
+                <div className="desktop-only">
+                  <AgGridReact
+                    rowData={filteredEntries}
+                    columnDefs={columnDefs}
+                    defaultColDef={{ sortable: true, filter: false, resizable: true }}
+                    autoSizeStrategy={{ type: "fitGridWidth" }}
+                    pagination={false}
+                    rowSelection={{ mode: "singleRow", checkboxes: false }}
+                    domLayout="autoHeight"
+                    onSortChanged={handleSortChanged}
+                  />
+                </div>
+
+                <ul className="list mobile-only">
+                  {filteredEntries.map((entry) => {
+                    const share =
+                      visibleTotalSeconds > 0
+                        ? Math.round((entry.total_seconds / visibleTotalSeconds) * 100)
+                        : 0;
+                    const disabled = singleSelectedDeviceId === "all" || blocking === entry.process_name;
+                    return (
+                      <li key={entry.process_name} style={{ gap: "0.75rem" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontWeight: 600 }}>{getAppDisplayName(entry.process_name)}</div>
+                          <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.15rem" }}>
+                            {getAppCategory(entry.process_name)} · {formatDuration(entry.total_seconds)} ({share}%) · {entry.sessions} session{entry.sessions === 1 ? "" : "s"}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={disabled}
+                          onClick={() => blockApp(entry.process_name)}
+                          style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
+                          title={singleSelectedDeviceId === "all" ? "Select a single device to block" : `Block ${getAppDisplayName(entry.process_name)}`}
+                        >
+                          <Ban size={12} />
+                          {blocking === entry.process_name ? "…" : "Block"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
 
           <div
             className="card"
-            style={{ marginTop: "1rem", display: "flex", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}
+            style={{ marginTop: "1rem", display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}
           >
-            <div>
+            <div style={{ fontSize: "0.9rem" }}>
               Page <strong>{page + 1}</strong> of <strong>{totalPages}</strong> — {totalEntries} total
             </div>
-            <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-              <button onClick={() => setPage(0)} disabled={page === 0}>First</button>
-              <button onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>Previous</button>
-              <button onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1}>Next</button>
-              <button onClick={() => setPage(totalPages - 1)} disabled={page >= totalPages - 1}>Last</button>
+            <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+              <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage(0)} disabled={page === 0}>First</button>
+              <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>Previous</button>
+              <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1}>Next</button>
+              <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage(totalPages - 1)} disabled={page >= totalPages - 1}>Last</button>
               <select
                 value={pageSize}
                 onChange={(e) => { setPageSize(parseInt(e.target.value, 10)); setPage(0); }}
                 className="input"
+                style={{ width: "auto", padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}
               >
                 {PAGE_SIZE_OPTIONS.map((s) => (
                   <option key={s} value={s}>{s} / page</option>
