@@ -122,6 +122,7 @@ public partial class App : Application
         services.AddSingleton<AppUsageTracker>();
         services.AddSingleton<DebugLogService>();
         services.AddSingleton<DebugWindow>();
+        services.AddSingleton<UsageWindow>();
         services.AddSingleton(sp =>
         {
             var modelPath = Path.Combine(AppContext.BaseDirectory, "keeper");
@@ -243,7 +244,12 @@ public partial class App : Application
         };
 
         var contextMenu = new ContextMenuStrip();
-        var openItem = new ToolStripMenuItem("Open Settings");
+        var activityItem = new ToolStripMenuItem("My Activity");
+        activityItem.Font = new Font(activityItem.Font, System.Drawing.FontStyle.Bold);
+        activityItem.Click += (_, _) => ShowUsageWindow();
+        contextMenu.Items.Add(activityItem);
+
+        var openItem = new ToolStripMenuItem("Parent Settings");
         openItem.Click += (_, _) => ShowSettings(requirePin: true);
         contextMenu.Items.Add(openItem);
 
@@ -277,7 +283,7 @@ public partial class App : Application
         contextMenu.Items.Add(exitItem);
 
         _notifyIcon.ContextMenuStrip = contextMenu;
-        _notifyIcon.DoubleClick += (_, _) => ShowSettings(requirePin: true);
+        _notifyIcon.DoubleClick += (_, _) => ShowUsageWindow();
     }
 
     private static Icon LoadTrayIcon()
@@ -352,7 +358,18 @@ public partial class App : Application
         window.Activate();
     }
 
-    private static void ShowSettings(bool requirePin = true)
+    public static void ShowUsageWindow()
+    {
+        var window = Services.GetRequiredService<UsageWindow>();
+        if (!window.IsVisible)
+            window.Show();
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+        window.Activate();
+        _ = window.RefreshUsageAsync();
+    }
+
+    public static void ShowSettings(bool requirePin = true)
     {
         var window = Services.GetRequiredService<MainWindow>();
         if (requirePin && !window.IsVisible && !VerifyParentPinIfSet("open SproutShield settings"))

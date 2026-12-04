@@ -27,6 +27,67 @@ class ScreenTimeTracker(context: Context) {
         val windowEndMs: Long
     )
 
+    data class AppUsageSummary(
+        val packageName: String,
+        val displayName: String,
+        val totalSeconds: Int
+    )
+
+    /**
+     * Collect aggregated foreground screen time for today (start of today -> now)
+     * for display in the child/elder "My Activity" view on the device.
+     */
+    fun getTodayUsageSummary(limit: Int = 10): List<AppUsageSummary> {
+        if (!hasUsageStatsPermission()) return emptyList()
+
+        val nowMs = System.currentTimeMillis()
+        val startMs = startOfTodayMs()
+        val events = usageStatsManager.queryEvents(startMs, nowMs)
+        val event = UsageEvents.Event()
+        val activeStarts = mutableMapOf<String, Long>()
+        val totals = mutableMapOf<String, Int>()
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (pkg == appContext.packageName || pkg == "com.android.systemui") continue
+
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> activeStarts[pkg] = event.timeStamp
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val startedMs = activeStarts.remove(pkg) ?: continue
+                    val durationSec = ((event.timeStamp - startedMs) / 1000L).toInt()
+                    if (durationSec >= 1) {
+                        totals[pkg] = (totals[pkg] ?: 0) + durationSec
+                    }
+                }
+            }
+        }
+
+        for ((pkg, startedMs) in activeStarts) {
+            val durationSec = ((nowMs - startedMs) / 1000L).toInt()
+            if (durationSec >= 1) {
+                totals[pkg] = (totals[pkg] ?: 0) + durationSec
+            }
+        }
+
+        val pm = appContext.packageManager
+        return totals.entries
+            .filter { it.value > 0 }
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { (pkg, seconds) ->
+                val label = try {
+                    val info = pm.getApplicationInfo(pkg, 0)
+                    pm.getApplicationLabel(info).toString()
+                } catch (_: Exception) {
+                    pkg.substringAfterLast('.')
+                }
+                AppUsageSummary(pkg, label, seconds)
+            }
+    }
+
     fun hasUsageStatsPermission(): Boolean {
         val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
         val mode = appOps.unsafeCheckOpNoThrow(

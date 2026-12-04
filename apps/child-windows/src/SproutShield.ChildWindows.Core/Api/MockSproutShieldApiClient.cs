@@ -101,4 +101,17 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         _logger.LogInformation("Mock usage: {Count} entries for {DeviceId}", entries.Count, deviceId);
         return Task.FromResult(true);
     }
+
+    public Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<IReadOnlyList<AppUsageAggregate>>(new[]
+        {
+            new AppUsageAggregate { ProcessName = "msedge", TotalSeconds = 2700, Sessions = 4 },
+            new AppUsageAggregate { ProcessName = "discord", TotalSeconds = 1200, Sessions = 3 },
+        });
+    }
 }

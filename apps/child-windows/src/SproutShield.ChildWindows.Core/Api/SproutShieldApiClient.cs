@@ -124,6 +124,34 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return true;
     }
 
+    public async Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (fromDate.HasValue)
+            query.Add($"from_date={Uri.EscapeDataString(fromDate.Value.ToUniversalTime().ToString("O"))}");
+        if (toDate.HasValue)
+            query.Add($"to_date={Uri.EscapeDataString(toDate.Value.ToUniversalTime().ToString("O"))}");
+
+        var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/usage{qs}",
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Usage fetch failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+            return Array.Empty<AppUsageAggregate>();
+        }
+
+        return await response.Content.ReadFromJsonAsync<List<AppUsageAggregate>>(JsonOptions, cancellationToken: cancellationToken)
+               ?? new List<AppUsageAggregate>();
+    }
+
     public async Task<AlertResponse?> PostAlertAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken = default)
     {
         var response = await SendAuthorizedAsync(

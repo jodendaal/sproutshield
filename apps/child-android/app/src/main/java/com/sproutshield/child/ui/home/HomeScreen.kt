@@ -4,14 +4,18 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,13 +79,26 @@ fun HomeScreen(
     var analyzer by remember { mutableStateOf<ITextRiskAnalyzer?>(null) }
     var modelStatus by remember { mutableStateOf<String?>("Loading model...") }
 
+    var todayUsage by remember { mutableStateOf<List<ScreenTimeTracker.AppUsageSummary>>(emptyList()) }
+    var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
+
     var syncStatus by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
 
+    fun refreshTodayUsage() {
+        scope.launch {
+            hasUsagePerm = screenTimeTracker.hasUsageStatsPermission()
+            todayUsage = withContext(Dispatchers.IO) {
+                screenTimeTracker.getTodayUsageSummary(limit = 8)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
+        refreshTodayUsage()
         analyzer = withContext(Dispatchers.IO) {
             CompositeTextRiskAnalyzer.create(context)
         }
@@ -212,6 +229,76 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(bottom = 16.dp)
             )
+        }
+
+        // Always-visible "My Activity" card for the child or elder.
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 20.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "My Activity (Today)",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TextButton(onClick = { refreshTodayUsage() }) {
+                        Text("Refresh")
+                    }
+                }
+
+                if (!hasUsagePerm) {
+                    Text(
+                        text = "Usage access is not enabled yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if (todayUsage.isEmpty()) {
+                    Text(
+                        text = "No screen time recorded yet today.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    val totalSeconds = todayUsage.sumOf { it.totalSeconds }
+                    val maxSeconds = todayUsage.first().totalSeconds.coerceAtLeast(1)
+                    Text(
+                        text = "Total: ${formatUsageDuration(totalSeconds)}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    todayUsage.forEach { item ->
+                        Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = item.displayName,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = formatUsageDuration(item.totalSeconds),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (item.totalSeconds.toFloat() / maxSeconds.toFloat()).coerceIn(0.05f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (!parentUnlocked) {
@@ -426,4 +513,12 @@ fun HomeScreen(
             }
         )
     }
+}
+
+private fun formatUsageDuration(totalSeconds: Int): String {
+    if (totalSeconds < 60) return "${totalSeconds}s"
+    val mins = totalSeconds / 60
+    val hours = mins / 60
+    val remMins = mins % 60
+    return if (hours > 0) "${hours}h ${remMins}m" else "${mins}m"
 }

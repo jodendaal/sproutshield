@@ -29,4 +29,11 @@ public sealed class FailingSproutShieldApiClient : ISproutShieldApiClient
 
     public Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("Simulated failure");
+
+    public Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException("Simulated failure");
 }
