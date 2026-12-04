@@ -275,18 +275,21 @@ export default function AlertsPage() {
         headerName: "Time",
         field: "firstAt",
         valueFormatter: (p: any) => formatGroupTime(p.data),
-        width: 165,
+        flex: 1.2,
+        minWidth: 130,
       },
       {
         headerName: "Category",
         field: "category",
-        width: 125,
+        flex: 0.9,
+        minWidth: 95,
         valueFormatter: (p: any) => formatCategory(p.value),
       },
       {
         headerName: "Severity",
         field: "severity",
-        width: 90,
+        flex: 0.7,
+        minWidth: 78,
         cellStyle: (p: any) => {
           const severity = p.value as string;
           const backgroundColor =
@@ -303,20 +306,23 @@ export default function AlertsPage() {
       {
         headerName: "Conf.",
         field: "confidence",
-        width: 80,
+        flex: 0.6,
+        minWidth: 66,
         valueFormatter: (p: any) => formatConfidence(p.value),
       },
-      { headerName: "Summary", field: "summary", flex: 1, minWidth: 200 },
+      { headerName: "Summary", field: "summary", flex: 1.9, minWidth: 150 },
       {
         headerName: "Device",
         field: "deviceId",
-        width: 120,
+        flex: 0.95,
+        minWidth: 95,
         valueFormatter: (p: any) => deviceNameMap[p.value] || p.value.slice(0, 8),
       },
       {
         headerName: "Status",
         colId: "status",
-        width: 115,
+        flex: 1.0,
+        minWidth: 112,
         sortable: false,
         valueGetter: (p: any) => (p.data?.reviewed ? "Reviewed" : "Needs review"),
         cellStyle: (p: any) =>
@@ -327,7 +333,8 @@ export default function AlertsPage() {
       {
         headerName: "Count",
         field: "count",
-        width: 85,
+        flex: 0.55,
+        minWidth: 62,
         valueFormatter: (p: any) => (p.value > 1 ? `${p.value}×` : "1×"),
       },
     ],
@@ -612,30 +619,95 @@ export default function AlertsPage() {
         ) : groupedAlerts.length === 0 ? (
           <p>{hasFilters ? "No alerts match the current filters." : "No alerts yet."}</p>
         ) : (
-          <AgGridReact
-            rowData={groupedAlerts}
-            columnDefs={columnDefs}
-            defaultColDef={{ sortable: true, filter: false, resizable: true }}
-            pagination={false}
-            rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true, enableClickSelection: false }}
-            domLayout="autoHeight"
-            onSortChanged={handleSortChanged}
-            onSelectionChanged={handleSelectionChanged}
-            onRowClicked={(event) => {
-              if (event.data) setSelectedGroup(event.data as AlertGroup);
-            }}
-          />
+          <>
+            <div className="desktop-only">
+              <AgGridReact
+                rowData={groupedAlerts}
+                columnDefs={columnDefs}
+                defaultColDef={{ sortable: true, filter: false, resizable: true }}
+                autoSizeStrategy={{ type: "fitGridWidth" }}
+                pagination={false}
+                rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true, enableClickSelection: false }}
+                domLayout="autoHeight"
+                onSortChanged={handleSortChanged}
+                onSelectionChanged={handleSelectionChanged}
+                onRowClicked={(event) => {
+                  if (event.data) setSelectedGroup(event.data as AlertGroup);
+                }}
+              />
+            </div>
+
+            <ul className="list mobile-only">
+              {groupedAlerts.map((group) => {
+                const isSelected = selectedGroups.some((g) => g.id === group.id);
+                return (
+                  <li
+                    key={group.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "0.75rem",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => setSelectedGroup(group)}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      aria-label={`Select alert ${group.summary}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() =>
+                        setSelectedGroups((prev) =>
+                          prev.some((g) => g.id === group.id)
+                            ? prev.filter((g) => g.id !== group.id)
+                            : [...prev, group]
+                        )
+                      }
+                      style={{ width: "auto", marginTop: "0.25rem" }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                        <span
+                          className={`badge ${
+                            group.severity === "high"
+                              ? "badge-red"
+                              : group.severity === "medium"
+                              ? "badge-amber"
+                              : "badge-green"
+                          }`}
+                        >
+                          {group.severity}
+                        </span>
+                        <strong>{formatCategory(group.category)}</strong>
+                        <span
+                          className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
+                          style={{ marginLeft: "auto" }}
+                        >
+                          {group.reviewed ? "Reviewed" : "Needs review"}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{group.summary}</div>
+                      <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
+                        {deviceNameMap[group.deviceId] || group.deviceId.slice(0, 8)} · {formatGroupTime(group)}
+                        {group.count > 1 ? ` · ${group.count}×` : ""}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </div>
 
       <div
         className="card"
-        style={{ marginTop: "1rem", display: "flex", gap: "1rem", alignItems: "center", justifyContent: "space-between" }}
+        style={{ marginTop: "1rem", display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}
       >
         <div>
           Page <strong>{page + 1}</strong> of <strong>{totalPages}</strong> — {total} total
         </div>
-        <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
           <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage(0)} disabled={page === 0}>First</button>
           <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0}>Previous</button>
           <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={page >= totalPages - 1}>Next</button>

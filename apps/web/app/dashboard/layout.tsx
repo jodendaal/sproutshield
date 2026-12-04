@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Shield, Leaf } from "lucide-react";
+import { Shield, Leaf, Menu, X } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import { api } from "@/lib/api";
 
@@ -44,13 +44,24 @@ function useAlertCount() {
   return count;
 }
 
-function NavLink({ href, label, badge }: { href: string; label: string; badge?: number }) {
+function NavLink({
+  href,
+  label,
+  badge,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  badge?: number;
+  onClick?: () => void;
+}) {
   const pathname = usePathname();
   const isActive = href === "/dashboard" ? pathname === href : pathname.startsWith(href);
 
   return (
     <Link
       href={href}
+      onClick={onClick}
       className={isActive ? "navbar-link active" : "navbar-link"}
       aria-current={isActive ? "page" : undefined}
     >
@@ -63,6 +74,7 @@ function NavLink({ href, label, badge }: { href: string; label: string; badge?: 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const alertCount = useAlertCount();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   function logout() {
     localStorage.removeItem("sproutshield_token");
@@ -74,18 +86,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <AuthGuard>
       <div>
         <header className="navbar">
-          <Link href="/dashboard" className="brand" aria-label="SproutShield home">
+          <Link href="/dashboard" className="brand" aria-label="SproutShield home" onClick={() => setMenuOpen(false)}>
             <Shield className="brand-icon-shield" size={22} />
             <Leaf className="brand-icon-leaf" size={18} />
             <span>SproutShield</span>
           </Link>
-          <nav>
+          <button
+            type="button"
+            className="secondary mobile-menu-toggle"
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            {!menuOpen && alertCount > 0 && (
+              <span className="nav-badge" style={{ marginLeft: 0 }}>
+                {alertCount > 99 ? "99+" : alertCount}
+              </span>
+            )}
+          </button>
+          <nav className={menuOpen ? "open" : undefined}>
             {navItems.map((item) => (
               <NavLink
                 key={item.href}
                 href={item.href}
                 label={item.label}
                 badge={item.href === "/dashboard/alerts" ? alertCount : undefined}
+                onClick={() => setMenuOpen(false)}
               />
             ))}
             <button onClick={logout} className="secondary" style={{ padding: "0.4rem 0.75rem" }}>

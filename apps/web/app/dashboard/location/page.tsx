@@ -104,7 +104,7 @@ export default function LocationPage() {
             <LocationMap locations={locations} />
           </div>
 
-          <div className="card">
+          <div className="card" style={{ overflowX: "auto" }}>
             <table className="table" style={{ width: "100%" }}>
               <thead>
                 <tr>

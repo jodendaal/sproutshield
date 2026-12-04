@@ -706,7 +706,7 @@ export default function UsagePage() {
             </div>
           </div>
 
-          <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(440px, 1fr))" }}>
+          <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))" }}>
             <div className="card">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.75rem" }}>
                 <h3 style={{ margin: 0 }}>Time by app</h3>
@@ -735,7 +735,7 @@ export default function UsagePage() {
               </div>
 
               {chartStyle === "donut" ? (
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(170px, 1fr) minmax(130px, 1fr)", alignItems: "center", gap: "0.75rem" }}>
+                <div className="donut-layout">
                   <div style={{ width: "100%", height: 240 }}>
                     <ResponsiveContainer>
                       <PieChart>
