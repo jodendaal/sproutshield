@@ -21,9 +21,17 @@
                 <TextBlock Text="On-device text analysis debug log" FontSize="16" FontWeight="Bold" Foreground="#111827"/>
                 <TextBlock Text="Shows captured text snapshots and local Lighthouse Keeper scores when Debug Mode is enabled." FontSize="12.5" Foreground="#6B7280" Margin="0,2,0,0"/>
             </StackPanel>
-            <Button Grid.Column="1" x:Name="ClearButton" Content="Clear log" Padding="12,6" VerticalAlignment="Center"
-                    Background="White" Foreground="#111827" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand"
-                    Click="ClearButton_Click"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="CopyJsonButton" Content="Copy JSON" Padding="12,6" VerticalAlignment="Center"
+                        Background="White" Foreground="#111827" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand"
+                        Click="CopyJsonButton_Click" Margin="0,0,8,0"/>
+                <Button x:Name="ExportJsonButton" Content="Export JSON" Padding="12,6" VerticalAlignment="Center"
+                        Background="White" Foreground="#111827" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand"
+                        Click="ExportJsonButton_Click" Margin="0,0,8,0"/>
+                <Button x:Name="ClearButton" Content="Clear log" Padding="12,6" VerticalAlignment="Center"
+                        Background="White" Foreground="#111827" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand"
+                        Click="ClearButton_Click"/>
+            </StackPanel>
         </Grid>
 
         <Border Grid.Row="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="4">

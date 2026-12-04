@@ -1,4 +1,9 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using System.Windows;
+using Microsoft.Win32;
 
 namespace SproutShield.ChildWindows.Tray;
 
@@ -26,5 +31,45 @@ public partial class DebugWindow : Window
     private void ClearButton_Click(object sender, RoutedEventArgs e)
     {
         _debugLog.Clear();
+    }
+
+    private void CopyJsonButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var snapshot = _debugLog.Entries.ToList();
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+            Clipboard.SetText(json);
+            MessageBox.Show($"Copied {snapshot.Count} log entries to clipboard as JSON.", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to copy JSON: {ex.Message}", "Copy JSON", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ExportJsonButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dialog = new SaveFileDialog
+            {
+                Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+                DefaultExt = "json",
+                FileName = $"sproutshield-debug-{DateTime.Now:yyyyMMdd-HHmmss}.json",
+            };
+
+            if (dialog.ShowDialog() != true)
+                return;
+
+            var snapshot = _debugLog.Entries.ToList();
+            var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(dialog.FileName, json);
+            MessageBox.Show($"Exported {snapshot.Count} log entries to:\n{dialog.FileName}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Failed to export JSON: {ex.Message}", "Export JSON", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 }
