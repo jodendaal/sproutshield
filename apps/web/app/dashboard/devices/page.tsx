@@ -130,89 +130,146 @@ export default function DevicesPage() {
 
       {error && <div className="error" style={{ marginTop: "1rem" }}>{error}</div>}
 
-      <div className="card" style={{ marginTop: "1rem", overflowX: "auto" }}>
+      <div className="card" style={{ marginTop: "1rem" }}>
         <h2 style={{ marginTop: 0 }}>Paired devices</h2>
         {family.devices.length === 0 ? (
           <p>No devices paired yet. Click <strong>Pair device</strong> to add one.</p>
         ) : (
-          <table className="table" style={{ minWidth: 720 }}>
-            <thead>
-              <tr>
-                <th>Device</th>
-                <th>Platform</th>
-                <th>Status</th>
-                <th>Last contact</th>
-                <th>Last location</th>
-                <th style={{ textAlign: "right" }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+          <>
+            <div className="desktop-only" style={{ overflowX: "auto" }}>
+              <table className="table" style={{ minWidth: 720 }}>
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Platform</th>
+                    <th>Status</th>
+                    <th>Last contact</th>
+                    <th>Last location</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {family.devices.map((device) => (
+                    <tr key={device.id}>
+                      <td>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
+                            marginRight: "0.5rem",
+                          }}
+                          title={isDeviceOnline(device.last_check_in) ? "Online" : "Offline"}
+                        />
+                        <strong>{device.name}</strong>
+                      </td>
+                      <td>{formatPlatform(device.platform)}</td>
+                      <td>
+                        <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
+                          {device.is_paired ? "paired" : "pending"}
+                        </span>
+                      </td>
+                      <td>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
+                      <td>
+                        {device.last_location ? (
+                          <>
+                            {device.last_location.latitude.toFixed(4)}, {device.last_location.longitude.toFixed(4)}
+                            <br />
+                            <small>{formatRelative(device.last_location.updated_at)}</small>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        <div style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
+                          <Link
+                            href={`/dashboard/devices/${device.id}/policy`}
+                            className="button secondary"
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
+                          >
+                            <Settings size={14} />
+                            Policy
+                          </Link>
+                          <Link
+                            href={`/dashboard/devices/${device.id}/usage`}
+                            className="button secondary"
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
+                          >
+                            <BarChart3 size={14} />
+                            Usage
+                          </Link>
+                          <button
+                            className="danger"
+                            style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
+                            onClick={() => removeDevice(device.id, device.name)}
+                          >
+                            <Trash2 size={14} />
+                            Remove
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="list mobile-only">
               {family.devices.map((device) => (
-                <tr key={device.id}>
-                  <td>
-                    <span
-                      style={{
-                        display: "inline-block",
-                        width: 8,
-                        height: 8,
-                        borderRadius: "50%",
-                        background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
-                        marginRight: "0.5rem",
-                      }}
-                      title={isDeviceOnline(device.last_check_in) ? "Online" : "Offline"}
-                    />
-                    <strong>{device.name}</strong>
-                  </td>
-                  <td>{formatPlatform(device.platform)}</td>
-                  <td>
+                <li key={device.id} style={{ flexDirection: "column", alignItems: "stretch", gap: "0.6rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
+                        }}
+                      />
+                      <strong>{device.name}</strong>
+                    </div>
                     <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
                       {device.is_paired ? "paired" : "pending"}
                     </span>
-                  </td>
-                  <td>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
-                  <td>
-                    {device.last_location ? (
-                      <>
-                        {device.last_location.latitude.toFixed(4)}, {device.last_location.longitude.toFixed(4)}
-                        <br />
-                        <small>{formatRelative(device.last_location.updated_at)}</small>
-                      </>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    <div style={{ display: "inline-flex", gap: "0.4rem", alignItems: "center" }}>
-                      <Link
-                        href={`/dashboard/devices/${device.id}/policy`}
-                        className="button secondary"
-                        style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
-                      >
-                        <Settings size={14} />
-                        Policy
-                      </Link>
-                      <Link
-                        href={`/dashboard/devices/${device.id}/usage`}
-                        className="button secondary"
-                        style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
-                      >
-                        <BarChart3 size={14} />
-                        Usage
-                      </Link>
-                      <button
-                        className="danger"
-                        style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }}
-                        onClick={() => removeDevice(device.id, device.name)}
-                      >
-                        <Trash2 size={14} />
-                        Remove
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                  </div>
+                  <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
+                    {formatPlatform(device.platform)} · {device.last_check_in ? `Last contact ${formatRelative(device.last_check_in)}` : "No contact yet"}
+                  </div>
+                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                    <Link
+                      href={`/dashboard/devices/${device.id}/policy`}
+                      className="button secondary"
+                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                    >
+                      <Settings size={14} />
+                      Policy
+                    </Link>
+                    <Link
+                      href={`/dashboard/devices/${device.id}/usage`}
+                      className="button secondary"
+                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                    >
+                      <BarChart3 size={14} />
+                      Usage
+                    </Link>
+                    <button
+                      className="danger"
+                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem", marginLeft: "auto" }}
+                      onClick={() => removeDevice(device.id, device.name)}
+                    >
+                      <Trash2 size={14} />
+                      Remove
+                    </button>
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          </>
         )}
       </div>
 

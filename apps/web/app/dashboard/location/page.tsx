@@ -104,53 +104,84 @@ export default function LocationPage() {
             <LocationMap locations={locations} />
           </div>
 
-          <div className="card" style={{ overflowX: "auto" }}>
-            <table className="table" style={{ width: "100%" }}>
-              <thead>
-                <tr>
-                  <th>Device</th>
-                  <th>Last updated</th>
-                  <th>Coordinates</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {locations.map((loc) => (
-                  <tr key={loc.deviceId}>
-                    <td><strong>{loc.name}</strong></td>
-                    <td>
-                      {loc.updatedAt ? (
-                        <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                          <Clock size={14} />
-                          {formatRelative(loc.updatedAt)}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td>
-                      {loc.latitude && loc.longitude
-                        ? `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`
-                        : "—"}
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      {loc.latitude && loc.longitude && (
-                        <a
-                          href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=15`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="button secondary"
-                          style={{ padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}
-                        >
-                          <Navigation size={14} />
-                          Open in Maps
-                        </a>
-                      )}
-                    </td>
+          <div className="card">
+            <div className="desktop-only" style={{ overflowX: "auto" }}>
+              <table className="table" style={{ width: "100%" }}>
+                <thead>
+                  <tr>
+                    <th>Device</th>
+                    <th>Last updated</th>
+                    <th>Coordinates</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {locations.map((loc) => (
+                    <tr key={loc.deviceId}>
+                      <td><strong>{loc.name}</strong></td>
+                      <td>
+                        {loc.updatedAt ? (
+                          <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                            <Clock size={14} />
+                            {formatRelative(loc.updatedAt)}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td>
+                        {loc.latitude && loc.longitude
+                          ? `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`
+                          : "—"}
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        {loc.latitude && loc.longitude && (
+                          <a
+                            href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=15`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="button secondary"
+                            style={{ padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}
+                          >
+                            <Navigation size={14} />
+                            Open in Maps
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <ul className="list mobile-only">
+              {locations.map((loc) => (
+                <li key={loc.deviceId} style={{ gap: "0.75rem" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600 }}>{loc.name}</div>
+                    <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.2rem", display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+                      <Clock size={12} />
+                      <span>{loc.updatedAt ? formatRelative(loc.updatedAt) : "No timestamp"}</span>
+                      {loc.latitude && loc.longitude ? (
+                        <span>· {loc.latitude.toFixed(4)}, {loc.longitude.toFixed(4)}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                  {loc.latitude && loc.longitude && (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=15`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="button secondary"
+                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                    >
+                      <Navigation size={13} />
+                      Maps
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         </>
       )}
