@@ -14,13 +14,12 @@ import {
   MapPin,
 } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
-import { formatCategory, formatDuration, formatRelative, formatPlatform } from "@/lib/format";
+import { formatCategory, formatDuration, formatRelative, formatPlatform, isDeviceOnline } from "@/lib/format";
 
 interface DashboardStats {
   screenTimeToday: number;
   totalAlerts: number;
   highSeverityAlerts: number;
-  onlineDevices: number;
 }
 
 function startOfToday() {
@@ -32,11 +31,6 @@ function endOfToday() {
   return new Date(startOfToday().getTime() + 24 * 60 * 60 * 1000 - 1);
 }
 
-function isOnline(lastCheckIn?: string) {
-  if (!lastCheckIn) return false;
-  return Date.now() - new Date(lastCheckIn).getTime() < 5 * 60 * 1000;
-}
-
 export default function DashboardPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [recentAlerts, setRecentAlerts] = useState<Alert[]>([]);
@@ -44,7 +38,6 @@ export default function DashboardPage() {
     screenTimeToday: 0,
     totalAlerts: 0,
     highSeverityAlerts: 0,
-    onlineDevices: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -78,15 +71,14 @@ export default function DashboardPage() {
               from_date: todayRange.from,
               to_date: todayRange.to,
             }),
-            api.listAlerts(familyId, { limit: 3, sort_by: "created_at", sort_order: "desc" }),
-            api.listAlerts(familyId, { severity: "high", limit: 1 }),
+            api.listAlerts(familyId, { limit: 3, unacknowledged_only: true, sort_by: "created_at", sort_order: "desc" }),
+            api.listAlerts(familyId, { severity: "high", unacknowledged_only: true, limit: 1 }),
           ]);
           setRecentAlerts(allAlerts.items || []);
           setStats({
             screenTimeToday: usage.total_seconds,
             totalAlerts: allAlerts.total,
             highSeverityAlerts: highAlerts.total,
-            onlineDevices: 0, // computed below after family set
           });
         }
       } catch (err: any) {
@@ -98,13 +90,10 @@ export default function DashboardPage() {
     load();
   }, [todayRange.from, todayRange.to]);
 
-  useEffect(() => {
-    if (!family) return;
-    setStats((s) => ({
-      ...s,
-      onlineDevices: family.devices.filter((d) => isOnline(d.last_check_in)).length,
-    }));
-  }, [family]);
+  const onlineDevices = useMemo(
+    () => (family ? family.devices.filter((d) => isDeviceOnline(d.last_check_in)).length : 0),
+    [family]
+  );
 
   const deviceNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -180,7 +169,7 @@ export default function DashboardPage() {
                 <div style={{ color: "var(--muted)", fontSize: "0.875rem" }}>Devices online</div>
               </div>
               <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>
-                {stats.onlineDevices} <span style={{ fontSize: "0.875rem", color: "var(--muted)", fontWeight: 500 }}>/{family.devices.length}</span>
+                {onlineDevices} <span style={{ fontSize: "0.875rem", color: "var(--muted)", fontWeight: 500 }}>/{family.devices.length}</span>
               </div>
             </Link>
           </div>
@@ -269,11 +258,11 @@ export default function DashboardPage() {
                               width: 8,
                               height: 8,
                               borderRadius: "50%",
-                              background: isOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
+                              background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
                               marginRight: "0.35rem",
                             }}
                           />
-                          {isOnline(device.last_check_in) ? "Online" : "Offline"} · {" "}
+                          {isDeviceOnline(device.last_check_in) ? "Online" : "Offline"} · {" "}
                           {formatPlatform(device.platform)} · {" "}
                           {device.last_check_in ? `Last contact ${formatRelative(device.last_check_in)}` : "No contact yet"}
                         </div>

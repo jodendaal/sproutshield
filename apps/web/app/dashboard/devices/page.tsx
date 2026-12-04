@@ -4,12 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Settings, BarChart3, Trash2, Copy, Check, Plus } from "lucide-react";
 import { api, Family } from "@/lib/api";
-import { formatPlatform, formatRelative } from "@/lib/format";
-
-function isOnline(lastCheckIn?: string) {
-  if (!lastCheckIn) return false;
-  return Date.now() - new Date(lastCheckIn).getTime() < 5 * 60 * 1000;
-}
+import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
 
 export default function DevicesPage() {
   const [family, setFamily] = useState<Family | null>(null);
@@ -161,10 +156,10 @@ export default function DevicesPage() {
                         width: 8,
                         height: 8,
                         borderRadius: "50%",
-                        background: isOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
+                        background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
                         marginRight: "0.5rem",
                       }}
-                      title={isOnline(device.last_check_in) ? "Online" : "Offline"}
+                      title={isDeviceOnline(device.last_check_in) ? "Online" : "Offline"}
                     />
                     <strong>{device.name}</strong>
                   </td>

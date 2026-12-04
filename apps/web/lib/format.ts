@@ -10,9 +10,20 @@ export function formatDuration(totalSeconds: number): string {
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
 
+export function parseUtcDate(iso: string): Date {
+  // Backend stores naive UTC timestamps (without trailing 'Z'); treat them as UTC.
+  const hasTz = /[zZ]|[+-]\d{2}:\d{2}$/.test(iso);
+  return new Date(hasTz ? iso : `${iso}Z`);
+}
+
+export function isDeviceOnline(lastCheckIn?: string | null, thresholdMs = 5 * 60 * 1000): boolean {
+  if (!lastCheckIn) return false;
+  return Date.now() - parseUtcDate(lastCheckIn).getTime() < thresholdMs;
+}
+
 export function formatRelative(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const date = new Date(iso);
+  const date = parseUtcDate(iso);
   const diff = Date.now() - date.getTime();
   const seconds = Math.floor(diff / 1000);
   if (seconds < 10) return "just now";
