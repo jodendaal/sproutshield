@@ -55,7 +55,16 @@ class RiskEnsembleTest {
         assertNotNull(scam)
         assertEquals("scams", scam!!.category)
 
+        // Elder / vulnerable-adult scam patterns
+        assertEquals("scams", analyzer.analyze("Hi mum, I broke my phone, can you transfer money to pay a bill?")?.category)
+        assertEquals("scams", analyzer.analyze("HMRC notice: unpaid tax warrant, pay immediately to avoid arrest")?.category)
+        assertEquals("scams", analyzer.analyze("Royal Mail: unpaid redelivery fee, click the link to pay")?.category)
+        assertEquals("scams", analyzer.analyze("Please install AnyDesk so our bank support team can help you")?.category)
+        assertEquals("scams", analyzer.analyze("Buy an Apple gift card immediately and send me the code, keep this secret")?.category)
+
         assertNull(analyzer.analyze("wait don't tell mum about her birthday present"))
+        assertNull(analyzer.analyze("Hi mum, see you on Sunday for dinner!"))
+        assertNull(analyzer.analyze("Royal Mail delivered my parcel today"))
         assertNull(analyzer.analyze("kill the boss first then loot the chest"))
     }
 

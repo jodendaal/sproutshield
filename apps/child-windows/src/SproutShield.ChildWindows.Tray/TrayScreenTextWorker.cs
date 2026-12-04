@@ -35,6 +35,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     private bool _isTickRunning;
     private volatile bool _isSessionLocked;
     private volatile bool _isSuspended;
+    private DateTimeOffset _lastScamWarningShownAt = DateTimeOffset.MinValue;
 
     public TrayScreenTextWorker(
         ITextRiskAnalyzer? analyzer,
@@ -163,6 +164,14 @@ public sealed class TrayScreenTextWorker : IDisposable
                     Details = $"Confidence: {result.Confidence * 100:F1}%, inference: {result.Ms}ms{(string.IsNullOrWhiteSpace(snapshot.Domain) ? "" : $", domain: {snapshot.Domain}")}, fingerprint: {fingerprint}",
                     Confidence = result.Confidence,
                 });
+
+                if (ml.ShowScamWarningBanner &&
+                    string.Equals(result.Category, "scams", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(result.Severity, "high", StringComparison.OrdinalIgnoreCase))
+                {
+                    MaybeShowScamWarning();
+                }
+
                 _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}");
             }
         }
@@ -174,6 +183,34 @@ public sealed class TrayScreenTextWorker : IDisposable
         {
             _isTickRunning = false;
         }
+    }
+
+    private void MaybeShowScamWarning()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastScamWarningShownAt < TimeSpan.FromMinutes(2))
+            return;
+
+        _lastScamWarningShownAt = now;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                System.Windows.MessageBox.Show(
+                    "SproutShield detected a message or page that looks like a common scam.\n\n" +
+                    "Please do NOT send money, share bank details, or install remote-access apps (like AnyDesk or TeamViewer). " +
+                    "Check with a trusted family member first.",
+                    "SproutShield Scam Warning",
+                    System.Windows.MessageBoxButton.OK,
+                    System.Windows.MessageBoxImage.Warning,
+                    System.Windows.MessageBoxResult.OK,
+                    System.Windows.MessageBoxOptions.DefaultDesktopOnly);
+            }
+            catch
+            {
+                // Ignore if desktop UI is unavailable.
+            }
+        });
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)

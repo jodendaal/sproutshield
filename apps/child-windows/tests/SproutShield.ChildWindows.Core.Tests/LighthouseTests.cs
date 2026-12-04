@@ -150,7 +150,16 @@ public class LighthouseTests
         Assert.NotNull(scam);
         Assert.Equal("scams", scam!.Category);
 
+        // Elder / vulnerable-adult scam patterns
+        Assert.Equal("scams", analyzer.Analyze("Hi mum, I broke my phone, can you transfer money to pay a bill?")?.Category);
+        Assert.Equal("scams", analyzer.Analyze("HMRC notice: unpaid tax warrant, pay immediately to avoid arrest")?.Category);
+        Assert.Equal("scams", analyzer.Analyze("Royal Mail: unpaid redelivery fee, click the link to pay")?.Category);
+        Assert.Equal("scams", analyzer.Analyze("Please install AnyDesk so our bank support team can help you")?.Category);
+        Assert.Equal("scams", analyzer.Analyze("Buy an Apple gift card immediately and send me the code, keep this secret")?.Category);
+
         Assert.Null(analyzer.Analyze("wait don't tell mum about her birthday present"));
+        Assert.Null(analyzer.Analyze("Hi mum, see you on Sunday for dinner!"));
+        Assert.Null(analyzer.Analyze("Royal Mail delivered my parcel today"));
         Assert.Null(analyzer.Analyze("kill the boss first then loot the chest"));
     }
 

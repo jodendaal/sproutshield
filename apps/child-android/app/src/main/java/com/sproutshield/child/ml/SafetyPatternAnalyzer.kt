@@ -43,9 +43,14 @@ class SafetyPatternAnalyzer(
             return Triple("grooming", "high", 0.92f)
         }
         if (PHISHING_CARD_FOR_GAME_CURRENCY_REGEX.containsMatchIn(text) ||
-            PHISHING_PASSWORD_BAIT_REGEX.containsMatchIn(text)
+            PHISHING_PASSWORD_BAIT_REGEX.containsMatchIn(text) ||
+            SCAM_HI_MUM_NEW_NUMBER_REGEX.containsMatchIn(text) ||
+            SCAM_SAFE_ACCOUNT_OR_TAX_THREAT_REGEX.containsMatchIn(text) ||
+            SCAM_DELIVERY_FEE_REGEX.containsMatchIn(text) ||
+            SCAM_REMOTE_ACCESS_REGEX.containsMatchIn(text) ||
+            SCAM_GIFT_CARD_URGENCY_REGEX.containsMatchIn(text)
         ) {
-            return Triple("scams", "high", 0.90f)
+            return Triple("scams", "high", 0.92f)
         }
         if (KYS_SLANG_REGEX.containsMatchIn(text)) {
             return Triple("bullying", "high", 0.92f)
@@ -96,6 +101,31 @@ class SafetyPatternAnalyzer(
 
         private val PHISHING_PASSWORD_BAIT_REGEX = Regex(
             "\\b(send me|give me|type|enter)\\s+(your\\s+)?(\\w+\\s+)?password\\b.{0,60}\\b(free|win|claim|give you|items|robux|iphone)\\b",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        private val SCAM_HI_MUM_NEW_NUMBER_REGEX = Regex(
+            "\\b(hi\\s+(mum|mom|dad)|this is my new number|broke my phone|lost my phone)\\b.{0,100}\\b(bank|transfer|pay|bill|money|account\\s+details|urgent)\\b",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        private val SCAM_SAFE_ACCOUNT_OR_TAX_THREAT_REGEX = Regex(
+            "\\b(move|transfer)\\s+(your\\s+)?money\\s+to\\s+a\\s+safe\\s+account\\b|\\b(hmrc|irs|tax\\s+office|police)\\b.{0,80}\\b(arrest|warrant|prosecution|pay\\s+immediately|gift\\s*card)\\b",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        private val SCAM_DELIVERY_FEE_REGEX = Regex(
+            "\\b(royal\\s*mail|evri|hermes|dpd|usps|ups|dhl)\\b.{0,80}\\b(unpaid|redelivery\\s+fee|customs\\s+fee|settlement\\s+fee|click\\s+(the\\s+)?link\\s+to\\s+pay)\\b",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        private val SCAM_REMOTE_ACCESS_REGEX = Regex(
+            "\\b(install|download|open|run)\\b.{0,40}\\b(anydesk|teamviewer|quicksupport|ultraviewer|rustdesk)\\b",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+
+        private val SCAM_GIFT_CARD_URGENCY_REGEX = Regex(
+            "\\b(buy|send|read\\s+out)\\b.{0,50}\\b(apple\\s+gift\\s*card|google\\s+play\\s*(gift\\s*)?card|steam\\s*(gift\\s*)?card|itunes\\s*card|bitcoin)\\b.{0,60}\\b(urgent|immediately|today|secret|don'?t\\s+tell|code)\\b",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
 

@@ -16,6 +16,7 @@ const defaultMlSettings: Policy["ml_settings"] = {
   pause_on_low_battery: true,
   pause_when_screen_off: true,
   risk_threshold: 0.8,
+  show_scam_warning_banner: false,
 };
 
 const appPresets = [
@@ -385,6 +386,21 @@ export default function PolicyPage() {
               />
               <span>Pause on low battery</span>
             </label>
+          </div>
+
+          <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(mlSettings.show_scam_warning_banner)}
+                onChange={(e) => updateMlSettings({ show_scam_warning_banner: e.target.checked })}
+                style={{ width: "auto" }}
+              />
+              <span><strong>Scam Shield warning:</strong> show an on-screen warning when a high-confidence scam is detected</span>
+            </label>
+            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0 1.5rem" }}>
+              Recommended for elderly or vulnerable family members — warns them immediately before they send money or install remote-access apps.
+            </p>
           </div>
         </div>
       </div>

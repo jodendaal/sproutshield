@@ -31,4 +31,7 @@ public sealed class MlSettings
 
     [JsonPropertyName("risk_threshold")]
     public float RiskThreshold { get; set; } = 0.8f;
+
+    [JsonPropertyName("show_scam_warning_banner")]
+    public bool ShowScamWarningBanner { get; set; } = false;
 }

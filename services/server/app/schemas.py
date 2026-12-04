@@ -76,6 +76,7 @@ class MlSettings(BaseModel):
     pause_on_low_battery: bool = True
     pause_when_screen_off: bool = True
     risk_threshold: float = Field(0.8, ge=0.0, le=1.0)
+    show_scam_warning_banner: bool = False
 
 
 class Policy(BaseModel):

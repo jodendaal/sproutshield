@@ -2,6 +2,8 @@ package com.sproutshield.child.service
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,6 +11,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.app.NotificationCompat
 import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.RollingTextWindow
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +43,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var lastAnalyzedAt = 0L
+    private var lastScamWarningAt = 0L
     private var screenOn = true
     private var lowBattery = false
 
@@ -131,6 +135,50 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 },
                 confidence = result.confidence
             )
+
+            if (settings.showScamWarningBanner &&
+                result.category.equals("scams", ignoreCase = true) &&
+                result.severity.equals("high", ignoreCase = true)
+            ) {
+                maybeShowScamWarningNotification()
+            }
+        }
+    }
+
+    private fun maybeShowScamWarningNotification() {
+        val now = System.currentTimeMillis()
+        if (now - lastScamWarningAt < 2 * 60 * 1000L) return
+        lastScamWarningAt = now
+
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val channel = NotificationChannel(
+                SCAM_CHANNEL_ID,
+                "Scam Shield Warnings",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "On-device warnings when a high-confidence scam is detected"
+            }
+            nm.createNotificationChannel(channel)
+
+            val notification = NotificationCompat.Builder(context, SCAM_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("Possible Scam Detected")
+                .setContentText("Do not send money, share bank details, or install remote-access apps. Check with family first.")
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        "SproutShield detected a message or page that looks like a common scam. " +
+                            "Please do NOT send money, share bank details, or install remote-access apps (like AnyDesk or TeamViewer). " +
+                            "Call a trusted family member first."
+                    )
+                )
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .build()
+
+            nm.notify(SCAM_NOTIFICATION_ID, notification)
+        } catch (_: Throwable) {
+            // Best-effort local warning; POST_NOTIFICATIONS may not be granted.
         }
     }
 
@@ -181,6 +229,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
     companion object {
         private const val LOW_BATTERY_PCT = 20
+        private const val SCAM_CHANNEL_ID = "sproutshield_scam_warnings"
+        private const val SCAM_NOTIFICATION_ID = 4201
         private val REPORT_SEVERITIES = setOf("high", "review")
 
         val BROWSER_PACKAGES = setOf(

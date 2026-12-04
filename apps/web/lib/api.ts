@@ -224,6 +224,7 @@ export interface MlSettings {
   pause_on_low_battery: boolean;
   pause_when_screen_off: boolean;
   risk_threshold: number;
+  show_scam_warning_banner?: boolean;
 }
 
 export interface Policy {

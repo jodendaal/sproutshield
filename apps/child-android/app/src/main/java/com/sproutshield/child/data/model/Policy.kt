@@ -98,7 +98,8 @@ data class MlSettings(
     val maxTextLength: Int = 2000,
     val pauseOnLowBattery: Boolean = true,
     val pauseWhenScreenOff: Boolean = true,
-    val riskThreshold: Float = 0.8f
+    val riskThreshold: Float = 0.8f,
+    val showScamWarningBanner: Boolean = false
 )
 
 /**
@@ -204,7 +205,8 @@ fun PolicyResponse.toPolicy(): Policy {
             maxTextLength = (dto.maxTextLength ?: 2000).coerceAtLeast(100),
             pauseOnLowBattery = dto.pauseOnLowBattery ?: true,
             pauseWhenScreenOff = dto.pauseWhenScreenOff ?: true,
-            riskThreshold = (dto.riskThreshold ?: 0.8f).coerceIn(0f, 1f)
+            riskThreshold = (dto.riskThreshold ?: 0.8f).coerceIn(0f, 1f),
+            showScamWarningBanner = dto.showScamWarningBanner ?: false
         )
     } ?: parseMlSettings(rules)
 

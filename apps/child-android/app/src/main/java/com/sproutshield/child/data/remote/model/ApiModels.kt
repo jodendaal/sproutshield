@@ -37,7 +37,8 @@ data class MlSettingsDto(
     @SerializedName("max_text_length") val maxTextLength: Int? = null,
     @SerializedName("pause_on_low_battery") val pauseOnLowBattery: Boolean? = null,
     @SerializedName("pause_when_screen_off") val pauseWhenScreenOff: Boolean? = null,
-    @SerializedName("risk_threshold") val riskThreshold: Float? = null
+    @SerializedName("risk_threshold") val riskThreshold: Float? = null,
+    @SerializedName("show_scam_warning_banner") val showScamWarningBanner: Boolean? = null
 )
 
 data class PolicyRuleDto(

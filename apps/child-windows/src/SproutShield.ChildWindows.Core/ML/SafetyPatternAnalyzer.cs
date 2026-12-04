@@ -63,11 +63,16 @@ public sealed partial class SafetyPatternAnalyzer : ITextRiskAnalyzer
             return ("grooming", "high", 0.92f);
         }
 
-        // 4. Credential / payment phishing targeting children
+        // 4. Credential / payment / elder-targeted scam patterns
         if (PhishingCardForGameCurrencyRegex().IsMatch(text) ||
-            PhishingPasswordBaitRegex().IsMatch(text))
+            PhishingPasswordBaitRegex().IsMatch(text) ||
+            ScamHiMumNewNumberRegex().IsMatch(text) ||
+            ScamSafeAccountOrTaxThreatRegex().IsMatch(text) ||
+            ScamDeliveryFeeRegex().IsMatch(text) ||
+            ScamRemoteAccessRegex().IsMatch(text) ||
+            ScamGiftCardUrgencyRegex().IsMatch(text))
         {
-            return ("scams", "high", 0.90f);
+            return ("scams", "high", 0.92f);
         }
 
         // 5. Severe cyberbullying slang ("kys")
@@ -121,6 +126,31 @@ public sealed partial class SafetyPatternAnalyzer : ITextRiskAnalyzer
         @"\b(send me|give me|type|enter)\s+(your\s+)?(\w+\s+)?password\b.{0,60}\b(free|win|claim|give you|items|robux|iphone)\b",
         RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex PhishingPasswordBaitRegex();
+
+    [GeneratedRegex(
+        @"\b(hi\s+(mum|mom|dad)|this is my new number|broke my phone|lost my phone)\b.{0,100}\b(bank|transfer|pay|bill|money|account\s+details|urgent)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ScamHiMumNewNumberRegex();
+
+    [GeneratedRegex(
+        @"\b(move|transfer)\s+(your\s+)?money\s+to\s+a\s+safe\s+account\b|\b(hmrc|irs|tax\s+office|police)\b.{0,80}\b(arrest|warrant|prosecution|pay\s+immediately|gift\s*card)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ScamSafeAccountOrTaxThreatRegex();
+
+    [GeneratedRegex(
+        @"\b(royal\s*mail|evri|hermes|dpd|usps|ups|dhl)\b.{0,80}\b(unpaid|redelivery\s+fee|customs\s+fee|settlement\s+fee|click\s+(the\s+)?link\s+to\s+pay)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ScamDeliveryFeeRegex();
+
+    [GeneratedRegex(
+        @"\b(install|download|open|run)\b.{0,40}\b(anydesk|teamviewer|quicksupport|ultraviewer|rustdesk)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ScamRemoteAccessRegex();
+
+    [GeneratedRegex(
+        @"\b(buy|send|read\s+out)\b.{0,50}\b(apple\s+gift\s*card|google\s+play\s*(gift\s*)?card|steam\s*(gift\s*)?card|itunes\s*card|bitcoin)\b.{0,60}\b(urgent|immediately|today|secret|don'?t\s+tell|code)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex ScamGiftCardUrgencyRegex();
 
     [GeneratedRegex(@"\bkys\b", RegexOptions.IgnoreCase)]
     private static partial Regex KysSlangRegex();
