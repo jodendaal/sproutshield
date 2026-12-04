@@ -9,6 +9,7 @@ export default function FamilyPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [name, setName] = useState("");
   const [childName, setChildName] = useState("");
+  const [memberRole, setMemberRole] = useState<"child" | "teen" | "elder">("child");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
@@ -78,10 +79,11 @@ export default function FamilyPage() {
     setError("");
     setAddingChild(true);
     try {
-      await api.addChild(family.id, childName);
+      await api.addChild(family.id, childName, memberRole);
       const refreshed = await api.getFamily(family.id);
       setFamily(refreshed);
       setChildName("");
+      setMemberRole("child");
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -102,7 +104,13 @@ export default function FamilyPage() {
   }
 
   const parents = family?.members.filter((m) => m.role === "parent") || [];
-  const children = family?.members.filter((m) => m.role === "child") || [];
+  const protectedMembers = family?.members.filter((m) => m.role !== "parent") || [];
+
+  function formatMemberRole(role: string): string {
+    if (role === "elder") return "Elder / Adult";
+    if (role === "teen") return "Teen";
+    return "Child";
+  }
 
   if (loading) {
     return <div className="container">Loading…</div>;
@@ -150,14 +158,14 @@ export default function FamilyPage() {
             style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginBottom: "1rem" }}
           >
             <div className="card">
-              <h3 style={{ marginTop: 0 }}><Users size={18} style={{ verticalAlign: "text-bottom" }} /> Parents</h3>
+              <h3 style={{ marginTop: 0 }}><Users size={18} style={{ verticalAlign: "text-bottom" }} /> Admins &amp; Carers</h3>
               {parents.length === 0 ? (
-                <p style={{ color: "var(--muted)" }}>No parents listed.</p>
+                <p style={{ color: "var(--muted)" }}>No admins listed.</p>
               ) : (
                 <ul className="list">
                   {parents.map((m) => (
                     <li key={m.id}>
-                      <span><strong>{m.name}</strong> <span className="badge badge-amber">{m.role}</span></span>
+                      <span><strong>{m.name}</strong> <span className="badge badge-amber">Admin</span></span>
                       <span style={{ color: "var(--muted)" }}>{m.email}</span>
                     </li>
                   ))}
@@ -166,27 +174,40 @@ export default function FamilyPage() {
             </div>
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Children</h3>
-              {children.length === 0 ? (
-                <p style={{ color: "var(--muted)" }}>No children added yet. Add a child profile to assign devices.</p>
+              <h3 style={{ marginTop: 0 }}>Protected members</h3>
+              {protectedMembers.length === 0 ? (
+                <p style={{ color: "var(--muted)" }}>No protected members added yet. Add a child, teen, or elderly family member to assign devices.</p>
               ) : (
                 <ul className="list">
-                  {children.map((m) => (
+                  {protectedMembers.map((m) => (
                     <li key={m.id}>
-                      <span><strong>{m.name}</strong></span>
+                      <span>
+                        <strong>{m.name}</strong>{" "}
+                        <span className="badge badge-green">{formatMemberRole(m.role)}</span>
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
-              <form onSubmit={addChild} style={{ display: "flex", gap: "0.5rem", marginTop: "1rem" }}>
+              <form onSubmit={addChild} style={{ display: "flex", gap: "0.5rem", marginTop: "1rem", flexWrap: "wrap" }}>
                 <input
                   type="text"
-                  placeholder="Child name"
+                  placeholder="Name (e.g. Zac or Gran)"
                   value={childName}
                   onChange={(e) => setChildName(e.target.value)}
                   required
-                  style={{ flex: 1 }}
+                  style={{ flex: "1 1 150px" }}
                 />
+                <select
+                  aria-label="Member profile"
+                  value={memberRole}
+                  onChange={(e) => setMemberRole(e.target.value as "child" | "teen" | "elder")}
+                  style={{ width: "auto", minWidth: 120 }}
+                >
+                  <option value="child">Child</option>
+                  <option value="teen">Teen</option>
+                  <option value="elder">Elder / Adult</option>
+                </select>
                 <button type="submit" disabled={addingChild}>
                   <Plus size={16} />
                   Add
@@ -221,9 +242,9 @@ export default function FamilyPage() {
                         style={{ width: "auto", minWidth: 140 }}
                       >
                         <option value="">Unassigned</option>
-                        {children.map((child) => (
-                          <option key={child.user_id} value={child.user_id}>
-                            {child.name}
+                        {protectedMembers.map((member) => (
+                          <option key={member.user_id} value={member.user_id}>
+                            {member.name}
                           </option>
                         ))}
                       </select>

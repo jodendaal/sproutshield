@@ -99,7 +99,7 @@ export default function DevicesPage() {
     setCopied(false);
   }
 
-  const children = family?.members.filter((m) => m.role === "child") || [];
+  const children = family?.members.filter((m) => m.role !== "parent") || [];
 
   async function copyCode() {
     if (!code) return;
@@ -276,7 +276,7 @@ export default function DevicesPage() {
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
-                      Child:
+                      Assigned to:
                     </label>
                     <select
                       id={`mobile-assign-${device.id}`}
@@ -378,7 +378,7 @@ export default function DevicesPage() {
               </div>
               {children.length > 0 && (
                 <div className="form-group">
-                  <label htmlFor="pairChild">Assign to child (optional)</label>
+                  <label htmlFor="pairChild">Assign to person (optional)</label>
                   <select id="pairChild" value={childUserId} onChange={(e) => setChildUserId(e.target.value)}>
                     <option value="">Unassigned</option>
                     {children.map((child) => (

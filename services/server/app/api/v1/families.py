@@ -1,6 +1,8 @@
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session
 
@@ -323,15 +325,13 @@ def get_family_usage_summary(
     }
 
 
-from pydantic import BaseModel
-
-
 class FamilyUpdate(BaseModel):
     name: str
 
 
 class ChildCreate(BaseModel):
     name: str
+    role: Literal["child", "teen", "elder"] = "child"
 
 
 @router.put("/{family_id}", response_model=FamilyOut)
@@ -364,7 +364,7 @@ def add_child(
     if current_user.id not in member_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     child = create_child_user(db, payload.name)
-    member = add_family_member(db, family, child, "child")
+    member = add_family_member(db, family, child, payload.role)
     return {
         "id": member.id,
         "user_id": child.id,

@@ -128,7 +128,7 @@ export default function UsagePage() {
   const { from, to } = useMemo(() => rangeDates(range), [range]);
 
   const children = useMemo(
-    () => (family?.members || []).filter((m) => m.role === "child"),
+    () => (family?.members || []).filter((m) => m.role !== "parent"),
     [family]
   );
 
@@ -589,7 +589,7 @@ export default function UsagePage() {
                       style={{ width: "auto" }}
                     />
                     <span style={{ fontWeight: 600 }}>
-                      {selectedChildId === "all" ? "All devices" : "All child's devices"}
+                      {selectedChildId === "all" ? "All devices" : "All person's devices"}
                     </span>
                   </label>
                   {availableDevices.map((d) => {

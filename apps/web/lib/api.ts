@@ -58,8 +58,11 @@ export const api = {
   listFamilies: () => fetchJson("/api/v1/families"),
   updateFamily: (id: string, name: string) =>
     fetchJson(`/api/v1/families/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
-  addChild: (familyId: string, name: string) =>
-    fetchJson(`/api/v1/families/${familyId}/children`, { method: "POST", body: JSON.stringify({ name }) }),
+  addChild: (familyId: string, name: string, role: "child" | "teen" | "elder" = "child") =>
+    fetchJson(`/api/v1/families/${familyId}/children`, {
+      method: "POST",
+      body: JSON.stringify({ name, role }),
+    }),
 
   // Devices
   generatePairingCode: (data: { family_id: string; name: string; platform: string; child_user_id?: string | null }) =>
