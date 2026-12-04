@@ -336,14 +336,16 @@ public sealed class TrayScreenTextWorker : IDisposable
         var now = DateTimeOffset.UtcNow;
         var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
         if (_lastTriageAt.TryGetValue(snapshot.Source, out var lastAt) && now - lastAt < cooldown)
-            return false;
+        {
+            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "Skipped (LLM cooldown active)");
+            return true;
+        }
 
         var credentials = await _credentialStore.LoadAsync();
         if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
             return false;
 
         _apiClient.SetAccessToken(credentials.AccessToken);
-        _lastTriageAt[snapshot.Source] = now;
 
         var triage = await _apiClient.PostTriageAsync(
             credentials.DeviceId,
@@ -360,6 +362,8 @@ public sealed class TrayScreenTextWorker : IDisposable
 
         if (triage is null || !triage.Triaged)
             return false;
+
+        _lastTriageAt[snapshot.Source] = now;
 
         if (triage.AlertCreated)
         {

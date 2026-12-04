@@ -5,7 +5,7 @@
 
 #define MyAppName "SproutShield Agent"
 #define MyAppShortName "SproutShieldChild"
-#define MyAppVersion "0.1.57"
+#define MyAppVersion "0.1.58"
 #define MyAppPublisher "SproutShield"
 #define MyAppURL "https://github.com/jodendaal/sproutshield"
 #define ServiceName "SproutShieldChild"

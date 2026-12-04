@@ -133,30 +133,32 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 val nowMs = System.currentTimeMillis()
                 val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
                 val lastMs = lastTriageAt[packageName] ?: 0L
-                if (nowMs - lastMs >= cooldownMs) {
-                    lastTriageAt[packageName] = nowMs
-                    val triage = repository.postTriage(
-                        DeviceTriageRequest(
-                            text = windowResult.windowText,
-                            source = packageName,
-                            domain = domain,
-                            localCategory = result.category,
-                            localSeverity = result.severity,
-                            localConfidence = result.confidence,
-                            fingerprint = fingerprint
-                        )
-                    ).getOrNull()
+                if (nowMs - lastMs < cooldownMs) {
+                    return@launch
+                }
 
-                    if (triage != null && triage.triaged) {
-                        if (triage.alertCreated &&
-                            settings.showScamWarningBanner &&
-                            triage.category.equals("scams", ignoreCase = true) &&
-                            triage.severity.equals("high", ignoreCase = true)
-                        ) {
-                            maybeShowScamWarningNotification()
-                        }
-                        return@launch
+                val triage = repository.postTriage(
+                    DeviceTriageRequest(
+                        text = windowResult.windowText,
+                        source = packageName,
+                        domain = domain,
+                        localCategory = result.category,
+                        localSeverity = result.severity,
+                        localConfidence = result.confidence,
+                        fingerprint = fingerprint
+                    )
+                ).getOrNull()
+
+                if (triage != null && triage.triaged) {
+                    lastTriageAt[packageName] = nowMs
+                    if (triage.alertCreated &&
+                        settings.showScamWarningBanner &&
+                        triage.category.equals("scams", ignoreCase = true) &&
+                        triage.severity.equals("high", ignoreCase = true)
+                    ) {
+                        maybeShowScamWarningNotification()
                     }
+                    return@launch
                 }
             }
 
