@@ -4,6 +4,8 @@ import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
+import com.sproutshield.child.data.remote.model.DeviceTriageRequest
+import com.sproutshield.child.data.remote.model.DeviceTriageResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -90,6 +92,24 @@ class MockSproutApi : SproutApi {
             AlertResponse(
                 id = "mock-alert-${alertCounter.incrementAndGet()}",
                 received = true
+            )
+        )
+    }
+
+    override suspend fun postTriage(
+        deviceId: String,
+        authHeader: String,
+        request: DeviceTriageRequest
+    ): Response<DeviceTriageResponse> {
+        return Response.success(
+            DeviceTriageResponse(
+                triaged = true,
+                alertCreated = true,
+                suppressed = false,
+                alertId = "mock-triage-${alertCounter.incrementAndGet()}",
+                category = request.localCategory ?: "other",
+                severity = request.localSeverity ?: "review",
+                confidence = request.localConfidence ?: 0.8f
             )
         )
     }

@@ -12,6 +12,8 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
+import com.sproutshield.child.data.remote.model.DeviceTriageRequest
+import com.sproutshield.child.data.repository.ChildRepository
 import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.RollingTextWindow
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +39,9 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private val analyzer = CompositeTextRiskAnalyzer.create(service)
     private val rollingWindow = RollingTextWindow()
     private val lastFingerprints = mutableMapOf<String, String>()
+    private val lastTriageAt = mutableMapOf<String, Long>()
     private val alertReporter = AlertReporter.getInstance(service)
+    private val repository = ChildRepository.getInstance(service)
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,9 +121,46 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             if (lastFingerprints[packageName] == fingerprint) return@launch
             lastFingerprints[packageName] = fingerprint
 
-            analyzer.minRisk = settings.riskThreshold
+            analyzer.minRisk = if (settings.llmAnalysisEnabled) {
+                minOf(settings.riskThreshold, settings.llmPreThreshold)
+            } else {
+                settings.riskThreshold
+            }
             val result = analyzer.analyze(windowResult.windowText) ?: return@launch
             if (result.severity !in REPORT_SEVERITIES) return@launch
+
+            if (settings.llmAnalysisEnabled) {
+                val nowMs = System.currentTimeMillis()
+                val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
+                val lastMs = lastTriageAt[packageName] ?: 0L
+                if (nowMs - lastMs >= cooldownMs) {
+                    lastTriageAt[packageName] = nowMs
+                    val triage = repository.postTriage(
+                        DeviceTriageRequest(
+                            text = windowResult.windowText,
+                            source = packageName,
+                            domain = domain,
+                            localCategory = result.category,
+                            localSeverity = result.severity,
+                            localConfidence = result.confidence,
+                            fingerprint = fingerprint
+                        )
+                    ).getOrNull()
+
+                    if (triage != null && triage.triaged) {
+                        if (triage.alertCreated &&
+                            settings.showScamWarningBanner &&
+                            triage.category.equals("scams", ignoreCase = true) &&
+                            triage.severity.equals("high", ignoreCase = true)
+                        ) {
+                            maybeShowScamWarningNotification()
+                        }
+                        return@launch
+                    }
+                }
+            }
+
+            if (result.confidence < settings.riskThreshold) return@launch
 
             val domainSuffix = if (domain != null) " on $domain" else ""
             alertReporter.report(

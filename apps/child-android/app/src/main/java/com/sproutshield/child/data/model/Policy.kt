@@ -99,7 +99,13 @@ data class MlSettings(
     val pauseOnLowBattery: Boolean = true,
     val pauseWhenScreenOff: Boolean = true,
     val riskThreshold: Float = 0.8f,
-    val showScamWarningBanner: Boolean = false
+    val showScamWarningBanner: Boolean = false,
+    val llmAnalysisEnabled: Boolean = false,
+    val llmMode: String = "escalate",
+    val llmPreThreshold: Float = 0.5f,
+    val llmIncludeScreenshot: Boolean = false,
+    val llmSuppressFalsePositives: Boolean = true,
+    val llmCooldownSeconds: Int = 30
 )
 
 /**
@@ -206,7 +212,13 @@ fun PolicyResponse.toPolicy(): Policy {
             pauseOnLowBattery = dto.pauseOnLowBattery ?: true,
             pauseWhenScreenOff = dto.pauseWhenScreenOff ?: true,
             riskThreshold = (dto.riskThreshold ?: 0.8f).coerceIn(0f, 1f),
-            showScamWarningBanner = dto.showScamWarningBanner ?: false
+            showScamWarningBanner = dto.showScamWarningBanner ?: false,
+            llmAnalysisEnabled = dto.llmAnalysisEnabled ?: false,
+            llmMode = dto.llmMode?.lowercase() ?: "escalate",
+            llmPreThreshold = (dto.llmPreThreshold ?: 0.5f).coerceIn(0f, 1f),
+            llmIncludeScreenshot = dto.llmIncludeScreenshot ?: false,
+            llmSuppressFalsePositives = dto.llmSuppressFalsePositives ?: true,
+            llmCooldownSeconds = (dto.llmCooldownSeconds ?: 30).coerceIn(5, 300)
         )
     } ?: parseMlSettings(rules)
 

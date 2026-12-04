@@ -24,6 +24,9 @@ public sealed class FailingSproutShieldApiClient : ISproutShieldApiClient
     public Task<AlertResponse?> PostAlertAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("Simulated failure");
 
+    public Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException("Simulated failure");
+
     public Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("Simulated failure");
 }

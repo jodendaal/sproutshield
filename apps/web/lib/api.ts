@@ -209,7 +209,25 @@ export const api = {
       total: number;
     }>;
   },
+
+  // LLM
+  getLlmStatus: () => fetchJson("/api/v1/llm/status") as Promise<LlmStatus>,
+  testLlmConnection: () =>
+    fetchJson("/api/v1/llm/test", { method: "POST" }) as Promise<LlmTestResult>,
 };
+
+export interface LlmStatus {
+  enabled: boolean;
+  model: string | null;
+  supports_vision: boolean;
+}
+
+export interface LlmTestResult {
+  ok: boolean;
+  model: string | null;
+  latency_ms: number | null;
+  error: string | null;
+}
 
 export interface PolicyRule {
   type: "app" | "web" | "time" | "location";
@@ -228,6 +246,12 @@ export interface MlSettings {
   pause_when_screen_off: boolean;
   risk_threshold: number;
   show_scam_warning_banner?: boolean;
+  llm_analysis_enabled?: boolean;
+  llm_mode?: "escalate" | "periodic";
+  llm_pre_threshold?: number;
+  llm_include_screenshot?: boolean;
+  llm_suppress_false_positives?: boolean;
+  llm_cooldown_seconds?: number;
 }
 
 export interface Policy {

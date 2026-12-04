@@ -14,10 +14,12 @@ SproutShield uses **Lighthouse Keeper** as the primary on-device text-risk class
 ### When `LLM_ENABLED=true`
 
 - Lighthouse Keeper still runs on the device as the first line of defence.
-- The dashboard gains an optional **"Analyse with AI"** action on alerts.
-- If auto-escalation is added later, `review`-severity Lighthouse results can be sent to the LLM for a second opinion.
-- Only the specific text snippet that triggered the alert is sent to the LLM. Full chat logs, contact names, and browsing history are **never** sent.
-- The LLM can help reduce false positives and provide a short explanation for parents.
+- Parents can view server LLM status and run a live **"Test LLM connection"** check directly from any device's **Policy** page.
+- Parents can opt in per device to **AI-enhanced alert triage** (`ml_settings.llm_analysis_enabled = true`, see [ADR 0003](./adr/0003-ephemeral-llm-alert-triage.md)):
+  - Suspicious on-screen text (at or above `llm_pre_threshold`) is escalated to `POST /api/v1/devices/{device_id}/triage`.
+  - The server evaluates the text **in memory only** and **never persists raw messages or shows them to parents**.
+  - If a genuine risk is confirmed, a redacted, non-verbatim parent-safe summary is saved as an alert. Benign false positives can be suppressed automatically (`llm_suppress_false_positives`).
+  - If the LLM is unreachable or in cooldown, the device falls back gracefully to normal on-device alerting (for detections meeting `risk_threshold`).
 
 ## Why you might enable an LLM
 
@@ -87,6 +89,9 @@ Response:
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/api/v1/llm/status` | Check whether server LLM is enabled and which model is configured (parent auth) |
+| `POST` | `/api/v1/llm/test` | Run a live synthetic connectivity & latency check against the configured LLM (parent auth) |
+| `POST` | `/api/v1/devices/{device_id}/triage` | Ephemeral in-memory LLM triage of escalated on-screen text; never persists raw content (device auth, requires policy opt-in) |
 | `POST` | `/api/v1/llm/analyze` | Analyze arbitrary text (parent auth) |
 | `POST` | `/api/v1/llm/alerts/{alert_id}/analyze` | Analyze an existing alert (parent auth) |
 

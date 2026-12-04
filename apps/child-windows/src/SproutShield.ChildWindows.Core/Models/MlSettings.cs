@@ -34,4 +34,22 @@ public sealed class MlSettings
 
     [JsonPropertyName("show_scam_warning_banner")]
     public bool ShowScamWarningBanner { get; set; } = false;
+
+    [JsonPropertyName("llm_analysis_enabled")]
+    public bool LlmAnalysisEnabled { get; set; } = false;
+
+    [JsonPropertyName("llm_mode")]
+    public string LlmMode { get; set; } = "escalate";
+
+    [JsonPropertyName("llm_pre_threshold")]
+    public float LlmPreThreshold { get; set; } = 0.5f;
+
+    [JsonPropertyName("llm_include_screenshot")]
+    public bool LlmIncludeScreenshot { get; set; } = false;
+
+    [JsonPropertyName("llm_suppress_false_positives")]
+    public bool LlmSuppressFalsePositives { get; set; } = true;
+
+    [JsonPropertyName("llm_cooldown_seconds")]
+    public int LlmCooldownSeconds { get; set; } = 30;
 }

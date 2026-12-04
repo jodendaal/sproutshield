@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Shield, Globe, Save, X } from "lucide-react";
-import { api, Family, Policy, PolicyRule } from "@/lib/api";
+import { Shield, Globe, Save, X, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
+import { api, Family, LlmStatus, LlmTestResult, Policy, PolicyRule } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { formatPlatform } from "@/lib/format";
 
@@ -17,6 +17,12 @@ const defaultMlSettings: Policy["ml_settings"] = {
   pause_when_screen_off: true,
   risk_threshold: 0.8,
   show_scam_warning_banner: false,
+  llm_analysis_enabled: false,
+  llm_mode: "escalate",
+  llm_pre_threshold: 0.5,
+  llm_include_screenshot: false,
+  llm_suppress_false_positives: true,
+  llm_cooldown_seconds: 30,
 };
 
 const appPresets = [
@@ -43,16 +49,23 @@ export default function PolicyPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
+  const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
+  const [testingLlm, setTestingLlm] = useState(false);
+  const [llmTestResult, setLlmTestResult] = useState<LlmTestResult | null>(null);
 
   useEffect(() => {
     hasLoaded.current = false;
     async function load() {
       try {
-        const policy: Policy = await api.getDevicePolicy(deviceId);
+        const [policy, status] = await Promise.all([
+          api.getDevicePolicy(deviceId) as Promise<Policy>,
+          api.getLlmStatus().catch(() => null),
+        ]);
         const initialRules = policy.rules || [];
         const initialMl = { ...defaultMlSettings, ...(policy.ml_settings || {}) };
         setRules(initialRules);
         setMlSettings(initialMl);
+        setLlmStatus(status);
         setIsDirty(false);
 
         let familyId = localStorage.getItem("sproutshield_family_id");
@@ -95,6 +108,24 @@ export default function PolicyPage() {
     }
     load();
   }, [deviceId]);
+
+  async function handleTestLlm() {
+    setTestingLlm(true);
+    setLlmTestResult(null);
+    try {
+      const res = await api.testLlmConnection();
+      setLlmTestResult(res);
+    } catch (err: any) {
+      setLlmTestResult({
+        ok: false,
+        model: llmStatus?.model ?? null,
+        latency_ms: null,
+        error: err.message || "Connection test failed",
+      });
+    } finally {
+      setTestingLlm(false);
+    }
+  }
 
   function markDirty() {
     if (hasLoaded.current) {
@@ -401,6 +432,117 @@ export default function PolicyPage() {
             <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0 1.5rem" }}>
               Recommended for elderly or vulnerable family members — warns them immediately before they send money or install remote-access apps.
             </p>
+          </div>
+
+          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <Sparkles size={18} />
+                <h3 style={{ margin: 0, fontSize: "1.05rem" }}>AI-enhanced alert triage (Optional)</h3>
+                {llmStatus && (
+                  <span className={`badge ${llmStatus.enabled ? "badge-green" : "badge-amber"}`}>
+                    {llmStatus.enabled ? `Server LLM: ${llmStatus.model || "enabled"}` : "Server LLM disabled"}
+                  </span>
+                )}
+              </div>
+              {llmStatus?.enabled && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={handleTestLlm}
+                  disabled={testingLlm}
+                  style={{ padding: "0.35rem 0.75rem", fontSize: "0.85rem" }}
+                >
+                  {testingLlm ? "Testing…" : "Test LLM connection"}
+                </button>
+              )}
+            </div>
+
+            {llmTestResult && (
+              <div
+                className={llmTestResult.ok ? "success" : "error"}
+                style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", fontSize: "0.9rem" }}
+              >
+                {llmTestResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                <span>
+                  {llmTestResult.ok
+                    ? `LLM is working (${llmTestResult.model || "configured model"} responded in ${llmTestResult.latency_ms}ms).`
+                    : `LLM test failed: ${llmTestResult.error || "Unknown error"}`}
+                </span>
+              </div>
+            )}
+
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(mlSettings.llm_analysis_enabled)}
+                onChange={(e) => updateMlSettings({ llm_analysis_enabled: e.target.checked })}
+                style={{ width: "auto" }}
+              />
+              <span>Escalate suspicious on-screen text to the server LLM for a second opinion</span>
+            </label>
+            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0.75rem 1.5rem" }}>
+              Improves accuracy and reduces false positives. Captured text is analysed in memory only and is{" "}
+              <strong>never stored or shown to parents</strong> — only a redacted summary is saved if a genuine risk is confirmed.
+              {llmStatus && !llmStatus.enabled && (
+                <> To activate, set <code>LLM_ENABLED=true</code> on your SproutShield server.</>
+              )}
+            </p>
+
+            {mlSettings.llm_analysis_enabled && (
+              <div style={{ marginLeft: "1.5rem", display: "grid", gap: "0.75rem" }}>
+                <div>
+                  <label htmlFor="llm-pre-threshold">
+                    Escalation sensitivity: <strong>{Math.round((mlSettings.llm_pre_threshold ?? 0.5) * 100)}%</strong>
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginTop: "0.25rem" }}>
+                    <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>More checks</span>
+                    <input
+                      id="llm-pre-threshold"
+                      type="range"
+                      min={0.2}
+                      max={0.95}
+                      step={0.05}
+                      value={mlSettings.llm_pre_threshold ?? 0.5}
+                      onChange={(e) => updateMlSettings({ llm_pre_threshold: parseFloat(e.target.value) })}
+                      style={{ flex: 1 }}
+                    />
+                    <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Fewer checks</span>
+                  </div>
+                  <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.25rem 0 0" }}>
+                    Local detections at or above this confidence are sent to the LLM for verification.
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={mlSettings.llm_suppress_false_positives ?? true}
+                      onChange={(e) => updateMlSettings({ llm_suppress_false_positives: e.target.checked })}
+                      style={{ width: "auto" }}
+                    />
+                    <span>Suppress false positives when the LLM deems content benign</span>
+                  </label>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span>Cooldown (sec):</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={mlSettings.llm_cooldown_seconds ?? 30}
+                      onChange={(e) =>
+                        updateMlSettings({
+                          llm_cooldown_seconds: Math.max(5, Math.min(300, parseInt(e.target.value, 10) || 30)),
+                        })
+                      }
+                      style={{ width: "80px" }}
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

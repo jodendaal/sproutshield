@@ -38,7 +38,13 @@ data class MlSettingsDto(
     @SerializedName("pause_on_low_battery") val pauseOnLowBattery: Boolean? = null,
     @SerializedName("pause_when_screen_off") val pauseWhenScreenOff: Boolean? = null,
     @SerializedName("risk_threshold") val riskThreshold: Float? = null,
-    @SerializedName("show_scam_warning_banner") val showScamWarningBanner: Boolean? = null
+    @SerializedName("show_scam_warning_banner") val showScamWarningBanner: Boolean? = null,
+    @SerializedName("llm_analysis_enabled") val llmAnalysisEnabled: Boolean? = null,
+    @SerializedName("llm_mode") val llmMode: String? = null,
+    @SerializedName("llm_pre_threshold") val llmPreThreshold: Float? = null,
+    @SerializedName("llm_include_screenshot") val llmIncludeScreenshot: Boolean? = null,
+    @SerializedName("llm_suppress_false_positives") val llmSuppressFalsePositives: Boolean? = null,
+    @SerializedName("llm_cooldown_seconds") val llmCooldownSeconds: Int? = null
 )
 
 data class PolicyRuleDto(
@@ -59,6 +65,26 @@ data class AlertRequest(
 data class AlertResponse(
     val id: String,
     val received: Boolean
+)
+
+data class DeviceTriageRequest(
+    val text: String,
+    val source: String,
+    val domain: String? = null,
+    @SerializedName("local_category") val localCategory: String? = null,
+    @SerializedName("local_severity") val localSeverity: String? = null,
+    @SerializedName("local_confidence") val localConfidence: Float? = null,
+    val fingerprint: String? = null
+)
+
+data class DeviceTriageResponse(
+    val triaged: Boolean,
+    @SerializedName("alert_created") val alertCreated: Boolean,
+    val suppressed: Boolean,
+    @SerializedName("alert_id") val alertId: String? = null,
+    val category: String? = null,
+    val severity: String? = null,
+    val confidence: Float? = null
 )
 
 data class LocationRequest(

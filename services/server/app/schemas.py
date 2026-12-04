@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -77,6 +77,32 @@ class MlSettings(BaseModel):
     pause_when_screen_off: bool = True
     risk_threshold: float = Field(0.8, ge=0.0, le=1.0)
     show_scam_warning_banner: bool = False
+    llm_analysis_enabled: bool = False
+    llm_mode: Literal["escalate", "periodic"] = "escalate"
+    llm_pre_threshold: float = Field(0.5, ge=0.0, le=1.0)
+    llm_include_screenshot: bool = False
+    llm_suppress_false_positives: bool = True
+    llm_cooldown_seconds: int = Field(30, ge=5, le=300)
+
+
+class DeviceTriageRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=6000)
+    source: str = Field(..., min_length=1, max_length=200)
+    domain: str | None = Field(None, max_length=255)
+    local_category: str | None = Field(None, max_length=64)
+    local_severity: str | None = Field(None, max_length=32)
+    local_confidence: float | None = Field(None, ge=0.0, le=1.0)
+    fingerprint: str | None = Field(None, max_length=64)
+
+
+class DeviceTriageResponse(BaseModel):
+    triaged: bool
+    alert_created: bool
+    suppressed: bool
+    alert_id: str | None = None
+    category: str | None = None
+    severity: str | None = None
+    confidence: float | None = None
 
 
 class Policy(BaseModel):

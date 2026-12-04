@@ -29,6 +29,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly RollingTextWindow _rollingWindow = new();
     private readonly Dictionary<string, string> _lastFingerprints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _lastTriageAt = new(StringComparer.OrdinalIgnoreCase);
 
     private int _ticksUntilPolicySync;
     private Policy _policy = new();
@@ -152,6 +153,19 @@ public sealed class TrayScreenTextWorker : IDisposable
                 if (result.Severity is not ("high" or "review"))
                 {
                     _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below alert threshold");
+                    continue;
+                }
+
+                if (ml.LlmAnalysisEnabled)
+                {
+                    var handled = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint);
+                    if (handled)
+                        continue;
+                }
+
+                if (result.Confidence < ml.RiskThreshold)
+                {
+                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below local alert threshold (LLM unavailable/cooldown)");
                     continue;
                 }
 
@@ -300,11 +314,83 @@ public sealed class TrayScreenTextWorker : IDisposable
             }
 
             if (_analyzer is not null)
-                _analyzer.MinRisk = policy.MlSettings.RiskThreshold;
+            {
+                _analyzer.MinRisk = policy.MlSettings.LlmAnalysisEnabled
+                    ? Math.Min(policy.MlSettings.RiskThreshold, policy.MlSettings.LlmPreThreshold)
+                    : policy.MlSettings.RiskThreshold;
+            }
         }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Policy sync failed");
         }
+    }
+
+    private async Task<bool> TryEscalateToLlmAsync(
+        MlSettings ml,
+        TextSnapshot snapshot,
+        string windowText,
+        RiskResult localResult,
+        string fingerprint)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
+        if (_lastTriageAt.TryGetValue(snapshot.Source, out var lastAt) && now - lastAt < cooldown)
+            return false;
+
+        var credentials = await _credentialStore.LoadAsync();
+        if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
+            return false;
+
+        _apiClient.SetAccessToken(credentials.AccessToken);
+        _lastTriageAt[snapshot.Source] = now;
+
+        var triage = await _apiClient.PostTriageAsync(
+            credentials.DeviceId,
+            new DeviceTriageRequest
+            {
+                Text = windowText,
+                Source = snapshot.Source,
+                Domain = snapshot.Domain,
+                LocalCategory = localResult.Category,
+                LocalSeverity = localResult.Severity,
+                LocalConfidence = localResult.Confidence,
+                Fingerprint = fingerprint,
+            });
+
+        if (triage is null || !triage.Triaged)
+            return false;
+
+        if (triage.AlertCreated)
+        {
+            if (ml.ShowScamWarningBanner &&
+                string.Equals(triage.Category, "scams", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(triage.Severity, "high", StringComparison.OrdinalIgnoreCase))
+            {
+                MaybeShowScamWarning();
+            }
+
+            _debugLog.Log(
+                snapshot.Source,
+                windowText,
+                triage.Category ?? localResult.Category,
+                triage.Severity ?? localResult.Severity,
+                triage.Confidence ?? localResult.Confidence,
+                localResult.Ms,
+                true,
+                $"LLM triage alert created (id={triage.AlertId}); fingerprint={fingerprint}");
+            return true;
+        }
+
+        _debugLog.Log(
+            snapshot.Source,
+            windowText,
+            triage.Category ?? localResult.Category,
+            triage.Severity ?? "low",
+            triage.Confidence ?? localResult.Confidence,
+            localResult.Ms,
+            false,
+            $"Suppressed by LLM triage; fingerprint={fingerprint}");
+        return true;
     }
 }

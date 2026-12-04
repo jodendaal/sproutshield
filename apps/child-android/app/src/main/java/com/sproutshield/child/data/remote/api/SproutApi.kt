@@ -4,6 +4,8 @@ import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
+import com.sproutshield.child.data.remote.model.DeviceTriageRequest
+import com.sproutshield.child.data.remote.model.DeviceTriageResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -49,6 +51,13 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: AlertRequest
     ): Response<AlertResponse>
+
+    @POST("devices/{device_id}/triage")
+    suspend fun postTriage(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Body request: DeviceTriageRequest
+    ): Response<DeviceTriageResponse>
 
     @POST("devices/{device_id}/usage")
     suspend fun postUsage(

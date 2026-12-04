@@ -3,10 +3,29 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.core.config import settings
 from app.db.models import Alert, User
-from app.services.llm import LLMError, LLMNotConfiguredError, analyze_risk
+from app.services.llm import (
+    LLMError,
+    LLMNotConfiguredError,
+    analyze_risk,
+    test_llm_connection,
+)
 
 router = APIRouter(prefix="/llm", tags=["llm"])
+
+
+class LlmStatusResponse(BaseModel):
+    enabled: bool
+    model: str | None = None
+    supports_vision: bool = False
+
+
+class LlmTestResponse(BaseModel):
+    ok: bool
+    model: str | None = None
+    latency_ms: int | None = None
+    error: str | None = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -25,6 +44,26 @@ class AlertAnalyzeResponse(BaseModel):
     risk_level: str
     reasoning: str
     model: str
+
+
+@router.get("/status", response_model=LlmStatusResponse)
+def get_llm_status(current_user: User = Depends(get_current_user)):
+    return LlmStatusResponse(
+        enabled=settings.llm_enabled,
+        model=settings.llm_model if settings.llm_enabled else None,
+        supports_vision=False,
+    )
+
+
+@router.post("/test", response_model=LlmTestResponse)
+async def test_llm(current_user: User = Depends(get_current_user)):
+    try:
+        result = await test_llm_connection()
+        return LlmTestResponse(**result)
+    except LLMNotConfiguredError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except LLMError as exc:
+        return LlmTestResponse(ok=False, model=settings.llm_model, error=str(exc))
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)

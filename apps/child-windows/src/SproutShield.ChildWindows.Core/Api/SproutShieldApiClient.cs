@@ -141,6 +141,31 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return await response.Content.ReadFromJsonAsync<AlertResponse>(JsonOptions, cancellationToken: cancellationToken);
     }
 
+    public async Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var response = await SendAuthorizedAsync(
+                HttpMethod.Post,
+                $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/triage",
+                request,
+                cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("LLM triage failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+                return null;
+            }
+
+            return await response.Content.ReadFromJsonAsync<DeviceTriageResponse>(JsonOptions, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "LLM triage request error");
+            return null;
+        }
+    }
+
     private Uri MakeUri(string relativePath)
     {
         var trimmed = relativePath.TrimStart('/');

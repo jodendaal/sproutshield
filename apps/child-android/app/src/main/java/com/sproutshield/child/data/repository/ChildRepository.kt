@@ -11,6 +11,8 @@ import com.sproutshield.child.data.remote.model.AlertResponse
 import com.sproutshield.child.data.remote.model.AppUsageEntryDto
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInResponse
+import com.sproutshield.child.data.remote.model.DeviceTriageRequest
+import com.sproutshield.child.data.remote.model.DeviceTriageResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -132,6 +134,20 @@ class ChildRepository private constructor(context: Context) {
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
                 Log.e(TAG, "sendAlert failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Send ephemeral screen text to the server LLM triage endpoint (when enabled by policy). */
+    suspend fun postTriage(request: DeviceTriageRequest): Result<DeviceTriageResponse> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = api.postTriage(deviceId, authHeader(), request)
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "postTriage failed", e)
                 Result.failure(e)
             }
         }

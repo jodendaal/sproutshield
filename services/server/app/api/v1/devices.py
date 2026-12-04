@@ -12,7 +12,16 @@ from app.core.notifications import AlertNotification, notification_service
 from app.core.security import create_access_token, get_password_hash
 from app.crud import get_family, update_device_child
 from app.db.models import Device, User, utc_now
-from app.schemas import AlertPayload, AppUsageAggregate, AppUsagePayload, MlSettings, Policy
+from app.schemas import (
+    AlertPayload,
+    AppUsageAggregate,
+    AppUsagePayload,
+    DeviceTriageRequest,
+    DeviceTriageResponse,
+    MlSettings,
+    Policy,
+)
+from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -316,6 +325,118 @@ def ingest_alert(
     )
 
     return {"id": alert.id, "received": True}
+
+
+@router.post("/{device_id}/triage", response_model=DeviceTriageResponse)
+async def triage_device_content(
+    device_id: str,
+    payload: DeviceTriageRequest,
+    background_tasks: BackgroundTasks,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    if not settings.llm_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM triage is not enabled on this server",
+        )
+
+    policy_ml = MlSettings(**(device.policy.ml_settings or {})) if device.policy else MlSettings()
+    if not policy_ml.llm_analysis_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="LLM analysis is disabled in this device's policy",
+        )
+
+    try:
+        verdict = await triage_screen_content(
+            text=payload.text,
+            source=payload.source,
+            domain=payload.domain,
+            local_category=payload.local_category,
+            local_severity=payload.local_severity,
+            local_confidence=payload.local_confidence,
+        )
+    except LLMNotConfiguredError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except LLMError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    from app.db.models import Alert
+
+    should_create = verdict["should_alert"] and verdict["severity"] in {"review", "high"}
+    if not should_create and not policy_ml.llm_suppress_false_positives:
+        if (
+            payload.local_severity in {"review", "high"}
+            and (payload.local_confidence or 0.0) >= policy_ml.risk_threshold
+        ):
+            should_create = True
+            verdict["category"] = payload.local_category or verdict["category"]
+            verdict["severity"] = payload.local_severity
+            verdict["confidence"] = payload.local_confidence or verdict["confidence"]
+            domain_suffix = f" on {payload.domain}" if payload.domain else ""
+            verdict["parent_summary"] = (
+                f"{verdict['category'].replace('_', ' ').capitalize()} detected in {payload.source}{domain_suffix}"
+            )
+
+    if not should_create:
+        return DeviceTriageResponse(
+            triaged=True,
+            alert_created=False,
+            suppressed=True,
+            category=verdict["category"],
+            severity=verdict["severity"],
+            confidence=verdict["confidence"],
+        )
+
+    detail_parts = [
+        f"LLM triage ({verdict['model']})",
+        f"severity: {verdict['severity']}",
+        f"confidence: {verdict['confidence'] * 100:.1f}%",
+    ]
+    if payload.domain:
+        detail_parts.append(f"domain: {payload.domain}")
+    if payload.fingerprint:
+        detail_parts.append(f"fingerprint: {payload.fingerprint}")
+
+    alert = Alert(
+        family_id=device.family_id,
+        device_id=device.id,
+        category=verdict["category"],
+        severity=verdict["severity"],
+        summary=verdict["parent_summary"],
+        details=", ".join(detail_parts),
+        confidence=verdict["confidence"],
+    )
+    db.add(alert)
+    db.commit()
+    db.refresh(alert)
+
+    background_tasks.add_task(
+        notification_service.notify_alert,
+        AlertNotification(
+            alert_id=alert.id,
+            device_id=device.id,
+            device_name=device.name,
+            category=alert.category,
+            severity=alert.severity,
+            summary=alert.summary,
+            confidence=alert.confidence,
+        ),
+    )
+
+    return DeviceTriageResponse(
+        triaged=True,
+        alert_created=True,
+        suppressed=False,
+        alert_id=alert.id,
+        category=alert.category,
+        severity=alert.severity,
+        confidence=alert.confidence,
+    )
 
 
 @router.post("/{device_id}/check-in")

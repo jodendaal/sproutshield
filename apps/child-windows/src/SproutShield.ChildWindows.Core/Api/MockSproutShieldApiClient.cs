@@ -80,6 +80,22 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         return Task.FromResult<AlertResponse?>(new AlertResponse { Id = id.ToString(), Received = true });
     }
 
+    public Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default)
+    {
+        var id = Interlocked.Increment(ref _alertSequence);
+        _logger.LogInformation("Mock triage #{AlertId}: source={Source}, localCategory={Category}", id, request.Source, request.LocalCategory);
+        return Task.FromResult<DeviceTriageResponse?>(new DeviceTriageResponse
+        {
+            Triaged = true,
+            AlertCreated = true,
+            Suppressed = false,
+            AlertId = id.ToString(),
+            Category = request.LocalCategory ?? "other",
+            Severity = request.LocalSeverity ?? "review",
+            Confidence = request.LocalConfidence ?? 0.8f,
+        });
+    }
+
     public Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Mock usage: {Count} entries for {DeviceId}", entries.Count, deviceId);
