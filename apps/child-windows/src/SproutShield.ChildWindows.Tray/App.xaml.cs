@@ -294,14 +294,11 @@ public partial class App : Application
 
     public static void ShowDebugWindow()
     {
-        var existing = Application.Current.Windows.OfType<DebugWindow>().FirstOrDefault();
-        if (existing is not null)
-        {
-            existing.Activate();
-            return;
-        }
         var window = Services.GetRequiredService<DebugWindow>();
-        window.Show();
+        if (!window.IsVisible)
+            window.Show();
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
         window.Activate();
     }
 
