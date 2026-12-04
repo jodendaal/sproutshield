@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy import inspect, text
 
 from app.api.v1 import alerts, auth, devices, families, llm
 from app.core.config import settings
@@ -69,7 +70,19 @@ async def lifespan(app: FastAPI):
     from app.db import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _ensure_alert_columns()
     yield
+
+
+def _ensure_alert_columns() -> None:
+    """Idempotently add newly introduced Alert columns to existing databases."""
+    inspector = inspect(engine)
+    if "alerts" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("alerts")}
+    if "app_name" not in existing:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE alerts ADD COLUMN app_name VARCHAR"))
 
 
 # ---------------------------------------------------------------------------

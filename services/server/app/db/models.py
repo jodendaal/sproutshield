@@ -112,6 +112,7 @@ class Alert(Base):
     category = Column(String, nullable=False)
     severity = Column(String, nullable=False, default="medium")
     summary = Column(String, nullable=False)
+    app_name = Column(String, nullable=True)
     context = Column(String, nullable=True)
     details = Column(String, nullable=True)
     confidence = Column(Float, nullable=True)

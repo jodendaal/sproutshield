@@ -1,3 +1,4 @@
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -298,12 +299,19 @@ def ingest_alert(
 
     from app.db.models import Alert
 
+    app_name = payload.app_name
+    if not app_name:
+        m = re.search(r"\bdetected in\s+([^\s]+)", payload.summary, re.IGNORECASE)
+        if m:
+            app_name = m.group(1).rstrip(".,;:")
+
     alert = Alert(
         family_id=device.family_id,
         device_id=device.id,
         category=payload.category,
         severity=payload.severity,
         summary=payload.summary,
+        app_name=app_name,
         details=payload.details,
         confidence=payload.confidence,
     )
@@ -408,6 +416,7 @@ async def triage_device_content(
         category=verdict["category"],
         severity=verdict["severity"],
         summary=verdict["parent_summary"],
+        app_name=payload.source,
         details=", ".join(detail_parts),
         confidence=verdict["confidence"],
     )

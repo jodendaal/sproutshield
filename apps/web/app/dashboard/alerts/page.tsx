@@ -6,7 +6,7 @@ import { AgGridReact } from "ag-grid-react";
 import type { ColDef, SelectionChangedEvent, SortChangedEvent } from "ag-grid-community";
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
-import { formatAlertSummary } from "@/lib/apps";
+import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
 import { formatCategory, formatRelative } from "@/lib/format";
 
 import "ag-grid-community/styles/ag-grid.css";
@@ -21,6 +21,7 @@ interface AlertGroup {
   category: string;
   severity: string;
   summary: string;
+  appName: string | null;
   confidence: number | null;
   deviceId: string;
   firstAt: string;
@@ -56,6 +57,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
         category: alert.category,
         severity: alert.severity,
         summary: alert.summary,
+        appName: alert.app_name || null,
         confidence: alert.confidence,
         deviceId: alert.device_id,
         firstAt: alert.created_at,
@@ -72,6 +74,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
       current.count += 1;
       current.reviewed = current.reviewed && Boolean(alert.acknowledged_at);
       current.llmTriaged = current.llmTriaged || Boolean(alert.llm_triaged);
+      if (!current.appName && alert.app_name) current.appName = alert.app_name;
       if (alert.confidence != null) {
         current.confidence =
           current.confidence == null ? alert.confidence : Math.max(current.confidence, alert.confidence);
@@ -328,6 +331,14 @@ export default function AlertsPage() {
         flex: 1.9,
         minWidth: 150,
         valueFormatter: (p: any) => (p.value ? formatAlertSummary(String(p.value)) : ""),
+      },
+      {
+        headerName: "App",
+        field: "appName",
+        flex: 0.9,
+        minWidth: 95,
+        sortable: false,
+        valueFormatter: (p: any) => (p.value ? getAppDisplayName(String(p.value)) : "—"),
       },
       {
         headerName: "Device",
@@ -726,6 +737,7 @@ export default function AlertsPage() {
                       </div>
                       <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
                       <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
+                        {group.appName ? `${getAppDisplayName(group.appName)} · ` : ""}
                         {deviceNameMap[group.deviceId] || group.deviceId.slice(0, 8)} · {formatGroupTime(group)}
                         {group.count > 1 ? ` · ${group.count}×` : ""}
                       </div>
@@ -844,6 +856,9 @@ export default function AlertsPage() {
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
               <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
               <div>Detection: <strong>{selectedGroup.llmTriaged ? "AI triaged" : "On-device ML"}</strong></div>
+              {selectedGroup.appName && (
+                <div>App: <strong>{getAppDisplayName(selectedGroup.appName)}</strong></div>
+              )}
               <div>Device: {deviceNameMap[selectedGroup.deviceId] || selectedGroup.deviceId.slice(0, 8)}</div>
               <div>Confidence: {formatConfidence(selectedGroup.confidence)}</div>
               <div>Occurrences: {selectedGroup.count}</div>

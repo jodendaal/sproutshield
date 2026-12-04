@@ -58,6 +58,7 @@ def list_alerts(
                 Alert.category.ilike(like),
                 Alert.severity.ilike(like),
                 Alert.summary.ilike(like),
+                Alert.app_name.ilike(like),
                 Alert.device_id.ilike(like),
             )
         )
@@ -86,6 +87,7 @@ def list_alerts(
                 "category": a.category,
                 "severity": a.severity,
                 "summary": a.summary,
+                "app_name": a.app_name,
                 "details": a.details,
                 "llm_triaged": bool(a.details and a.details.startswith("LLM triage")),
                 "confidence": a.confidence,

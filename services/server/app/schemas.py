@@ -119,6 +119,7 @@ class AlertPayload(BaseModel):
     category: str = Field(..., min_length=1)
     severity: str = "medium"
     summary: str = Field(..., min_length=1)
+    app_name: str | None = Field(None, max_length=200)
     details: str | None = None
     confidence: float | None = Field(None, ge=0.0, le=1.0)
 

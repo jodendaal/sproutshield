@@ -190,6 +190,7 @@ def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(cli
     alerts = client.get(f"/api/v1/families/{family_id}/alerts", headers=headers).json()["items"]
     assert len(alerts) == 1
     assert alerts[0]["summary"] == "Possible gift-card scam detected in discord."
+    assert alerts[0]["app_name"] == "discord"
     assert alerts[0]["llm_triaged"] is True
     assert "SUPER_SECRET_RAW_MESSAGE_DO_NOT_STORE" not in alerts[0]["summary"]
 
