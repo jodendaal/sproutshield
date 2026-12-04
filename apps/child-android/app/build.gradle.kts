@@ -14,7 +14,8 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
-        versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
+        versionName = (project.findProperty("versionName") as String?)
+            ?: file("../../VERSION").readText().trim()
 
         buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:8000\"")
         buildConfigField("String", "API_PATH", "\"/api/v1\"")

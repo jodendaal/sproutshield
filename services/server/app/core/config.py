@@ -1,4 +1,12 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings
+
+
+def _load_version() -> str:
+    version_file = Path(__file__).parent.parent / "VERSION"
+    if version_file.exists():
+        return version_file.read_text().strip()
+    return "0.1.0"
 
 
 class Settings(BaseSettings):
@@ -11,6 +19,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:4000"
     llm_model: str = "ollama/llama3.2"
     llm_api_key: str = "sk-sproutshield-local"
+    version: str = _load_version()
 
     # Server-side IP geolocation fallback (for Windows/desktop devices without GPS)
     ip_geo_enabled: bool = True

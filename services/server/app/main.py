@@ -121,6 +121,7 @@ async def health():
         status="ok",
         db_connected=check_database_connection(),
         llm_enabled=settings.llm_enabled,
+        version=settings.version,
     )
 
 
