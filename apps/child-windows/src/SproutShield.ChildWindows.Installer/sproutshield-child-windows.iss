@@ -5,7 +5,7 @@
 
 #define MyAppName "SproutShield Child Agent"
 #define MyAppShortName "SproutShieldChild"
-#define MyAppVersion "0.1.49"
+#define MyAppVersion "0.1.50"
 #define MyAppPublisher "SproutShield"
 #define MyAppURL "https://github.com/jodendaal/sproutshield"
 #define ServiceName "SproutShieldChild"
@@ -58,16 +58,20 @@ Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 ; Create the shared data directory and grant the logged-in user (and service) write access
 Filename: "{sys}\cmd.exe"; Parameters: "/c mkdir ""C:\ProgramData\SproutShield\child-windows"" 2>nul & icacls ""C:\ProgramData\SproutShield\child-windows"" /grant Users:(OI)(CI)M /T"; Flags: runhidden; StatusMsg: "Creating shared data directory..."
-; Install and start the Windows service
+; Install and start the Windows service with automatic crash recovery
 Filename: "{sys}\sc.exe"; Parameters: "create {#ServiceName} binPath= ""{app}\SproutShield.ChildWindows.Service.exe"" start= auto displayname= ""{#ServiceDisplayName}"""; Flags: runhidden; StatusMsg: "Installing Windows service..."
+Filename: "{sys}\sc.exe"; Parameters: "failure {#ServiceName} reset= 86400 actions= restart/5000/restart/10000/restart/30000"; Flags: runhidden; StatusMsg: "Configuring service recovery..."
 Filename: "{sys}\sc.exe"; Parameters: "start {#ServiceName}"; Flags: runhidden; StatusMsg: "Starting Windows service..."
+; Register a Scheduled Task watchdog that restarts the tray app if closed or killed
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$a = New-ScheduledTaskAction -Execute '{app}\SproutShield.ChildWindows.Tray.exe'; $t1 = New-ScheduledTaskTrigger -AtLogOn; $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1); $p = New-ScheduledTaskPrincipal -GroupId 'BUILTIN\Users' -RunLevel Limited; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable; Register-ScheduledTask -TaskName 'SproutShieldChildTrayWatchdog' -Action $a -Trigger @($t1, $t2) -Principal $p -Settings $s -Force"""; Flags: runhidden; Tasks: startuptray; StatusMsg: "Registering tray watchdog task..."
 ; Grant Users permission to edit appsettings.json from the tray app
 Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}\appsettings.json"" /grant Users:M"; Flags: runhidden; StatusMsg: "Configuring permissions..."
 ; Optionally launch setup window
 Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"; Description: "Open SproutShield setup"; Flags: nowait postinstall skipifsilent unchecked; StatusMsg: "Opening SproutShield setup..."
 
 [UninstallRun]
-; Stop and remove the service
+; Remove tray watchdog task and stop/remove the service
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""SproutShieldChildTrayWatchdog"" /F"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden
 
@@ -76,8 +80,9 @@ function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
 begin
-  // Stop the service and close the tray app before replacing files so the
-  // installer does not need a reboot.
+  // Disable the watchdog task, stop the service, and close the tray app before
+  // replacing files so the installer does not need a reboot.
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Change /TN "SproutShieldChildTrayWatchdog" /DISABLE', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SproutShield.ChildWindows.Tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;

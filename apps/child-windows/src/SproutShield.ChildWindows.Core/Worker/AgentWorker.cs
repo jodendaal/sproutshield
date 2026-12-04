@@ -105,11 +105,15 @@ public sealed class AgentWorker : BackgroundService
         var lastPolicySync = DateTime.MinValue;
         var lastLocationUpdate = DateTime.MinValue;
         var lastCheckIn = DateTime.MinValue;
+        var lastTrayCheck = DateTime.MinValue;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                if (_workerOptions.EnforcementEnabled && ShouldRun(ref lastTrayCheck, TimeSpan.FromMinutes(1)))
+                    TrayWatchdog.EnsureTrayRunning(_logger);
+
                 credentials = await _credentialStore.LoadAsync(stoppingToken);
 
                 if (credentials is not null)
