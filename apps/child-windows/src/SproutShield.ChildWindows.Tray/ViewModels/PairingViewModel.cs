@@ -112,6 +112,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
 
     public string PairedBadgeText => IsPaired ? "Paired" : "Not paired";
 
+    public string VersionText => $"v{SproutShieldApiClient.ClientVersion}";
+
     public string PairedDeviceId
     {
         get => _pairedDeviceId;

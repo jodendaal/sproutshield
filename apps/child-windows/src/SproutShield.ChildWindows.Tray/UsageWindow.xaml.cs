@@ -66,6 +66,7 @@ public partial class UsageWindow : Window
         _apiClient = apiClient;
         _credentialStore = credentialStore;
         InitializeComponent();
+        VersionRun.Text = SproutShieldApiClient.ClientVersion;
         UpdateRangeButtonStyles();
         Closing += (_, e) =>
         {

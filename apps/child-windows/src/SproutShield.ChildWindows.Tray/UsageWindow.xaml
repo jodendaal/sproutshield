@@ -26,7 +26,9 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="My Activity" FontSize="20" FontWeight="Bold" Foreground="#111827" />
-                <TextBlock Text="This device is protected by SproutShield." FontSize="12.5" Foreground="#6B7280" Margin="0,2,0,0" />
+                <TextBlock FontSize="12.5" Foreground="#6B7280" Margin="0,2,0,0">
+                    <Run Text="This device is protected by SproutShield · v" /><Run x:Name="VersionRun" />
+                </TextBlock>
             </StackPanel>
             <Button Grid.Column="1" Content="Refresh" VerticalAlignment="Center" Padding="12,6" Background="White" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand" Click="RefreshButton_Click" />
         </Grid>

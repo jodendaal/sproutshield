@@ -127,7 +127,10 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text="SproutShield Agent" FontSize="20" FontWeight="Bold" Foreground="#111827" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="SproutShield Agent" FontSize="20" FontWeight="Bold" Foreground="#111827" />
+                    <TextBlock Text="{Binding VersionText}" FontSize="12.5" Foreground="{StaticResource MutedTextBrush}" VerticalAlignment="Bottom" Margin="8,0,0,2" />
+                </StackPanel>
                 <TextBlock Text="Connect this PC to your family dashboard." FontSize="12.5" Foreground="{StaticResource MutedTextBrush}" Margin="0,2,0,0" />
             </StackPanel>
             <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="999" Padding="10,4">
