@@ -3,9 +3,11 @@ from pydantic_settings import BaseSettings
 
 
 def _load_version() -> str:
-    version_file = Path(__file__).parent.parent / "VERSION"
-    if version_file.exists():
-        return version_file.read_text().strip()
+    start = Path(__file__).resolve().parent
+    for path in [start, start.parent, start.parent.parent, start.parent.parent.parent]:
+        version_file = path / "VERSION"
+        if version_file.exists():
+            return version_file.read_text().strip()
     return "0.1.0"
 
 
