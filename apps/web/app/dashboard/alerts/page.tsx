@@ -346,7 +346,7 @@ export default function AlertsPage() {
         cellStyle: (p: any) =>
           p.data?.llmTriaged
             ? { backgroundColor: "#ede9fe", color: "#5b21b6", fontWeight: 600 }
-            : { color: "#64748b" },
+            : { backgroundColor: "transparent", color: "#64748b", fontWeight: 400 },
       },
       {
         headerName: "Status",
