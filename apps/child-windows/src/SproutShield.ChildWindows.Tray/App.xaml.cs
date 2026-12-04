@@ -239,8 +239,7 @@ public partial class App : Application
         {
             Text = "SproutShield Child Agent",
             Visible = true,
-            // Fallback to the stock information icon if no custom icon is present.
-            Icon = SystemIcons.Information,
+            Icon = LoadTrayIcon(),
         };
 
         var contextMenu = new ContextMenuStrip();
@@ -279,6 +278,40 @@ public partial class App : Application
 
         _notifyIcon.ContextMenuStrip = contextMenu;
         _notifyIcon.DoubleClick += (_, _) => ShowSettings(requirePin: true);
+    }
+
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            var streamInfo = GetResourceStream(new Uri("pack://application:,,,/Assets/sproutshield.ico"));
+            if (streamInfo is not null)
+            {
+                using var stream = streamInfo.Stream;
+                return new Icon(stream, new System.Drawing.Size(32, 32));
+            }
+        }
+        catch
+        {
+            // Fall through to executable icon / system fallback.
+        }
+
+        try
+        {
+            var exePath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+            {
+                var extracted = Icon.ExtractAssociatedIcon(exePath);
+                if (extracted is not null)
+                    return extracted;
+            }
+        }
+        catch
+        {
+            // Ignore and use system fallback.
+        }
+
+        return SystemIcons.Shield;
     }
 
     public static bool VerifyParentPinIfSet(string actionDescription)

@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
         Title="SproutShield Child Agent" Height="560" Width="580"
+        Icon="pack://application:,,,/Assets/sproutshield.ico"
         MinHeight="480" MinWidth="500"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
