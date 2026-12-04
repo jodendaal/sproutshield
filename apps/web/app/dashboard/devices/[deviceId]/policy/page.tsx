@@ -134,8 +134,8 @@ export default function PolicyPage() {
     addWebBlock(webHost);
   }
 
-  function removeRule(index: number) {
-    setRules(rules.filter((_, i) => i !== index));
+  function removeRuleByRef(targetRule: PolicyRule) {
+    setRules((prev) => prev.filter((r) => r !== targetRule));
     markDirty();
   }
 
@@ -177,6 +177,9 @@ export default function PolicyPage() {
   const suggestionApps = recentApps
     .filter((app) => !rules.some((r) => r.target === app))
     .slice(0, 5);
+
+  const appRulesList = rules.filter((r) => r.type === "app");
+  const webRulesList = rules.filter((r) => r.type === "web");
 
   if (loading) {
     return <div className="container">Loading…</div>;
@@ -238,17 +241,17 @@ export default function PolicyPage() {
           ))}
         </div>
 
-        {rules.length === 0 ? (
+        {appRulesList.length === 0 ? (
           <p style={{ color: "var(--muted)" }}>No apps blocked yet. Add an app above or choose a preset.</p>
         ) : (
           <ul className="list">
-            {rules.map((rule, idx) => (
-              <li key={idx}>
+            {appRulesList.map((rule, idx) => (
+              <li key={`app-${rule.target}-${idx}`}>
                 <span>
-                  <span className="badge badge-amber">{rule.type}</span>{" "}
+                  <span className="badge badge-amber">app</span>{" "}
                   {rule.action} {rule.target}
                 </span>
-                <button onClick={() => removeRule(idx)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
+                <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
                   <X size={14} />
                   Remove
                 </button>
@@ -260,7 +263,7 @@ export default function PolicyPage() {
 
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2 style={{ marginTop: 0 }}>Website blocking</h2>
-        <form onSubmit={handleAddWebSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
+        <form onSubmit={handleAddWebSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
           <input
             type="text"
             placeholder="e.g. example.com"
@@ -273,9 +276,26 @@ export default function PolicyPage() {
             Block website
           </button>
         </form>
-        <p style={{ color: "var(--muted)", fontSize: "0.85rem", marginBottom: 0 }}>
-          Enter a domain name to block (also applies to the rules list above).
-        </p>
+        {webRulesList.length === 0 ? (
+          <p style={{ color: "var(--muted)", marginBottom: 0 }}>
+            No websites blocked yet. Enter a domain name above (e.g. example.com).
+          </p>
+        ) : (
+          <ul className="list">
+            {webRulesList.map((rule, idx) => (
+              <li key={`web-${rule.target}-${idx}`}>
+                <span>
+                  <span className="badge badge-red">web</span>{" "}
+                  {rule.action} {rule.target}
+                </span>
+                <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
+                  <X size={14} />
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: "1rem" }}>
