@@ -151,7 +151,7 @@ class IpGeolocationService:
                 candidate = response.text.strip()
                 if is_public_ip(candidate):
                     resolved = candidate
-        except Exception as exc:
+        except (httpx.HTTPError, ValueError, OSError) as exc:
             logger.debug("Public IP echo lookup failed: %s", exc)
 
         with self._lock:
@@ -175,7 +175,7 @@ class IpGeolocationService:
                 if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
                     if lat != 0.0 or lon != 0.0:
                         return IpLocation(float(lat), float(lon), ip_str, source="mmdb")
-        except Exception as exc:
+        except (ImportError, OSError, ValueError) as exc:
             logger.debug("Local MMDB lookup failed for %s: %s", ip_str, exc)
 
         return None
@@ -193,7 +193,7 @@ class IpGeolocationService:
             if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
                 if lat != 0.0 or lon != 0.0:
                     return IpLocation(float(lat), float(lon), ip_str, source="ipwhois")
-        except Exception as exc:
+        except (httpx.HTTPError, ValueError, OSError) as exc:
             logger.debug("External IP geolocation lookup failed for %s: %s", ip_str, exc)
 
         return None

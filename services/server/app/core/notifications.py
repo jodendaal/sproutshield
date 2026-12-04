@@ -117,7 +117,7 @@ class NotificationService:
             if 200 <= res.status_code < 300:
                 return True
             logger.warning("ntfy notification returned HTTP %s", res.status_code)
-        except Exception as exc:
+        except (httpx.HTTPError, OSError) as exc:
             logger.warning("Failed to send ntfy notification: %s", exc)
         return False
 
@@ -138,7 +138,7 @@ class NotificationService:
             if 200 <= res.status_code < 300:
                 return True
             logger.warning("Webhook notification returned HTTP %s", res.status_code)
-        except Exception as exc:
+        except (httpx.HTTPError, OSError) as exc:
             logger.warning("Failed to send webhook notification: %s", exc)
         return False
 
