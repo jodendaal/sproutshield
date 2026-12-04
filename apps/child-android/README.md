@@ -105,6 +105,18 @@ To change it:
 - Enter a custom base URL (e.g. `http://192.168.1.5:8000`) and disable the mock.
 - Or set `SecureStorage.baseUrl` programmatically.
 
+## Check for app updates
+
+Open **Parent Settings** (enter the Parent PIN if set) and tap **Check for updates**.
+The app shows checking, up-to-date, available-update, or failure feedback.
+If an update is available, tap **Download & Install**, allow installs from this
+source if prompted, and confirm Android's installer. The APK is verified using
+its SHA-256 checksum before the installer opens.
+
+Manual checks work even when automatic updates are off or restricted to required
+updates; they do not change that policy. Checks use the configured server's
+release cache, so a newly published release may take up to 30 minutes to appear.
+
 ## Required permissions
 
 The app requests runtime permissions where possible; some must be granted in system settings:

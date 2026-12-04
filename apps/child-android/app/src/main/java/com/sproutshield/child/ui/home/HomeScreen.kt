@@ -111,6 +111,7 @@ fun HomeScreen(
     var showDiagnostics by remember { mutableStateOf(false) }
 
     var updateManifest by remember { mutableStateOf<UpdateManifestDto?>(null) }
+    var isCheckingForUpdates by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateStatus by remember { mutableStateOf<String?>(null) }
 
@@ -130,15 +131,32 @@ fun HomeScreen(
         }
     }
 
+    suspend fun checkForUpdates(manual: Boolean) {
+        isCheckingForUpdates = true
+        updateManifest = null
+        updateStatus = "Checking for updates..."
+        try {
+            repository.getLatestUpdate()
+                .onSuccess { manifest ->
+                    val mode = PolicyCache.current().mlSettings.autoUpdateMode
+                    if (manifest.updateAvailable && (manual || mode == "all" || manifest.required)) {
+                        updateManifest = manifest
+                        updateStatus = null
+                    } else {
+                        updateStatus = if (manual) "You're up to date (v${BuildConfig.VERSION_NAME})." else null
+                    }
+                }
+                .onFailure { updateStatus = "Could not check for updates: ${it.localizedMessage}" }
+        } finally {
+            isCheckingForUpdates = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         refreshUsage(1)
         val mode = PolicyCache.current().mlSettings.autoUpdateMode
         if (mode != "off") {
-            repository.getLatestUpdate().onSuccess { manifest ->
-                if (manifest.updateAvailable && (mode == "all" || manifest.required)) {
-                    updateManifest = manifest
-                }
-            }
+            checkForUpdates(manual = false)
         }
         analyzer = withContext(Dispatchers.IO) {
             CompositeTextRiskAnalyzer.create(context)
@@ -632,6 +650,22 @@ fun HomeScreen(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
 
+                    OutlinedButton(
+                        onClick = { scope.launch { checkForUpdates(manual = true) } },
+                        enabled = !isCheckingForUpdates && !isUpdating,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isCheckingForUpdates) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .padding(end = 8.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                        Text("Check for updates")
+                    }
+
                     updateManifest?.let { manifest ->
                         if (manifest.updateAvailable) {
                             Column(
@@ -659,13 +693,16 @@ fun HomeScreen(
                                         isUpdating = true
                                         updateStatus = "Downloading & verifying v${manifest.latestVersion}…"
                                         scope.launch {
-                                            AppUpdater.downloadAndLaunchInstaller(context, manifest)
-                                                .onSuccess { updateStatus = "Installer opened." }
-                                                .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
-                                            isUpdating = false
+                                            try {
+                                                AppUpdater.downloadAndLaunchInstaller(context, manifest)
+                                                    .onSuccess { updateStatus = "Installer opened." }
+                                                    .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
+                                            } finally {
+                                                isUpdating = false
+                                            }
                                         }
                                     },
-                                    enabled = !isUpdating,
+                                    enabled = !isUpdating && !isCheckingForUpdates,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     if (isUpdating) {
@@ -678,16 +715,17 @@ fun HomeScreen(
                                     }
                                     Text("Download & Install v${manifest.latestVersion}")
                                 }
-                                updateStatus?.let {
-                                    Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
-                                }
                             }
                         }
+                    }
+
+                    updateStatus?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                        )
                     }
 
                     Row(

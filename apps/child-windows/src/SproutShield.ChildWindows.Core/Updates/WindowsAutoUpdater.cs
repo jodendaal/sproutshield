@@ -2,13 +2,14 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using SproutShield.ChildWindows.Core.Api;
+using SproutShield.ChildWindows.Core.Models;
 
 namespace SproutShield.ChildWindows.Core.Updates;
 
 /// <summary>
 /// Checks for newer SproutShield Windows releases, verifies SHA-256 checksums,
-/// and invokes the Inno Setup installer silently when permitted by device policy.
-/// Runs inside the LocalSystem Windows Service.
+/// and invokes Inno Setup silently from the service or with administrator approval
+/// for a manual update from the tray app.
 /// </summary>
 public static class WindowsAutoUpdater
 {
@@ -44,35 +45,65 @@ public static class WindowsAutoUpdater
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(manifest.DownloadUrl) ||
-            !manifest.DownloadUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            logger?.LogWarning("Refusing to auto-update without an HTTPS download URL.");
+            await DownloadAndLaunchInstallerAsync(manifest, interactive: false, logger, cancellationToken);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Windows auto-update to v{Version} failed.", manifest.LatestVersion);
             return false;
         }
+    }
 
-        if (string.IsNullOrWhiteSpace(manifest.Sha256) || manifest.Sha256.Trim().Length != 64)
+    public static Task DownloadAndLaunchInstallerAsync(
+        UpdateManifest manifest,
+        bool interactive = true,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default) =>
+        DownloadAndLaunchInstallerAsync(manifest, interactive, DownloadClient, startInfo =>
         {
-            logger?.LogWarning("Refusing to auto-update v{Version} without a valid SHA-256 checksum.", manifest.LatestVersion);
-            return false;
-        }
+            using var process = Process.Start(startInfo)
+                ?? throw new InvalidOperationException("The update installer could not be started.");
+        }, logger, cancellationToken);
+
+    internal static async Task DownloadAndLaunchInstallerAsync(
+        UpdateManifest manifest,
+        bool interactive,
+        HttpClient downloadClient,
+        Action<ProcessStartInfo> launchInstaller,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("The Windows installer requires Windows.");
+
+        if (!Uri.TryCreate(manifest.DownloadUrl, UriKind.Absolute, out var downloadUri) ||
+            downloadUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Refusing to update without a valid HTTPS download URL.");
+
+        var expectedHash = manifest.Sha256?.Trim();
+        if (expectedHash is null || expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
+            throw new InvalidOperationException("Refusing to update without a valid SHA-256 checksum.");
 
         var safeVersion = new string(manifest.LatestVersion.Where(c => char.IsLetterOrDigit(c) || c == '.').ToArray());
         if (string.IsNullOrWhiteSpace(safeVersion))
             safeVersion = "latest";
 
-        var tempInstaller = Path.Combine(Path.GetTempPath(), $"sproutshield-update-{safeVersion}.exe");
+        // Manual and service-triggered downloads must not overwrite one another.
+        var tempInstaller = Path.Combine(Path.GetTempPath(), $"sproutshield-update-{safeVersion}-{Guid.NewGuid():N}.exe");
         try
         {
             logger?.LogInformation("Downloading SproutShield v{Version} from {Url}...", manifest.LatestVersion, manifest.DownloadUrl);
-            using (var resp = await DownloadClient.GetAsync(manifest.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+            using (var resp = await downloadClient.GetAsync(downloadUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
             {
                 resp.EnsureSuccessStatusCode();
                 await using var fs = File.Create(tempInstaller);
                 await resp.Content.CopyToAsync(fs, cancellationToken);
             }
 
-            // Verify SHA-256 before executing anything as LocalSystem.
+            // Verify SHA-256 before executing anything with administrator privileges.
             string actualHash;
             await using (var fs = File.OpenRead(tempInstaller))
             {
@@ -80,33 +111,30 @@ public static class WindowsAutoUpdater
                 actualHash = Convert.ToHexString(hashBytes).ToLowerInvariant();
             }
 
-            var expectedHash = manifest.Sha256.Trim().ToLowerInvariant();
-            if (!string.Equals(actualHash, expectedHash, StringComparison.Ordinal))
+            if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
-                logger?.LogError(
-                    "SHA-256 mismatch for v{Version}: expected {Expected}, got {Actual}. Aborting auto-update.",
-                    manifest.LatestVersion,
-                    expectedHash,
-                    actualHash);
-                TryDelete(tempInstaller);
-                return false;
+                logger?.LogError("SHA-256 mismatch for v{Version}: expected {Expected}, got {Actual}. Aborting update.",
+                    manifest.LatestVersion, expectedHash, actualHash);
+                throw new InvalidOperationException("SHA-256 checksum mismatch. The update was not installed.");
             }
 
-            logger?.LogInformation("SHA-256 verified for v{Version}. Launching silent installer...", manifest.LatestVersion);
-            Process.Start(new ProcessStartInfo
+            cancellationToken.ThrowIfCancellationRequested();
+            logger?.LogInformation("SHA-256 verified for v{Version}. Launching installer (interactive: {Interactive})...", manifest.LatestVersion, interactive);
+            launchInstaller(new ProcessStartInfo
             {
                 FileName = tempInstaller,
-                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
-                UseShellExecute = false,
-                CreateNoWindow = true,
+                Arguments = interactive
+                    ? "/NORESTART /CLOSEAPPLICATIONS"
+                    : "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                UseShellExecute = interactive,
+                Verb = interactive ? "runas" : string.Empty,
+                CreateNoWindow = !interactive,
             });
-            return true;
         }
-        catch (Exception ex)
+        catch
         {
-            logger?.LogWarning(ex, "Windows auto-update to v{Version} failed.", manifest.LatestVersion);
             TryDelete(tempInstaller);
-            return false;
+            throw;
         }
     }
 

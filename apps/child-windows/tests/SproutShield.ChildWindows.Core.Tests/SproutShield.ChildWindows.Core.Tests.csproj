@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SproutShield.ChildWindows.Core\SproutShield.ChildWindows.Core.csproj" />
+    <ProjectReference Include="..\..\src\SproutShield.ChildWindows.Tray\SproutShield.ChildWindows.Tray.csproj" />
   </ItemGroup>
 
 </Project>

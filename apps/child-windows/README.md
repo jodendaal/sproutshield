@@ -127,6 +127,20 @@ dotnet run
 
 Enter the pairing code shown in the parent dashboard and click **Pair**.
 
+### Check for app updates
+
+Open **My Activity > Parent Settings** (enter the Parent PIN if set), then use
+**Setup & Pairing > App updates > Check for updates**. The app reports whether
+it is up to date, a newer version is available, or the check failed.
+
+When an update is available, **Download & install** verifies its SHA-256 checksum
+and opens the installer with administrator approval. This manual action works
+even when automatic updates are off and does not change the device's update
+policy. The **Refresh** button in My Activity only refreshes usage data.
+
+Checks use the configured server, which caches release metadata for up to
+30 minutes; a newly published release may not appear immediately.
+
 ## Configuration
 
 Edit `src/SproutShield.ChildWindows.Service/appsettings.json`:

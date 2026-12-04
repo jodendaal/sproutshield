@@ -3,8 +3,10 @@ using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.ML;
+using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
 using SproutShield.ChildWindows.Core.Security;
+using SproutShield.ChildWindows.Core.Updates;
 
 namespace SproutShield.ChildWindows.Tray.ViewModels;
 
@@ -30,6 +32,9 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     private string _pairedDeviceId = string.Empty;
     private bool _isPaired;
     private bool _isBusy;
+    private bool _isUpdateBusy;
+    private string _updateStatus = string.Empty;
+    private UpdateManifest? _availableUpdate;
 
     public PairingViewModel(
         ISproutShieldApiClient apiClient,
@@ -52,6 +57,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         TestAlertCommand = new RelayCommand(async _ => await SendTestAlertAsync(), _ => !IsBusy && IsPaired);
         AnalyseCommand = new RelayCommand(async _ => await AnalyseAsync(), _ => !IsBusy);
         ApplyServerUrlCommand = new RelayCommand(async _ => await ApplyServerUrlAsync(), _ => !IsBusy);
+        CheckForUpdatesCommand = new RelayCommand(_ => CheckForUpdatesAsync(), _ => !IsUpdateBusy);
+        InstallUpdateCommand = new RelayCommand(_ => InstallUpdateAsync(), _ => !IsUpdateBusy && HasAvailableUpdate);
         OpenDebugLogCommand = new RelayCommand(_ =>
         {
             App.ShowDebugWindow(requirePin: false);
@@ -113,6 +120,36 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public string PairedBadgeText => IsPaired ? "Paired" : "Not paired";
 
     public string VersionText => $"v{SproutShieldApiClient.ClientVersion}";
+
+    public string UpdateStatus
+    {
+        get => _updateStatus;
+        private set => SetProperty(ref _updateStatus, value);
+    }
+
+    public bool IsUpdateBusy
+    {
+        get => _isUpdateBusy;
+        private set
+        {
+            if (SetProperty(ref _isUpdateBusy, value))
+            {
+                ((RelayCommand)CheckForUpdatesCommand).RaiseCanExecuteChanged();
+                ((RelayCommand)InstallUpdateCommand).RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasAvailableUpdate => _availableUpdate is { UpdateAvailable: true };
+    public string InstallUpdateButtonText => $"Download & install v{_availableUpdate?.LatestVersion}";
+
+    private void SetAvailableUpdate(UpdateManifest? manifest)
+    {
+        _availableUpdate = manifest;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasAvailableUpdate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InstallUpdateButtonText)));
+        ((RelayCommand)InstallUpdateCommand).RaiseCanExecuteChanged();
+    }
 
     public string PairedDeviceId
     {
@@ -189,9 +226,75 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public ICommand TestAlertCommand { get; }
     public ICommand AnalyseCommand { get; }
     public ICommand ApplyServerUrlCommand { get; }
+    public ICommand CheckForUpdatesCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
     public ICommand OpenDebugLogCommand { get; }
     public ICommand SetParentPinCommand { get; }
     public ICommand ClearParentPinCommand { get; }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        IsUpdateBusy = true;
+        SetAvailableUpdate(null);
+        UpdateStatus = "Checking for updates...";
+        try
+        {
+            var manifest = await _apiClient.GetLatestUpdateAsync("windows", SproutShieldApiClient.ClientVersion);
+            if (manifest is null)
+            {
+                UpdateStatus = "Could not check for updates. Check your server connection and try again.";
+                return;
+            }
+
+            if (manifest.UpdateAvailable)
+            {
+                SetAvailableUpdate(manifest);
+                UpdateStatus = $"{(manifest.Required ? "Required update" : "Update")} available: v{manifest.LatestVersion}. Administrator approval is needed to install.";
+            }
+            else
+            {
+                UpdateStatus = $"You're up to date (v{SproutShieldApiClient.ClientVersion}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus = $"Could not check for updates: {ex.Message}";
+        }
+        finally
+        {
+            IsUpdateBusy = false;
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_availableUpdate is not { UpdateAvailable: true } manifest)
+        {
+            UpdateStatus = "Check for updates before installing.";
+            return;
+        }
+
+        IsUpdateBusy = true;
+        UpdateStatus = $"Downloading and verifying v{manifest.LatestVersion}...";
+        try
+        {
+            await WindowsAutoUpdater.DownloadAndLaunchInstallerAsync(manifest);
+            SetAvailableUpdate(null);
+            UpdateStatus = "Installer opened. Follow its prompts to finish updating.";
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            UpdateStatus = "Installation cancelled. Administrator approval is required to install the update.";
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus = $"Update failed: {ex.Message}";
+        }
+        finally
+        {
+            IsUpdateBusy = false;
+        }
+    }
 
     public async Task LoadCredentialsAsync()
     {
