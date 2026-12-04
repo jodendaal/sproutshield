@@ -150,8 +150,8 @@ export default function AlertsPage() {
       try {
         const [result, fam] = await Promise.all([
           api.listAlerts(familyId, {
-            skip: page * pageSize,
-            limit: pageSize,
+            skip: 0,
+            limit: 200,
             q: q || undefined,
             severity: severity === "all" ? undefined : severity,
             device_id: deviceFilter === "all" ? undefined : deviceFilter,
@@ -175,9 +175,13 @@ export default function AlertsPage() {
       }
     }
     load();
-  }, [familyId, page, pageSize, q, reviewFilter, severity, deviceFilter, confidenceMin, confidenceMax, fromDate, toDate, sortBy, sortOrder]);
+  }, [familyId, q, reviewFilter, severity, deviceFilter, confidenceMin, confidenceMax, fromDate, toDate, sortBy, sortOrder]);
 
   const groupedAlerts = useMemo(() => groupAlerts(alerts), [alerts]);
+  const pagedGroups = useMemo(
+    () => groupedAlerts.slice(page * pageSize, (page + 1) * pageSize),
+    [groupedAlerts, page, pageSize]
+  );
 
   function formatGroupTime(group: AlertGroup): string {
     if (group.count === 1) return new Date(group.firstAt).toLocaleString();
@@ -189,8 +193,8 @@ export default function AlertsPage() {
   async function refreshAlerts() {
     if (!familyId) return;
     const result = await api.listAlerts(familyId, {
-      skip: page * pageSize,
-      limit: pageSize,
+      skip: 0,
+      limit: 200,
       q: q || undefined,
       severity: severity === "all" ? undefined : severity,
       device_id: deviceFilter === "all" ? undefined : deviceFilter,
@@ -333,8 +337,8 @@ export default function AlertsPage() {
       {
         headerName: "Count",
         field: "count",
-        flex: 0.55,
-        minWidth: 62,
+        flex: 0.65,
+        minWidth: 74,
         valueFormatter: (p: any) => (p.value > 1 ? `${p.value}×` : "1×"),
       },
     ],
@@ -361,7 +365,7 @@ export default function AlertsPage() {
     setPage(0);
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const totalPages = Math.max(1, Math.ceil(groupedAlerts.length / pageSize));
 
   function clearFilters() {
     setQ("");
@@ -622,7 +626,7 @@ export default function AlertsPage() {
           <>
             <div className="desktop-only">
               <AgGridReact
-                rowData={groupedAlerts}
+                rowData={pagedGroups}
                 columnDefs={columnDefs}
                 defaultColDef={{ sortable: true, filter: false, resizable: true }}
                 autoSizeStrategy={{ type: "fitGridWidth" }}
@@ -638,7 +642,7 @@ export default function AlertsPage() {
             </div>
 
             <ul className="list mobile-only">
-              {groupedAlerts.map((group) => {
+              {pagedGroups.map((group) => {
                 const isSelected = selectedGroups.some((g) => g.id === group.id);
                 return (
                   <li
@@ -705,7 +709,7 @@ export default function AlertsPage() {
         style={{ marginTop: "1rem", display: "flex", gap: "0.75rem", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}
       >
         <div>
-          Page <strong>{page + 1}</strong> of <strong>{totalPages}</strong> — {total} total
+          Page <strong>{page + 1}</strong> of <strong>{totalPages}</strong> — {groupedAlerts.length} group{groupedAlerts.length === 1 ? "" : "s"} ({total} alert{total === 1 ? "" : "s"})
         </div>
         <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
           <button className="secondary" style={{ padding: "0.35rem 0.65rem", fontSize: "0.85rem" }} onClick={() => setPage(0)} disabled={page === 0}>First</button>
