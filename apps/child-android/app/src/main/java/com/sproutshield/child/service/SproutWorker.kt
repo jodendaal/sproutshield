@@ -48,7 +48,7 @@ class SproutWorker(
         val isScreenOff = powerManager != null && !powerManager.isInteractive
         val isLocked = keyguardManager != null && keyguardManager.isKeyguardLocked
         if (isScreenOff || isLocked) {
-            Log.d(TAG, "Device screen is off or locked; skipping background sync")
+            maybePostIdleLocation()
             return@withContext Result.success()
         }
 
@@ -89,9 +89,40 @@ class SproutWorker(
         Result.success()
     }
 
+    /**
+     * When the phone is locked or screen-off (e.g., in a school bag), skip heavy sync/ML
+     * work and only send a passive cached location at most once per hour.
+     */
+    private suspend fun maybePostIdleLocation() {
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastSent = prefs.getLong(KEY_LAST_IDLE_LOCATION_AT, 0L)
+        if (now - lastSent < IDLE_LOCATION_INTERVAL_MS) {
+            Log.d(TAG, "Screen off/locked and within idle location cooldown; skipping")
+            return
+        }
+
+        try {
+            if (locationTracker.hasPermission()) {
+                locationTracker.getLastLocation()?.let { (lat, lon) ->
+                    repository.postLocation(lat, lon).onSuccess {
+                        prefs.edit().putLong(KEY_LAST_IDLE_LOCATION_AT, now).apply()
+                    }.onFailure { error ->
+                        Log.e(TAG, "Idle location upload failed", error)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Idle location read failed", e)
+        }
+    }
+
     companion object {
         private const val TAG = "SproutWorker"
         private const val WORK_NAME = "sproutshield_periodic_sync"
+        private const val PREFS_NAME = "sproutshield_worker_prefs"
+        private const val KEY_LAST_IDLE_LOCATION_AT = "last_idle_location_at"
+        private const val IDLE_LOCATION_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
 
         /** Schedule the periodic sync if it is not already scheduled. */
         fun schedule(context: Context) {
