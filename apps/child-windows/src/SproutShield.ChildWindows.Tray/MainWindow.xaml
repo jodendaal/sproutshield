@@ -191,6 +191,17 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+
+                        <Border Style="{StaticResource CardStyle}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Parent PIN lock" FontSize="14" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding ParentPinStatusText}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="{Binding ParentPinButtonText}" Command="{Binding SetParentPinCommand}" Style="{StaticResource SecondaryButtonStyle}" />
+                                    <Button Content="Remove PIN" Command="{Binding ClearParentPinCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

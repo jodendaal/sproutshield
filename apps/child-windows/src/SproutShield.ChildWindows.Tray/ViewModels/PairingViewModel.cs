@@ -54,11 +54,46 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         ApplyServerUrlCommand = new RelayCommand(async _ => await ApplyServerUrlAsync(), _ => !IsBusy);
         OpenDebugLogCommand = new RelayCommand(_ =>
         {
-            App.ShowDebugWindow();
+            App.ShowDebugWindow(requirePin: false);
             return Task.CompletedTask;
         });
+        SetParentPinCommand = new RelayCommand(_ =>
+        {
+            var isChanging = HasParentPin;
+            var newPin = PinPromptWindow.PromptSetPin(isChanging);
+            if (!string.IsNullOrEmpty(newPin))
+            {
+                _settingsStore.SetParentPin(newPin);
+                NotifyPinChanged();
+                StatusMessage = isChanging ? "Parent PIN updated." : "Parent PIN set. System tray access now requires this PIN.";
+            }
+            return Task.CompletedTask;
+        });
+        ClearParentPinCommand = new RelayCommand(_ =>
+        {
+            if (HasParentPin && !PinPromptWindow.PromptVerify("remove the Parent PIN", _settingsStore.VerifyParentPin))
+                return Task.CompletedTask;
+            _settingsStore.ClearParentPin();
+            NotifyPinChanged();
+            StatusMessage = "Parent PIN removed.";
+            return Task.CompletedTask;
+        }, _ => HasParentPin);
         LoadSettings();
         LoadCredentialsAsync().ConfigureAwait(false);
+    }
+
+    public bool HasParentPin => _settingsStore.HasParentPin();
+    public string ParentPinButtonText => HasParentPin ? "Change parent PIN" : "Set parent PIN";
+    public string ParentPinStatusText => HasParentPin
+        ? "PIN lock enabled — required to open settings, debug logs, or exit from the tray."
+        : "No PIN set — anyone on this PC can open settings from the system tray.";
+
+    private void NotifyPinChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasParentPin)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentPinButtonText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentPinStatusText)));
+        ((RelayCommand)ClearParentPinCommand).RaiseCanExecuteChanged();
     }
 
     public bool IsPaired
@@ -153,6 +188,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public ICommand AnalyseCommand { get; }
     public ICommand ApplyServerUrlCommand { get; }
     public ICommand OpenDebugLogCommand { get; }
+    public ICommand SetParentPinCommand { get; }
+    public ICommand ClearParentPinCommand { get; }
 
     public async Task LoadCredentialsAsync()
     {

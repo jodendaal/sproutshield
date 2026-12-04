@@ -71,7 +71,7 @@ public partial class App : Application
             {
                 var signaled = WaitHandle.WaitAny(handles);
                 if (signaled == 0)
-                    Dispatcher.Invoke(ShowSettings);
+                    Dispatcher.Invoke(() => ShowSettings(requirePin: true));
                 else
                     break;
             }
@@ -196,12 +196,10 @@ public partial class App : Application
         var usageTracker = Services.GetRequiredService<AppUsageTracker>();
         usageTracker.Start();
 
-        // Hide the tray icon in normal paired mode so a child cannot easily close
-        // or tamper with screen-text analysis and usage tracking. Parents and
-        // developers can pass --setup or --debug (or use the Start Menu shortcut).
-        var showTrayIcon = IsDebugMode || IsSetupMode || !isPaired;
-        if (showTrayIcon)
-            InitializeTrayIcon(allowExitAndDebug: IsDebugMode || IsElevated || !isPaired);
+        // Always show the system tray icon so parents can open settings or debug
+        // logs without needing a command line; access is gated behind the Parent PIN
+        // once configured.
+        InitializeTrayIcon();
 
         var mainWindow = Services.GetRequiredService<MainWindow>();
         mainWindow.Closing += (_, args) =>
@@ -211,7 +209,7 @@ public partial class App : Application
         };
 
         if (IsSetupMode || IsDebugMode || !isPaired)
-            ShowSettings();
+            ShowSettings(requirePin: false);
 
         base.OnStartup(e);
     }
@@ -235,7 +233,7 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private void InitializeTrayIcon(bool allowExitAndDebug)
+    private void InitializeTrayIcon()
     {
         _notifyIcon = new NotifyIcon
         {
@@ -247,35 +245,52 @@ public partial class App : Application
 
         var contextMenu = new ContextMenuStrip();
         var openItem = new ToolStripMenuItem("Open Settings");
-        openItem.Click += (_, _) => ShowSettings();
+        openItem.Click += (_, _) => ShowSettings(requirePin: true);
         contextMenu.Items.Add(openItem);
 
-        if (allowExitAndDebug)
+        var debugWindowItem = new ToolStripMenuItem("Open Debug Log");
+        debugWindowItem.Click += (_, _) => ShowDebugWindow(requirePin: true);
+
+        var debugModeItem = new ToolStripMenuItem("Debug Mode")
         {
-            var debugWindowItem = new ToolStripMenuItem("Open Debug Log");
-            debugWindowItem.Click += (_, _) => ShowDebugWindow();
+            Checked = Services.GetRequiredService<DebugLogService>().IsEnabled,
+        };
+        debugModeItem.Click += (_, _) =>
+        {
+            if (!VerifyParentPinIfSet("change debug mode"))
+                return;
+            var next = !debugModeItem.Checked;
+            debugModeItem.Checked = next;
+            Services.GetRequiredService<DebugLogService>().SetEnabled(next);
+        };
 
-            var debugModeItem = new ToolStripMenuItem("Debug Mode")
-            {
-                CheckOnClick = true,
-                Checked = Services.GetRequiredService<DebugLogService>().IsEnabled,
-            };
-            debugModeItem.CheckedChanged += (_, _) =>
-            {
-                Services.GetRequiredService<DebugLogService>().SetEnabled(debugModeItem.Checked);
-            };
+        var exitItem = new ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) =>
+        {
+            if (!VerifyParentPinIfSet("exit SproutShield"))
+                return;
+            Shutdown();
+        };
 
-            var exitItem = new ToolStripMenuItem("Exit");
-            exitItem.Click += (_, _) => Shutdown();
-
-            contextMenu.Items.Add(debugWindowItem);
-            contextMenu.Items.Add(debugModeItem);
-            contextMenu.Items.Add(new ToolStripSeparator());
-            contextMenu.Items.Add(exitItem);
-        }
+        contextMenu.Items.Add(debugWindowItem);
+        contextMenu.Items.Add(debugModeItem);
+        contextMenu.Items.Add(new ToolStripSeparator());
+        contextMenu.Items.Add(exitItem);
 
         _notifyIcon.ContextMenuStrip = contextMenu;
-        _notifyIcon.DoubleClick += (_, _) => ShowSettings();
+        _notifyIcon.DoubleClick += (_, _) => ShowSettings(requirePin: true);
+    }
+
+    public static bool VerifyParentPinIfSet(string actionDescription)
+    {
+        if (IsDebugMode)
+            return true;
+
+        var settingsStore = Services.GetRequiredService<TraySettingsStore>();
+        if (!settingsStore.HasParentPin())
+            return true;
+
+        return PinPromptWindow.PromptVerify(actionDescription, settingsStore.VerifyParentPin);
     }
 
     private static bool CheckIsElevated()
@@ -292,9 +307,11 @@ public partial class App : Application
         }
     }
 
-    public static void ShowDebugWindow()
+    public static void ShowDebugWindow(bool requirePin = false)
     {
         var window = Services.GetRequiredService<DebugWindow>();
+        if (requirePin && !window.IsVisible && !VerifyParentPinIfSet("open the Debug Log"))
+            return;
         if (!window.IsVisible)
             window.Show();
         if (window.WindowState == WindowState.Minimized)
@@ -302,9 +319,12 @@ public partial class App : Application
         window.Activate();
     }
 
-    private static void ShowSettings()
+    private static void ShowSettings(bool requirePin = true)
     {
         var window = Services.GetRequiredService<MainWindow>();
+        if (requirePin && !window.IsVisible && !VerifyParentPinIfSet("open SproutShield settings"))
+            return;
+
         if (window.IsVisible)
         {
             window.Activate();

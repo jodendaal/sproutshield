@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SproutShield.ChildWindows.Core.Configuration;
@@ -68,10 +70,42 @@ public sealed class TraySettingsStore
         var json = JsonSerializer.Serialize(settings, JsonOptions);
         File.WriteAllText(_path, json);
     }
+
+    public bool HasParentPin() => !string.IsNullOrWhiteSpace(Load().ParentPinHash);
+
+    public void SetParentPin(string pin)
+    {
+        var settings = Load();
+        settings.ParentPinHash = HashPin(pin);
+        Save(settings);
+    }
+
+    public void ClearParentPin()
+    {
+        var settings = Load();
+        settings.ParentPinHash = null;
+        Save(settings);
+    }
+
+    public bool VerifyParentPin(string pin)
+    {
+        var stored = Load().ParentPinHash;
+        if (string.IsNullOrWhiteSpace(stored))
+            return true;
+        return string.Equals(stored, HashPin(pin), StringComparison.Ordinal);
+    }
+
+    private static string HashPin(string pin)
+    {
+        var bytes = Encoding.UTF8.GetBytes("sproutshield-pin-v1:" + pin.Trim());
+        var hash = SHA256.HashData(bytes);
+        return Convert.ToHexString(hash);
+    }
 }
 
 public sealed class TraySettings
 {
     public string ServerUrl { get; set; } = "http://localhost:8000";
     public bool DebugModeEnabled { get; set; }
+    public string? ParentPinHash { get; set; }
 }
