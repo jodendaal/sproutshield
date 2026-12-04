@@ -19,6 +19,8 @@ import com.sproutshield.child.MainActivity
 class SproutAccessibilityService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
+    private var lastBlockedDomain: String? = null
+    private var lastBlockedDomainAt: Long = 0L
     private lateinit var screenTextAnalyzer: ScreenTextAnalyzer
 
     override fun onServiceConnected() {
@@ -49,9 +51,15 @@ class SproutAccessibilityService : AccessibilityService() {
         val packageName = event.packageName?.toString() ?: return
         if (packageName == selfPackageName || packageName == "com.android.systemui") return
 
-        val blockedPackages = PolicyCache.current().blockedPackages()
-        if (packageName in blockedPackages) {
+        val policy = PolicyCache.current()
+        if (packageName in policy.blockedPackages()) {
             blockApp(packageName)
+            return
+        }
+
+        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES) {
+            val root = rootInActiveWindow ?: return
+            checkBlockedWebsite(root, packageName)
         }
     }
 
@@ -59,9 +67,47 @@ class SproutAccessibilityService : AccessibilityService() {
         val packageName = event.packageName?.toString() ?: return
         if (packageName == selfPackageName || packageName == "com.android.systemui") return
 
-        // Analyse the currently active window content for risky text.
         val root = rootInActiveWindow ?: return
+        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES && checkBlockedWebsite(root, packageName)) {
+            return
+        }
+
+        // Analyse the currently active window content for risky text.
         screenTextAnalyzer.analyze(root, packageName)
+    }
+
+    private fun checkBlockedWebsite(root: AccessibilityNodeInfo, packageName: String): Boolean {
+        val policy = PolicyCache.current()
+        if (policy.blockedDomains().isEmpty()) return false
+
+        val domain = ScreenTextAnalyzer.extractBrowserDomain(root) ?: return false
+        if (!policy.isDomainBlocked(domain)) return false
+
+        val now = System.currentTimeMillis()
+        if (lastBlockedDomain == domain && (now - lastBlockedDomainAt) < 3_000L) {
+            return true
+        }
+        lastBlockedDomain = domain
+        lastBlockedDomainAt = now
+
+        AlertReporter.getInstance(this).report(
+            category = "web_blocked",
+            severity = "medium",
+            summary = "Blocked website $domain in $packageName",
+            details = "Action taken by SproutShield accessibility service"
+        )
+
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        val launcherIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_BLOCKED_PACKAGE, domain)
+        }
+        try {
+            startActivity(launcherIntent)
+        } catch (_: ActivityNotFoundException) {
+            // Back action already navigated away.
+        }
+        return true
     }
 
     override fun onInterrupt() {

@@ -134,39 +134,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
         }
     }
 
-    private fun extractBrowserDomain(root: AccessibilityNodeInfo): String? {
-        for (viewId in BROWSER_URL_BAR_IDS) {
-            val nodes = try {
-                root.findAccessibilityNodeInfosByViewId(viewId)
-            } catch (_: Throwable) {
-                emptyList()
-            }
-            for (node in nodes) {
-                val raw = node.text?.toString()
-                val domain = parseDomainOnly(raw)
-                node.recycle()
-                if (domain != null) return domain
-            }
-        }
-        return null
-    }
-
-    private fun parseDomainOnly(rawUrl: String?): String? {
-        if (rawUrl.isNullOrBlank()) return null
-        val trimmed = rawUrl.trim()
-        if (trimmed.contains(' ') || !trimmed.contains('.')) return null
-        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-        return try {
-            val host = java.net.URI(withScheme).host?.lowercase()?.removePrefix("www.") ?: return null
-            if (host.contains('.') && host.length in 3..253) host else null
-        } catch (_: Throwable) {
-            null
-        }
-    }
+    private fun extractBrowserDomain(root: AccessibilityNodeInfo): String? =
+        Companion.extractBrowserDomain(root)
 
     private fun extractText(node: AccessibilityNodeInfo?, maxLength: Int): String {
         if (node == null) return ""
@@ -214,7 +183,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
         private const val LOW_BATTERY_PCT = 20
         private val REPORT_SEVERITIES = setOf("high", "review")
 
-        private val BROWSER_PACKAGES = setOf(
+        val BROWSER_PACKAGES = setOf(
             "com.android.chrome",
             "com.brave.browser",
             "org.mozilla.firefox",
@@ -231,5 +200,39 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             "com.sec.android.app.sbrowser:id/location_bar_edit_text",
             "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
         )
+
+        fun extractBrowserDomain(root: AccessibilityNodeInfo): String? {
+            for (viewId in BROWSER_URL_BAR_IDS) {
+                val nodes = try {
+                    root.findAccessibilityNodeInfosByViewId(viewId)
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                for (node in nodes) {
+                    val raw = node.text?.toString()
+                    val domain = parseDomainOnly(raw)
+                    node.recycle()
+                    if (domain != null) return domain
+                }
+            }
+            return null
+        }
+
+        fun parseDomainOnly(rawUrl: String?): String? {
+            if (rawUrl.isNullOrBlank()) return null
+            val trimmed = rawUrl.trim()
+            if (trimmed.contains(' ') || !trimmed.contains('.')) return null
+            val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                trimmed
+            } else {
+                "https://$trimmed"
+            }
+            return try {
+                val host = java.net.URI(withScheme).host?.lowercase()?.removePrefix("www.") ?: return null
+                if (host.contains('.') && host.length in 3..253) host else null
+            } catch (_: Throwable) {
+                null
+            }
+        }
     }
 }

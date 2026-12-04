@@ -24,6 +24,30 @@ data class Policy(
         .map { it.packageName }
         .toSet()
 
+    /** All normalized domains that should be blocked right now. */
+    fun blockedDomains(): Set<String> = webRules
+        .filter { it.action.equals("block", ignoreCase = true) }
+        .map {
+            it.category
+                .trim()
+                .lowercase()
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore("/")
+                .removePrefix("www.")
+        }
+        .filter { it.contains(".") }
+        .toSet()
+
+    /** True if [domain] matches a blocked domain or is a subdomain of one. */
+    fun isDomainBlocked(domain: String): Boolean {
+        val normalized = domain.trim().lowercase().removePrefix("www.")
+        if (normalized.isEmpty()) return false
+        return blockedDomains().any { blocked ->
+            normalized == blocked || normalized.endsWith(".$blocked")
+        }
+    }
+
     /** True if screen-text analysis is enabled for the given package. */
     fun shouldScanPackage(packageName: String): Boolean {
         if (!mlSettings.screenTextAnalysisEnabled) return false
@@ -126,9 +150,13 @@ fun PolicyResponse.toPolicy(): Policy {
     }
 
     webRules?.forEach { map ->
+        val host = map["host"]?.toString()
+            ?: map["target"]?.toString()
+            ?: map["category"]?.toString()
+            ?: return@forEach
         parsedWebRules.add(
             WebRule(
-                category = map["category"]?.toString() ?: "unknown",
+                category = host,
                 action = map["action"]?.toString() ?: "block"
             )
         )

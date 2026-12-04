@@ -67,6 +67,23 @@ class PolicyTest {
     }
 
     @Test
+    fun `web rules block exact domain and subdomains`() {
+        val response = PolicyResponse(
+            version = 3,
+            webRules = listOf(
+                mapOf("host" to "bbc.co.uk", "action" to "block")
+            )
+        )
+
+        val policy = response.toPolicy()
+
+        assertTrue(policy.isDomainBlocked("bbc.co.uk"))
+        assertTrue(policy.isDomainBlocked("www.bbc.co.uk"))
+        assertTrue(policy.isDomainBlocked("news.bbc.co.uk"))
+        assertEquals(false, policy.isDomainBlocked("notbbc.co.uk"))
+    }
+
+    @Test
     fun `ml rule parses scan settings`() {
         val response = PolicyResponse(
             version = 1,
