@@ -86,6 +86,8 @@ def list_alerts(
                 "category": a.category,
                 "severity": a.severity,
                 "summary": a.summary,
+                "details": a.details,
+                "llm_triaged": bool(a.details and a.details.startswith("LLM triage")),
                 "confidence": a.confidence,
                 "created_at": a.created_at.isoformat() if a.created_at else None,
                 "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,

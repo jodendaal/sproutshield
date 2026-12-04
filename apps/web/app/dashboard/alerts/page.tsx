@@ -27,6 +27,7 @@ interface AlertGroup {
   lastAt: string;
   count: number;
   reviewed: boolean;
+  llmTriaged: boolean;
   alerts: Alert[];
 }
 
@@ -61,6 +62,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
         lastAt: alert.created_at,
         count: 1,
         reviewed: Boolean(alert.acknowledged_at),
+        llmTriaged: Boolean(alert.llm_triaged),
         alerts: [alert],
       };
       groups.push(current);
@@ -69,6 +71,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
       current.lastAt = alert.created_at;
       current.count += 1;
       current.reviewed = current.reviewed && Boolean(alert.acknowledged_at);
+      current.llmTriaged = current.llmTriaged || Boolean(alert.llm_triaged);
       if (alert.confidence != null) {
         current.confidence =
           current.confidence == null ? alert.confidence : Math.max(current.confidence, alert.confidence);
@@ -332,6 +335,18 @@ export default function AlertsPage() {
         flex: 0.95,
         minWidth: 95,
         valueFormatter: (p: any) => deviceNameMap[p.value] || p.value.slice(0, 8),
+      },
+      {
+        headerName: "Source",
+        colId: "llmTriaged",
+        flex: 0.75,
+        minWidth: 86,
+        sortable: false,
+        valueGetter: (p: any) => (p.data?.llmTriaged ? "AI" : "On-device"),
+        cellStyle: (p: any) =>
+          p.data?.llmTriaged
+            ? { backgroundColor: "#ede9fe", color: "#5b21b6", fontWeight: 600 }
+            : { color: "#64748b" },
       },
       {
         headerName: "Status",
@@ -694,6 +709,14 @@ export default function AlertsPage() {
                           {group.severity}
                         </span>
                         <strong>{formatCategory(group.category)}</strong>
+                        {group.llmTriaged && (
+                          <span
+                            className="badge"
+                            style={{ background: "#ede9fe", color: "#5b21b6" }}
+                          >
+                            AI
+                          </span>
+                        )}
                         <span
                           className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
                           style={{ marginLeft: "auto" }}
@@ -806,12 +829,21 @@ export default function AlertsPage() {
                 {selectedGroup.severity.toUpperCase()}
               </span>
               <span style={{ marginLeft: "0.5rem", fontWeight: 600 }}>{formatCategory(selectedGroup.category)}</span>
+              {selectedGroup.llmTriaged && (
+                <span
+                  className="badge"
+                  style={{ marginLeft: "0.5rem", background: "#ede9fe", color: "#5b21b6" }}
+                >
+                  AI triaged
+                </span>
+              )}
             </div>
 
             <p style={{ fontSize: "1rem", marginBottom: "1rem" }}>{formatAlertSummary(selectedGroup.summary)}</p>
 
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
               <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
+              <div>Detection: <strong>{selectedGroup.llmTriaged ? "AI triaged" : "On-device ML"}</strong></div>
               <div>Device: {deviceNameMap[selectedGroup.deviceId] || selectedGroup.deviceId.slice(0, 8)}</div>
               <div>Confidence: {formatConfidence(selectedGroup.confidence)}</div>
               <div>Occurrences: {selectedGroup.count}</div>

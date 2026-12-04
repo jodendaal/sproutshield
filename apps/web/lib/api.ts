@@ -284,6 +284,8 @@ export interface Alert {
   category: string;
   severity: string;
   summary: string;
+  details?: string | null;
+  llm_triaged?: boolean;
   confidence: number | null;
   created_at: string;
   device_id: string;
