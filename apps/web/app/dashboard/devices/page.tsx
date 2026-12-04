@@ -10,6 +10,7 @@ export default function DevicesPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [deviceName, setDeviceName] = useState("");
   const [platform, setPlatform] = useState("android");
+  const [childUserId, setChildUserId] = useState("");
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -52,6 +53,7 @@ export default function DevicesPage() {
         family_id: family.id,
         name: deviceName,
         platform,
+        child_user_id: childUserId || null,
       });
       setCode(data.pairing_code);
       const refreshed = await api.getFamily(family.id);
@@ -76,13 +78,28 @@ export default function DevicesPage() {
     }
   }
 
+  async function assignDevice(deviceId: string, newChildUserId: string) {
+    if (!family) return;
+    setError("");
+    try {
+      await api.assignDeviceChild(deviceId, newChildUserId || null);
+      const refreshed = await api.getFamily(family.id);
+      setFamily(refreshed);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
   function closeModal() {
     setIsPairModalOpen(false);
     setDeviceName("");
     setPlatform("android");
+    setChildUserId("");
     setCode("");
     setCopied(false);
   }
+
+  const children = family?.members.filter((m) => m.role === "child") || [];
 
   async function copyCode() {
     if (!code) return;
@@ -141,6 +158,7 @@ export default function DevicesPage() {
                 <thead>
                   <tr>
                     <th>Device</th>
+                    <th>Assigned to</th>
                     <th>Platform</th>
                     <th>Status</th>
                     <th>Last contact</th>
@@ -164,6 +182,22 @@ export default function DevicesPage() {
                           title={isDeviceOnline(device.last_check_in) ? "Online" : "Offline"}
                         />
                         <strong>{device.name}</strong>
+                      </td>
+                      <td>
+                        <select
+                          aria-label={`Assign ${device.name} to child`}
+                          className="input"
+                          value={device.child_user_id || ""}
+                          onChange={(e) => assignDevice(device.id, e.target.value)}
+                          style={{ width: "auto", minWidth: 120, padding: "0.3rem 0.5rem", fontSize: "0.85rem" }}
+                        >
+                          <option value="">Unassigned</option>
+                          {children.map((child) => (
+                            <option key={child.user_id} value={child.user_id}>
+                              {child.name}
+                            </option>
+                          ))}
+                        </select>
                       </td>
                       <td>{formatPlatform(device.platform)}</td>
                       <td>
@@ -239,6 +273,25 @@ export default function DevicesPage() {
                   </div>
                   <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
                     {formatPlatform(device.platform)} · {device.last_check_in ? `Last contact ${formatRelative(device.last_check_in)}` : "No contact yet"}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+                      Child:
+                    </label>
+                    <select
+                      id={`mobile-assign-${device.id}`}
+                      className="input"
+                      value={device.child_user_id || ""}
+                      onChange={(e) => assignDevice(device.id, e.target.value)}
+                      style={{ width: "auto", minWidth: 130, padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
+                    >
+                      <option value="">Unassigned</option>
+                      {children.map((child) => (
+                        <option key={child.user_id} value={child.user_id}>
+                          {child.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
                     <Link
@@ -323,6 +376,19 @@ export default function DevicesPage() {
                   <option value="windows">Windows</option>
                 </select>
               </div>
+              {children.length > 0 && (
+                <div className="form-group">
+                  <label htmlFor="pairChild">Assign to child (optional)</label>
+                  <select id="pairChild" value={childUserId} onChange={(e) => setChildUserId(e.target.value)}>
+                    <option value="">Unassigned</option>
+                    {children.map((child) => (
+                      <option key={child.user_id} value={child.user_id}>
+                        {child.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div style={{ display: "flex", gap: "0.75rem" }}>
                 <button type="submit" disabled={creating} style={{ flex: 1 }}>
                   {creating ? "Generating…" : "Generate pairing code"}

@@ -38,6 +38,7 @@ class PairingCodeRequest(BaseModel):
     family_id: str
     name: str = Field(..., min_length=1, max_length=100)
     platform: str = "android"
+    child_user_id: str | None = None
 
 
 class PairingCodeResponse(BaseModel):
@@ -83,8 +84,13 @@ def generate_pairing_code(
     code = _generate_pairing_code()
     expires_at = utc_now() + timedelta(hours=24)
 
+    child_user_id = payload.child_user_id or None
+    if child_user_id is not None and child_user_id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Child is not a member of this family")
+
     device = Device(
         family_id=family.id,
+        child_user_id=child_user_id,
         name=payload.name,
         platform=payload.platform,
         pairing_code=code,

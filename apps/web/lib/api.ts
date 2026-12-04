@@ -62,7 +62,7 @@ export const api = {
     fetchJson(`/api/v1/families/${familyId}/children`, { method: "POST", body: JSON.stringify({ name }) }),
 
   // Devices
-  generatePairingCode: (data: { family_id: string; name: string; platform: string }) =>
+  generatePairingCode: (data: { family_id: string; name: string; platform: string; child_user_id?: string | null }) =>
     fetchJson("/api/v1/devices/pairing-code", { method: "POST", body: JSON.stringify(data) }),
   getDevice: (id: string) => fetchJson(`/api/v1/devices/${id}`),
   getDevicePolicy: (id: string) => fetchJson(`/api/v1/devices/${id}/policy/parent`),
