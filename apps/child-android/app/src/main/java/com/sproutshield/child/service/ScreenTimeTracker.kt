@@ -30,45 +30,69 @@ class ScreenTimeTracker(context: Context) {
     data class AppUsageSummary(
         val packageName: String,
         val displayName: String,
+        val category: String,
         val totalSeconds: Int
     )
 
     /**
-     * Collect aggregated foreground screen time for today (start of today -> now)
-     * for display in the child/elder "My Activity" view on the device.
+     * Collect aggregated foreground screen time for the last [days] days
+     * (1 = today since midnight, 7 = last 7 days) for display in the on-device
+     * "My Activity" view.
      */
-    fun getTodayUsageSummary(limit: Int = 10): List<AppUsageSummary> {
+    fun getUsageSummary(days: Int = 1, limit: Int = 12): List<AppUsageSummary> {
         if (!hasUsageStatsPermission()) return emptyList()
 
         val nowMs = System.currentTimeMillis()
-        val startMs = startOfTodayMs()
-        val events = usageStatsManager.queryEvents(startMs, nowMs)
-        val event = UsageEvents.Event()
-        val activeStarts = mutableMapOf<String, Long>()
+        val startMs = if (days <= 1) {
+            startOfTodayMs()
+        } else {
+            val cal = Calendar.getInstance()
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
+            cal.timeInMillis
+        }
+
         val totals = mutableMapOf<String, Int>()
+        if (days <= 1) {
+            val events = usageStatsManager.queryEvents(startMs, nowMs)
+            val event = UsageEvents.Event()
+            val activeStarts = mutableMapOf<String, Long>()
 
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            val pkg = event.packageName ?: continue
-            if (pkg == appContext.packageName || pkg == "com.android.systemui") continue
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val pkg = event.packageName ?: continue
+                if (shouldIgnorePackage(pkg)) continue
 
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> activeStarts[pkg] = event.timeStamp
-                UsageEvents.Event.ACTIVITY_PAUSED,
-                UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val startedMs = activeStarts.remove(pkg) ?: continue
-                    val durationSec = ((event.timeStamp - startedMs) / 1000L).toInt()
-                    if (durationSec >= 1) {
-                        totals[pkg] = (totals[pkg] ?: 0) + durationSec
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> activeStarts[pkg] = event.timeStamp
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED -> {
+                        val startedMs = activeStarts.remove(pkg) ?: continue
+                        val durationSec = ((event.timeStamp - startedMs) / 1000L).toInt()
+                        if (durationSec >= 1) {
+                            totals[pkg] = (totals[pkg] ?: 0) + durationSec
+                        }
                     }
                 }
             }
-        }
 
-        for ((pkg, startedMs) in activeStarts) {
-            val durationSec = ((nowMs - startedMs) / 1000L).toInt()
-            if (durationSec >= 1) {
-                totals[pkg] = (totals[pkg] ?: 0) + durationSec
+            for ((pkg, startedMs) in activeStarts) {
+                val durationSec = ((nowMs - startedMs) / 1000L).toInt()
+                if (durationSec >= 1) {
+                    totals[pkg] = (totals[pkg] ?: 0) + durationSec
+                }
+            }
+        } else {
+            val stats = usageStatsManager.queryAndAggregateUsageStats(startMs, nowMs)
+            for ((pkg, stat) in stats) {
+                if (shouldIgnorePackage(pkg)) continue
+                val sec = (stat.totalTimeInForeground / 1000L).toInt()
+                if (sec >= 1) {
+                    totals[pkg] = (totals[pkg] ?: 0) + sec
+                }
             }
         }
 
@@ -78,14 +102,46 @@ class ScreenTimeTracker(context: Context) {
             .sortedByDescending { it.value }
             .take(limit)
             .map { (pkg, seconds) ->
-                val label = try {
-                    val info = pm.getApplicationInfo(pkg, 0)
-                    pm.getApplicationLabel(info).toString()
-                } catch (_: Exception) {
-                    pkg.substringAfterLast('.')
-                }
-                AppUsageSummary(pkg, label, seconds)
+                val label = resolveAppDisplayName(pm, pkg)
+                val category = categorizeApp(pkg, label)
+                AppUsageSummary(pkg, label, category, seconds)
             }
+    }
+
+    fun getTodayUsageSummary(limit: Int = 10): List<AppUsageSummary> = getUsageSummary(days = 1, limit = limit)
+
+    private fun shouldIgnorePackage(pkg: String): Boolean {
+        if (pkg == appContext.packageName || pkg == "com.android.systemui" || pkg == "android") return true
+        val lower = pkg.lowercase()
+        return lower.contains("launcher") || lower.contains("permissioncontroller")
+    }
+
+    private fun resolveAppDisplayName(pm: android.content.pm.PackageManager, pkg: String): String {
+        val lower = pkg.lowercase()
+        KNOWN_APP_NAMES[lower]?.let { return it }
+        try {
+            val info = pm.getApplicationInfo(pkg, 0)
+            val label = pm.getApplicationLabel(info).toString()
+            if (label.isNotBlank() && label != pkg) return label
+        } catch (_: Exception) {
+            // Package visibility restricted on Android 11+; fall back to smart prettifier.
+        }
+        val parts = pkg.split(".")
+            .filter { it.lowercase() !in IGNORED_PKG_SEGMENTS }
+        if (parts.isNotEmpty()) {
+            return parts.takeLast(2).joinToString(" ") { seg ->
+                seg.replaceFirstChar { it.uppercase() }
+            }
+        }
+        return pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    }
+
+    private fun categorizeApp(pkg: String, label: String): String {
+        val combined = "${pkg.lowercase()} ${label.lowercase()}"
+        for ((category, keywords) in CATEGORY_RULES) {
+            if (keywords.any { it in combined }) return category
+        }
+        return "Other"
     }
 
     fun hasUsageStatsPermission(): Boolean {
@@ -183,6 +239,50 @@ class ScreenTimeTracker(context: Context) {
     companion object {
         private const val PREFS_NAME = "sproutshield_usage_prefs"
         private const val KEY_LAST_USAGE_SYNC_AT = "last_usage_sync_at"
+
+        private val IGNORED_PKG_SEGMENTS = setOf("com", "org", "net", "io", "uk", "de", "fr", "android", "app", "apps", "client", "mobile", "google")
+
+        private val KNOWN_APP_NAMES = mapOf(
+            "com.android.chrome" to "Chrome",
+            "com.brave.browser" to "Brave",
+            "org.mozilla.firefox" to "Firefox",
+            "com.microsoft.emmx" to "Microsoft Edge",
+            "com.opera.browser" to "Opera",
+            "com.sec.android.app.sbrowser" to "Samsung Internet",
+            "com.google.android.youtube" to "YouTube",
+            "com.google.android.gm" to "Gmail",
+            "com.google.android.apps.maps" to "Google Maps",
+            "com.google.android.apps.photos" to "Google Photos",
+            "com.google.android.apps.messaging" to "Google Messages",
+            "com.google.android.googlequicksearchbox" to "Google",
+            "com.instagram.android" to "Instagram",
+            "com.facebook.katana" to "Facebook",
+            "com.facebook.orca" to "Messenger",
+            "com.whatsapp" to "WhatsApp",
+            "org.telegram.messenger" to "Telegram",
+            "org.thoughtcrime.securesms" to "Signal",
+            "com.zhiliaoapp.musically" to "TikTok",
+            "com.snapchat.android" to "Snapchat",
+            "com.discord" to "Discord",
+            "com.roblox.client" to "Roblox",
+            "com.spotify.music" to "Spotify",
+            "com.netflix.mediaclient" to "Netflix",
+            "com.amazon.avod.thirdpartyclient" to "Prime Video",
+            "com.twitch.android.app" to "Twitch",
+            "com.reddit.frontpage" to "Reddit",
+            "com.twitter.android" to "X / Twitter",
+            "com.deliveroo.orderapp" to "Deliveroo",
+            "com.ubercab.eats" to "Uber Eats",
+            "com.android.settings" to "Settings"
+        )
+
+        private val CATEGORY_RULES = listOf(
+            "Social & Chat" to listOf("discord", "slack", "teams", "whatsapp", "instagram", "snapchat", "tiktok", "musically", "facebook", "messenger", "twitter", "reddit", "telegram", "signal", "messaging"),
+            "Games" to listOf("roblox", "minecraft", "fortnite", "steam", "supercell", "clash", "brawl", "candycrush", "game"),
+            "Video & Music" to listOf("youtube", "spotify", "netflix", "twitch", "prime video", "avod", "vlc", "disney", "music", "podcast"),
+            "Browsing" to listOf("chrome", "msedge", "emmx", "firefox", "safari", "brave", "opera", "sbrowser", "quicksearchbox"),
+            "Productivity" to listOf("gmail", "outlook", "docs", "sheets", "slides", "calendar", "notes", "calculator", "maps", "settings")
+        )
 
         fun usageAccessSettingsIntent(): Intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
     }

@@ -2,19 +2,32 @@ package com.sproutshield.child.ui.home
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,15 +37,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.model.toPolicy
@@ -80,7 +100,9 @@ fun HomeScreen(
     var modelStatus by remember { mutableStateOf<String?>("Loading model...") }
 
     var todayUsage by remember { mutableStateOf<List<ScreenTimeTracker.AppUsageSummary>>(emptyList()) }
+    var rangeDays by remember { mutableIntStateOf(1) }
     var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
     var syncStatus by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
@@ -88,17 +110,17 @@ fun HomeScreen(
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
 
-    fun refreshTodayUsage() {
+    fun refreshUsage(days: Int = rangeDays) {
         scope.launch {
             hasUsagePerm = screenTimeTracker.hasUsageStatsPermission()
             todayUsage = withContext(Dispatchers.IO) {
-                screenTimeTracker.getTodayUsageSummary(limit = 8)
+                screenTimeTracker.getUsageSummary(days = days, limit = 12)
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        refreshTodayUsage()
+        refreshUsage(1)
         analyzer = withContext(Dispatchers.IO) {
             CompositeTextRiskAnalyzer.create(context)
         }
@@ -207,93 +229,280 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 16.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "SproutShield",
-            style = MaterialTheme.typography.headlineLarge
-        )
-
-        Text(
-            text = "This device is protected by SproutShield.",
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = 16.dp, bottom = 32.dp)
-        )
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "My Activity",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Protected by SproutShield",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedButton(onClick = { refreshUsage() }) {
+                Text("Refresh")
+            }
+        }
 
         blockedPackage?.let {
-            Text(
-                text = "\u26a0 $it is blocked by your parent.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(bottom = 16.dp)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                Text(
+                    text = "\u26a0 $it is blocked by your family policy.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        // Range selector pills
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = rangeDays == 1,
+                onClick = {
+                    rangeDays = 1
+                    refreshUsage(1)
+                },
+                label = { Text("Today") }
+            )
+            FilterChip(
+                selected = rangeDays == 7,
+                onClick = {
+                    rangeDays = 7
+                    refreshUsage(7)
+                },
+                label = { Text("Last 7 days") }
             )
         }
 
-        // Always-visible "My Activity" card for the child or elder.
+        val totalSeconds = todayUsage.sumOf { it.totalSeconds }
+
+        // Summary card
         Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 20.dp)
+                .padding(bottom = 12.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "My Activity (Today)",
-                        style = MaterialTheme.typography.titleMedium
+                        text = "Total screen time",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(onClick = { refreshTodayUsage() }) {
-                        Text("Refresh")
+                    Text(
+                        text = if (hasUsagePerm) formatUsageDuration(totalSeconds) else "—",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Apps used",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (hasUsagePerm) todayUsage.size.toString() else "—",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        // Category Donut Chart card
+        if (hasUsagePerm && todayUsage.isNotEmpty() && totalSeconds > 0) {
+            val categoryTotals = todayUsage
+                .groupBy { it.category }
+                .map { (cat, list) -> cat to list.sumOf { it.totalSeconds } }
+                .sortedByDescending { it.second }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Time by category",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .padding(6.dp)
+                        ) {
+                            var startAngle = -90f
+                            val strokeWidth = 22.dp.toPx()
+                            for ((cat, sec) in categoryTotals) {
+                                val sweep = (sec.toFloat() / totalSeconds.toFloat()) * 360f
+                                if (sweep > 0.5f) {
+                                    drawArc(
+                                        color = categoryColor(cat),
+                                        startAngle = startAngle,
+                                        sweepAngle = sweep,
+                                        useCenter = false,
+                                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                                    )
+                                    startAngle += sweep
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            categoryTotals.forEach { (cat, sec) ->
+                                val pct = ((sec.toFloat() / totalSeconds.toFloat()) * 100f).toInt()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(categoryColor(cat))
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = cat,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${formatUsageDuration(sec)} · $pct%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        // Top Apps card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Top apps",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
 
                 if (!hasUsagePerm) {
                     Text(
-                        text = "Usage access is not enabled yet.",
+                        text = "Usage access is not enabled yet. Open Parent Settings to grant permission.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else if (todayUsage.isEmpty()) {
                     Text(
-                        text = "No screen time recorded yet today.",
+                        text = if (rangeDays == 1) "No screen time recorded yet today." else "No screen time recorded in the last 7 days.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    val totalSeconds = todayUsage.sumOf { it.totalSeconds }
                     val maxSeconds = todayUsage.first().totalSeconds.coerceAtLeast(1)
-                    Text(
-                        text = "Total: ${formatUsageDuration(totalSeconds)}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
                     todayUsage.forEach { item ->
-                        Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                        val catColor = categoryColor(item.category)
+                        Column(modifier = Modifier.padding(bottom = 12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = item.displayName,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = item.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = item.category,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                                 Text(
                                     text = formatUsageDuration(item.totalSeconds),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                             LinearProgressIndicator(
-                                progress = { (item.totalSeconds.toFloat() / maxSeconds.toFloat()).coerceIn(0.05f, 1f) },
+                                progress = { (item.totalSeconds.toFloat() / maxSeconds.toFloat()).coerceIn(0.04f, 1f) },
+                                color = catColor,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                drawStopIndicator = {},
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(7.dp)
                                     .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
                             )
                         }
                     }
@@ -301,114 +510,194 @@ fun HomeScreen(
             }
         }
 
+        // Parent Settings section
         if (!parentUnlocked) {
-            OutlinedButton(
+            Button(
                 onClick = {
                     pinInput = ""
                     pinError = null
                     showUnlockDialog = true
                 },
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Parent unlock")
+                Text("Parent Settings")
             }
         } else {
-            Button(
-                onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                modifier = Modifier.padding(bottom = 8.dp)
+            // 1. Device & Sync card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
             ) {
-                Text("Open accessibility settings")
-            }
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Parent Settings",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (hasParentPin) {
+                            TextButton(onClick = { parentUnlocked = false }) {
+                                Text("Lock")
+                            }
+                        }
+                    }
 
-            Button(
-                onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                Text("Grant usage access")
-            }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-            Button(
-                onClick = ::manualSync,
-                enabled = !isSyncing,
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                if (isSyncing) {
-                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Accessibility", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Usage access", maxLines = 1)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Button(
+                        onClick = ::manualSync,
+                        enabled = !isSyncing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSyncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .padding(end = 8.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                        Text("Sync policy & usage now")
+                    }
+
+                    syncStatus?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                pinInput = ""
+                                pinError = null
+                                showSetPinDialog = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (hasParentPin) "Change PIN" else "Set PIN", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Unpair device", maxLines = 1)
+                        }
+                    }
                 }
-                Text("Sync now")
             }
 
-            Button(
-                onClick = ::sendTestAlert,
-                modifier = Modifier.padding(bottom = 8.dp)
+            // 2. Collapsible Diagnostics & Testing card (hidden by default for cleaner everyday UX)
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
             ) {
-                Text("Send test alert")
-            }
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Diagnostics & Testing",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
+                            Text(if (showDiagnostics) "Hide" else "Show")
+                        }
+                    }
 
-            OutlinedButton(
-                onClick = {
-                    pinInput = ""
-                    pinError = null
-                    showSetPinDialog = true
-                },
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                Text(if (hasParentPin) "Change parent PIN" else "Set parent PIN")
-            }
+                    if (showDiagnostics) {
+                        modelStatus?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
 
-            if (hasParentPin) {
-                OutlinedButton(
-                    onClick = { parentUnlocked = false },
-                    modifier = Modifier.padding(bottom = 8.dp)
-                ) {
-                    Text("Lock parent controls")
+                        OutlinedButton(
+                            onClick = ::sendTestAlert,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                        ) {
+                            Text("Send test alert")
+                        }
+
+                        OutlinedTextField(
+                            value = testMessage,
+                            onValueChange = { testMessage = it },
+                            label = { Text("Sample text to test local model") },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        )
+
+                        Button(
+                            onClick = ::analyzeTestMessage,
+                            enabled = !isAnalyzing,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isAnalyzing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .padding(end = 8.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                            Text("Analyse message")
+                        }
+
+                        riskStatus?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
                 }
-            }
-
-            modelStatus?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-
-            OutlinedTextField(
-                value = testMessage,
-                onValueChange = { testMessage = it },
-                label = { Text("Test message") },
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
-
-            Button(
-                onClick = ::analyzeTestMessage,
-                enabled = !isAnalyzing,
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                if (isAnalyzing) {
-                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
-                }
-                Text("Analyse message")
-            }
-
-            riskStatus?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-            }
-
-            syncStatus?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
-            }
-
-            Button(onClick = onSignOut) {
-                Text("Sign out / unpair")
             }
         }
     }
@@ -521,4 +810,13 @@ private fun formatUsageDuration(totalSeconds: Int): String {
     val hours = mins / 60
     val remMins = mins % 60
     return if (hours > 0) "${hours}h ${remMins}m" else "${mins}m"
+}
+
+private fun categoryColor(category: String): Color = when (category) {
+    "Social & Chat" -> Color(0xFF6366F1)
+    "Games" -> Color(0xFFF59E0B)
+    "Video & Music" -> Color(0xFFEC4899)
+    "Browsing" -> Color(0xFF0EA5E9)
+    "Productivity" -> Color(0xFF10B981)
+    else -> Color(0xFF94A3B8)
 }
