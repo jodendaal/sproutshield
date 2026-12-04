@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SproutShield — My Activity"
         Icon="pack://application:,,,/Assets/sproutshield.ico"
-        Height="560" Width="520"
-        MinHeight="460" MinWidth="440"
+        Height="640" Width="700"
+        MinHeight="540" MinWidth="580"
         WindowStartupLocation="CenterScreen"
         Background="#F8FAFC"
         FontFamily="Segoe UI">
@@ -13,12 +13,13 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,14">
+        <Grid Grid.Row="0" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -37,7 +38,7 @@
         </StackPanel>
 
         <!-- Summary card -->
-        <Border Grid.Row="2" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,12">
+        <Border Grid.Row="2" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -45,21 +46,53 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="Total screen time" FontSize="12" Foreground="#6B7280" />
-                    <TextBlock x:Name="TotalTimeText" Text="—" FontSize="24" FontWeight="Bold" Foreground="#0F766E" Margin="0,2,0,0" />
+                    <TextBlock x:Name="TotalTimeText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#0F766E" Margin="0,2,0,0" />
                 </StackPanel>
                 <StackPanel Grid.Column="1">
                     <TextBlock Text="Apps used" FontSize="12" Foreground="#6B7280" />
-                    <TextBlock x:Name="AppsCountText" Text="—" FontSize="24" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,0" />
+                    <TextBlock x:Name="AppsCountText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,0" />
                 </StackPanel>
             </Grid>
         </Border>
 
+        <!-- Time by category card (donut chart + legend) -->
+        <Border x:Name="CategoryCard" Grid.Row="3" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock Text="Time by category" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,10" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Canvas x:Name="CategoryPieCanvas" Grid.Column="0" Width="136" Height="136" Margin="4,0,20,0" VerticalAlignment="Center" />
+                    <ItemsControl x:Name="CategoryLegendItems" Grid.Column="1" VerticalAlignment="Center">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding ColorBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding FormattedDuration}" FontSize="12.5" Foreground="#374151" VerticalAlignment="Center" Margin="10,0,8,0" />
+                                    <TextBlock Grid.Column="3" Text="{Binding FormattedPercent}" FontSize="12" Foreground="#6B7280" VerticalAlignment="Center" Width="38" TextAlignment="Right" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </StackPanel>
+        </Border>
+
         <!-- App list card -->
-        <Border Grid.Row="3" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14">
+        <Border Grid.Row="4" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14">
             <Grid>
                 <TextBlock x:Name="EmptyStateText" Text="Loading activity..." Foreground="#6B7280" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
                 <ScrollViewer x:Name="UsageScrollViewer" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                    <ItemsControl x:Name="UsageItemsControl">
+                    <ItemsControl x:Name="UsageItemsControl" Padding="0,0,14,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="0,0,0,12">
@@ -68,10 +101,15 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" Foreground="#111827" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding FormattedDuration}" FontSize="13" Foreground="#374151" Margin="8,0,0,0" />
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" Foreground="#111827" TextTrimming="CharacterEllipsis" />
+                                            <Border Background="#F1F5F9" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Category}" FontSize="11" Foreground="#475569" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding FormattedDuration}" FontSize="13" Foreground="#374151" Margin="8,0,0,0" VerticalAlignment="Center" />
                                     </Grid>
-                                    <ProgressBar Value="{Binding Percentage}" Minimum="0" Maximum="100" Height="7" Foreground="#2E7D32" Background="#E5E7EB" BorderThickness="0" />
+                                    <ProgressBar Value="{Binding Percentage}" Minimum="0" Maximum="100" Height="7" Foreground="{Binding BarBrush}" Background="#E5E7EB" BorderThickness="0" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -81,7 +119,7 @@
         </Border>
 
         <!-- Footer: Parent settings button -->
-        <Grid Grid.Row="4" Margin="0,14,0,0">
+        <Grid Grid.Row="5" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
