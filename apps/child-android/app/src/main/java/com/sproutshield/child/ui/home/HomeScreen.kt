@@ -7,12 +7,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.repository.ChildRepository
@@ -52,10 +59,18 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val storage = remember { SecureStorage.getInstance(context) }
     val repository = remember { ChildRepository.getInstance(context) }
     val alertReporter = remember { AlertReporter.getInstance(context) }
     val screenTimeTracker = remember { ScreenTimeTracker(context) }
     val locationTracker = remember { LocationTracker(context) }
+
+    var hasParentPin by remember { mutableStateOf(storage.hasParentPin) }
+    var parentUnlocked by remember { mutableStateOf(!storage.hasParentPin) }
+    var showUnlockDialog by remember { mutableStateOf(false) }
+    var showSetPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
 
     var analyzer by remember { mutableStateOf<ITextRiskAnalyzer?>(null) }
     var modelStatus by remember { mutableStateOf<String?>("Loading model...") }
@@ -199,82 +214,216 @@ fun HomeScreen(
             )
         }
 
-        Button(
-            onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            Text("Open accessibility settings")
-        }
-
-        Button(
-            onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            Text("Grant usage access")
-        }
-
-        Button(
-            onClick = ::manualSync,
-            enabled = !isSyncing,
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            if (isSyncing) {
-                CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+        if (!parentUnlocked) {
+            OutlinedButton(
+                onClick = {
+                    pinInput = ""
+                    pinError = null
+                    showUnlockDialog = true
+                },
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Text("Parent unlock")
             }
-            Text("Sync now")
-        }
+        } else {
+            Button(
+                onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                Text("Open accessibility settings")
+            }
 
-        Button(
-            onClick = ::sendTestAlert,
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            Text("Send test alert")
-        }
+            Button(
+                onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                Text("Grant usage access")
+            }
 
-        modelStatus?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
+            Button(
+                onClick = ::manualSync,
+                enabled = !isSyncing,
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                if (isSyncing) {
+                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                }
+                Text("Sync now")
+            }
+
+            Button(
+                onClick = ::sendTestAlert,
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                Text("Send test alert")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    pinInput = ""
+                    pinError = null
+                    showSetPinDialog = true
+                },
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                Text(if (hasParentPin) "Change parent PIN" else "Set parent PIN")
+            }
+
+            if (hasParentPin) {
+                OutlinedButton(
+                    onClick = { parentUnlocked = false },
+                    modifier = Modifier.padding(bottom = 8.dp)
+                ) {
+                    Text("Lock parent controls")
+                }
+            }
+
+            modelStatus?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+
+            OutlinedTextField(
+                value = testMessage,
+                onValueChange = { testMessage = it },
+                label = { Text("Test message") },
                 modifier = Modifier.padding(vertical = 8.dp)
             )
-        }
 
-        OutlinedTextField(
-            value = testMessage,
-            onValueChange = { testMessage = it },
-            label = { Text("Test message") },
-            modifier = Modifier.padding(vertical = 8.dp)
-        )
-
-        Button(
-            onClick = ::analyzeTestMessage,
-            enabled = !isAnalyzing,
-            modifier = Modifier.padding(bottom = 8.dp)
-        ) {
-            if (isAnalyzing) {
-                CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+            Button(
+                onClick = ::analyzeTestMessage,
+                enabled = !isAnalyzing,
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                if (isAnalyzing) {
+                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                }
+                Text("Analyse message")
             }
-            Text("Analyse message")
-        }
 
-        riskStatus?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-        }
+            riskStatus?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
 
-        syncStatus?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 12.dp)
-            )
-        }
+            syncStatus?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            }
 
-        Button(onClick = onSignOut) {
-            Text("Sign out / unpair")
+            Button(onClick = onSignOut) {
+                Text("Sign out / unpair")
+            }
         }
+    }
+
+    if (showUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnlockDialog = false },
+            title = { Text("Enter parent PIN") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = {
+                            pinInput = it.filter(Char::isDigit).take(8)
+                            pinError = null
+                        },
+                        label = { Text("PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true
+                    )
+                    pinError?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (storage.verifyParentPin(pinInput)) {
+                        parentUnlocked = true
+                        showUnlockDialog = false
+                    } else {
+                        pinError = "Incorrect PIN"
+                    }
+                }) {
+                    Text("Unlock")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnlockDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSetPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showSetPinDialog = false },
+            title = { Text(if (hasParentPin) "Change parent PIN" else "Set parent PIN") },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter a 4–8 digit PIN to protect SproutShield controls from being changed or unpaired.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = {
+                            pinInput = it.filter(Char::isDigit).take(8)
+                            pinError = null
+                        },
+                        label = { Text("New PIN (4–8 digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true
+                    )
+                    pinError?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pinInput.length < 4) {
+                        pinError = "PIN must be at least 4 digits"
+                    } else {
+                        storage.setParentPin(pinInput)
+                        hasParentPin = true
+                        parentUnlocked = false
+                        showSetPinDialog = false
+                    }
+                }) {
+                    Text("Save PIN")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSetPinDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

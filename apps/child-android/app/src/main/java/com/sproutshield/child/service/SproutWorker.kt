@@ -3,6 +3,7 @@ package com.sproutshield.child.service
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -98,10 +99,13 @@ class SproutWorker(
             Log.e(TAG, "Usage read failed", e)
         }
 
-        // 4. Flush any queued alerts that could not be sent while offline.
+        // 4. Check if accessibility protection was turned off since last run
+        checkAccessibilityTamper()
+
+        // 5. Flush any queued alerts that could not be sent while offline.
         AlertReporter.getInstance(applicationContext).flush()
 
-        // 5. Check-in heartbeat
+        // 6. Check-in heartbeat
         repository.checkIn().onFailure {
             Log.e(TAG, "Check-in failed", it)
         }
@@ -109,6 +113,34 @@ class SproutWorker(
         // We return success even on partial failures so WorkManager does not
         // treat a transient backend outage as a permanent failure.
         Result.success()
+    }
+
+    private fun checkAccessibilityTamper() {
+        val prefs = applicationContext.getSharedPreferences(
+            SproutAccessibilityService.TAMPER_PREFS,
+            Context.MODE_PRIVATE
+        )
+        if (!prefs.getBoolean(SproutAccessibilityService.KEY_ACCESSIBILITY_WAS_ENABLED, false)) {
+            return
+        }
+
+        val enabledServices = Settings.Secure.getString(
+            applicationContext.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: ""
+        val isStillEnabled = enabledServices.contains(applicationContext.packageName, ignoreCase = true)
+
+        if (isStillEnabled) {
+            prefs.edit().putBoolean(SproutAccessibilityService.KEY_ACCESSIBILITY_DISABLED_ALERTED, false).apply()
+        } else if (!prefs.getBoolean(SproutAccessibilityService.KEY_ACCESSIBILITY_DISABLED_ALERTED, false)) {
+            prefs.edit().putBoolean(SproutAccessibilityService.KEY_ACCESSIBILITY_DISABLED_ALERTED, true).apply()
+            AlertReporter.getInstance(applicationContext).report(
+                category = "tamper",
+                severity = "high",
+                summary = "SproutShield accessibility service is turned off",
+                details = "Detected during periodic check while protection was previously enabled."
+            )
+        }
     }
 
     /**

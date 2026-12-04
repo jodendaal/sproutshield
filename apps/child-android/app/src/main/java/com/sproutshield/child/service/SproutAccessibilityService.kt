@@ -26,11 +26,30 @@ class SproutAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         screenTextAnalyzer = ScreenTextAnalyzer(this)
+        getSharedPreferences(TAMPER_PREFS, MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ACCESSIBILITY_WAS_ENABLED, true)
+            .putBoolean(KEY_ACCESSIBILITY_DISABLED_ALERTED, false)
+            .apply()
         AlertReporter.getInstance(this).report(
             category = "accessibility",
             severity = "low",
             summary = "SproutShield accessibility service connected"
         )
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        val prefs = getSharedPreferences(TAMPER_PREFS, MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_ACCESSIBILITY_DISABLED_ALERTED, false)) {
+            prefs.edit().putBoolean(KEY_ACCESSIBILITY_DISABLED_ALERTED, true).apply()
+            AlertReporter.getInstance(this).report(
+                category = "tamper",
+                severity = "high",
+                summary = "SproutShield accessibility service was disabled",
+                details = "App blocking and screen-text protection are no longer active."
+            )
+        }
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
@@ -151,6 +170,9 @@ class SproutAccessibilityService : AccessibilityService() {
 
     companion object {
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
+        const val TAMPER_PREFS = "sproutshield_tamper_prefs"
+        const val KEY_ACCESSIBILITY_WAS_ENABLED = "accessibility_was_enabled"
+        const val KEY_ACCESSIBILITY_DISABLED_ALERTED = "accessibility_disabled_alerted"
 
         /** Navigate the user to the accessibility settings page for this service. */
         fun settingsIntent(): Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

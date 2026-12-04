@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.sproutshield.child.BuildConfig
+import java.security.MessageDigest
 
 /**
  * Encrypted key-value storage for device credentials.
@@ -67,6 +68,27 @@ class SecureStorage(context: Context) {
         get() = prefs.getBoolean(KEY_USE_MOCK, false)
         set(value) = prefs.edit().putBoolean(KEY_USE_MOCK, value).apply()
 
+    val hasParentPin: Boolean
+        get() = !prefs.getString(KEY_PARENT_PIN_HASH, null).isNullOrEmpty()
+
+    fun setParentPin(pin: String) {
+        prefs.edit().putString(KEY_PARENT_PIN_HASH, hashPin(pin)).apply()
+    }
+
+    fun verifyParentPin(pin: String): Boolean {
+        val stored = prefs.getString(KEY_PARENT_PIN_HASH, null) ?: return true
+        return stored == hashPin(pin)
+    }
+
+    fun clearParentPin() {
+        prefs.edit().remove(KEY_PARENT_PIN_HASH).apply()
+    }
+
+    private fun hashPin(pin: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest("sproutshield-pin:$pin".toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     /** Store the result of a successful /devices/pair call synchronously. */
     fun savePairing(deviceId: String, accessToken: String, familyId: String) {
         prefs.edit()
@@ -88,6 +110,7 @@ class SecureStorage(context: Context) {
         private const val KEY_FAMILY_ID = "family_id"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_USE_MOCK = "use_mock_backend"
+        private const val KEY_PARENT_PIN_HASH = "parent_pin_hash"
 
         @Volatile
         private var instance: SecureStorage? = null
