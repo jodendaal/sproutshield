@@ -168,4 +168,17 @@ public class ApiClientTests
 
         Assert.Null(result);
     }
+
+    [Fact]
+    public void ClientVersion_Matches_Root_Version_File()
+    {
+        // The auto-updater reinstalls whenever ClientVersion < latest release tag, so they must agree.
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "VERSION")))
+            dir = dir.Parent;
+
+        Assert.NotNull(dir);
+        var expected = File.ReadAllText(Path.Combine(dir.FullName, "VERSION")).Trim();
+        Assert.Equal(expected, SproutShieldApiClient.ClientVersion);
+    }
 }

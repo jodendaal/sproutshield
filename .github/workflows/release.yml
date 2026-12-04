@@ -21,6 +21,7 @@ on:
     branches:
       - main
     paths:
+      - 'VERSION'
       - 'apps/child-android/**'
       - 'apps/child-windows/**'
       - '.github/workflows/android.yml'

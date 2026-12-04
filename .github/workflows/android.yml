@@ -4,11 +4,13 @@ on:
   push:
     branches: [main]
     paths:
+      - 'VERSION'
       - 'apps/child-android/**'
       - '.github/workflows/android.yml'
   pull_request:
     branches: [main]
     paths:
+      - 'VERSION'
       - 'apps/child-android/**'
       - '.github/workflows/android.yml'
 
@@ -46,7 +48,7 @@ jobs:
 
       - name: Build debug APK
         run: |
-          APP_VER=$(grep -oP '(?<=<Version>)[^<]+' ../child-windows/Directory.Build.props || echo "0.1.0")
+          APP_VER=$(tr -d '[:space:]' < ../../VERSION)
           IFS='.' read -r MAJ MIN PAT <<< "$APP_VER"
           VER_CODE=$(( ${MAJ:-0} * 10000 + ${MIN:-1} * 100 + ${PAT:-0} ))
           gradle assembleDebug -PversionName="$APP_VER" -PversionCode="$VER_CODE"

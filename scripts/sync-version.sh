@@ -21,6 +21,7 @@ fi
 
 echo "Syncing version $VERSION..."
 
+# Windows binaries read VERSION at build time via apps/child-windows/Directory.Build.props.
 # Windows installer
 ISS_FILE="$REPO_ROOT/apps/child-windows/src/SproutShield.ChildWindows.Installer/sproutshield-child-windows.iss"
 if [ -f "$ISS_FILE" ]; then

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'VERSION'
       - 'apps/child-windows/**'
       - 'scripts/fetch-keeper.sh'
       - 'scripts/fetch-keeper.ps1'
@@ -11,6 +12,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'VERSION'
       - 'apps/child-windows/**'
       - 'scripts/fetch-keeper.sh'
       - 'scripts/fetch-keeper.ps1'
@@ -48,6 +50,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $publishDir | Out-Null
           dotnet publish src/SproutShield.ChildWindows.Service --configuration Release --runtime win-x64 --self-contained false --no-build -o $publishDir
           dotnet publish src/SproutShield.ChildWindows.Tray --configuration Release --runtime win-x64 --self-contained false --no-build -o $publishDir
+
+      - name: Verify versions match VERSION file
+        run: |
+          $expected = (Get-Content -Raw ../../VERSION).Trim()
+          $iss = Select-String -Path src/SproutShield.ChildWindows.Installer/sproutshield-child-windows.iss -Pattern '#define MyAppVersion "([^"]+)"'
+          $issVersion = $iss.Matches[0].Groups[1].Value
+          if ($issVersion -ne $expected) { throw "Installer MyAppVersion '$issVersion' does not match VERSION '$expected'. Run scripts/sync-version.sh." }
+          foreach ($exe in 'SproutShield.ChildWindows.Service.exe', 'SproutShield.ChildWindows.Tray.exe') {
+            $fileVersion = (Get-Item "src/SproutShield.ChildWindows.Installer/publish/$exe").VersionInfo.FileVersion
+            if ($fileVersion -ne "$expected.0") { throw "$exe FileVersion '$fileVersion' does not match VERSION '$expected'." }
+          }
+          Write-Host "Installer and binaries are version $expected."
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress --yes
