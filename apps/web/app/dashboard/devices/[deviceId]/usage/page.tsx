@@ -80,6 +80,8 @@ export default function DeviceUsagePage() {
   );
   const maxSeconds = Math.max(1, ...visibleUsage.map((u) => u.total_seconds));
   const totalTime = visibleUsage.reduce((sum, u) => sum + u.total_seconds, 0);
+  // Bars scale within the space left after the gap + widest duration label, so labels never spill into Sessions.
+  const labelChars = Math.max(0, ...visibleUsage.map((u) => formatDuration(u.total_seconds).length)) + 1;
 
   if (loading) return <div className="container">Loading…</div>;
 
@@ -156,13 +158,12 @@ export default function DeviceUsagePage() {
                       <div
                         style={{
                           height: "1rem",
-                          width: `${Math.max(4, (row.total_seconds / maxSeconds) * 100)}%`,
+                          width: `calc((100% - 0.75rem - ${labelChars}ch) * ${Math.max(0.04, row.total_seconds / maxSeconds)})`,
                           backgroundColor: "var(--accent)",
                           borderRadius: "0.25rem",
-                          flexShrink: 0,
                         }}
                       />
-                      <span>{formatDuration(row.total_seconds)}</span>
+                      <span style={{ whiteSpace: "nowrap" }}>{formatDuration(row.total_seconds)}</span>
                     </div>
                   </td>
                   <td>{row.sessions}</td>
