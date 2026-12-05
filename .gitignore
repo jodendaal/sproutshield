@@ -21,7 +21,7 @@ yarn-error.log*
 .cxx/
 *.apk
 *.aab
-
+/.ml-benchmark
 # macOS / Linux
 .DS_Store
 *.swp
