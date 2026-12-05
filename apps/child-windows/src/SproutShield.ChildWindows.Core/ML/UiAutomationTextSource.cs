@@ -290,40 +290,154 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     {
         var candidates = new List<(IntPtr Hwnd, string ProcessName)>();
         var seenProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var occluders = new List<WindowRect>();
 
         _ = EnumWindows((hwnd, lParam) =>
         {
             if (candidates.Count >= maxCount)
                 return false;
 
-            if (hwnd == IntPtr.Zero || hwnd == foregroundHwnd)
+            if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsWindowCloaked(hwnd))
                 return true;
 
-            if (!IsWindowVisible(hwnd) || IsIconic(hwnd))
+            if (!TryGetVisibleWindowRect(hwnd, out var rect))
                 return true;
 
-            if (!GetWindowRect(hwnd, out var rect))
-                return true;
+            bool isOpaqueOccluder = IsOpaqueOccluderWindow(hwnd);
 
-            if ((rect.Right - rect.Left) < MinWindowWidth || (rect.Bottom - rect.Top) < MinWindowHeight)
+            if (hwnd == foregroundHwnd)
+            {
+                if (isOpaqueOccluder)
+                    occluders.Add(rect);
                 return true;
+            }
 
-            _ = GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid == 0)
-                return true;
+            if (rect.Width >= MinWindowWidth && rect.Height >= MinWindowHeight)
+            {
+                _ = GetWindowThreadProcessId(hwnd, out var pid);
+                if (pid != 0)
+                {
+                    var processName = ResolveProcessName((int)pid);
+                    if (ShouldScanBackgroundProcess(processName, extraSources) &&
+                        HasVisibleArea(rect, occluders) &&
+                        seenProcesses.Add(processName))
+                    {
+                        candidates.Add((hwnd, processName));
+                    }
+                }
+            }
 
-            var processName = ResolveProcessName((int)pid);
-            if (!ShouldScanBackgroundProcess(processName, extraSources))
-                return true;
-
-            // Limit to one visible window per background app per tick to stay lightweight.
-            if (seenProcesses.Add(processName))
-                candidates.Add((hwnd, processName));
+            if (isOpaqueOccluder)
+                occluders.Add(rect);
 
             return true;
         }, IntPtr.Zero);
 
         return candidates;
+    }
+
+    internal readonly record struct WindowRect(int Left, int Top, int Right, int Bottom)
+    {
+        public int Width => Math.Max(0, Right - Left);
+        public int Height => Math.Max(0, Bottom - Top);
+        public long Area => (long)Width * Height;
+    }
+
+    /// <summary>
+    /// Returns true if a meaningful portion of <paramref name="target"/> is not covered
+    /// by any combination of higher-Z-order <paramref name="occluders"/>.
+    /// </summary>
+    internal static bool HasVisibleArea(
+        WindowRect target,
+        IReadOnlyList<WindowRect> occluders,
+        double minVisibleFraction = 0.10,
+        long minVisiblePixels = 15_000)
+    {
+        if (target.Width <= 0 || target.Height <= 0)
+            return false;
+
+        var visiblePieces = new List<WindowRect> { target };
+
+        foreach (var occ in occluders)
+        {
+            if (occ.Width <= 0 || occ.Height <= 0)
+                continue;
+
+            var next = new List<WindowRect>(visiblePieces.Count);
+            foreach (var piece in visiblePieces)
+            {
+                int ix1 = Math.Max(piece.Left, occ.Left);
+                int iy1 = Math.Max(piece.Top, occ.Top);
+                int ix2 = Math.Min(piece.Right, occ.Right);
+                int iy2 = Math.Min(piece.Bottom, occ.Bottom);
+
+                if (ix1 >= ix2 || iy1 >= iy2)
+                {
+                    next.Add(piece);
+                    continue;
+                }
+
+                // Top strip
+                if (piece.Top < iy1)
+                    next.Add(new WindowRect(piece.Left, piece.Top, piece.Right, iy1));
+                // Bottom strip
+                if (iy2 < piece.Bottom)
+                    next.Add(new WindowRect(piece.Left, iy2, piece.Right, piece.Bottom));
+                // Left strip
+                if (piece.Left < ix1)
+                    next.Add(new WindowRect(piece.Left, iy1, ix1, iy2));
+                // Right strip
+                if (ix2 < piece.Right)
+                    next.Add(new WindowRect(ix2, iy1, piece.Right, iy2));
+            }
+
+            visiblePieces = next;
+            if (visiblePieces.Count == 0)
+                return false;
+        }
+
+        long visibleArea = 0;
+        foreach (var piece in visiblePieces)
+            visibleArea += piece.Area;
+
+        long minRequired = Math.Max(minVisiblePixels, (long)(target.Area * minVisibleFraction));
+        return visibleArea >= minRequired;
+    }
+
+    private static bool TryGetVisibleWindowRect(IntPtr hwnd, out WindowRect rect)
+    {
+        if (DwmGetWindowAttribute(hwnd, DwmwaExtendedFrameBounds, out RECT dwmRect, Marshal.SizeOf<RECT>()) == 0 &&
+            dwmRect.Right > dwmRect.Left && dwmRect.Bottom > dwmRect.Top)
+        {
+            rect = new WindowRect(dwmRect.Left, dwmRect.Top, dwmRect.Right, dwmRect.Bottom);
+            return true;
+        }
+
+        if (GetWindowRect(hwnd, out var rawRect) &&
+            rawRect.Right > rawRect.Left && rawRect.Bottom > rawRect.Top)
+        {
+            rect = new WindowRect(rawRect.Left, rawRect.Top, rawRect.Right, rawRect.Bottom);
+            return true;
+        }
+
+        rect = default;
+        return false;
+    }
+
+    private static bool IsWindowCloaked(IntPtr hwnd)
+    {
+        return DwmGetWindowAttribute(hwnd, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+    }
+
+    private static bool IsOpaqueOccluderWindow(IntPtr hwnd)
+    {
+        var exStyle = GetWindowLong(hwnd, GwlExStyle);
+        // Click-through overlays (e.g. game overlays, screen dimmers) should not occlude real windows beneath them.
+        if ((exStyle & WsExTransparent) != 0)
+            return false;
+        if ((exStyle & WsExToolWindow) != 0 && (exStyle & WsExNoActivate) != 0)
+            return false;
+        return true;
     }
 
     private static (AutomationElement? Root, int ProcessId) GetCaptureRoot()
@@ -532,6 +646,13 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         public int Bottom;
     }
 
+    private const int GwlExStyle = -20;
+    private const int WsExTransparent = 0x00000020;
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExNoActivate = 0x08000000;
+    private const int DwmwaExtendedFrameBounds = 9;
+    private const int DwmwaCloaked = 14;
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
@@ -548,5 +669,14 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 }

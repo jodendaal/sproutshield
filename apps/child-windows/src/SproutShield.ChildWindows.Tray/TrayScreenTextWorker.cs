@@ -143,16 +143,17 @@ public sealed class TrayScreenTextWorker : IDisposable
                 }
                 _lastFingerprints[snapshot.Source] = fingerprint;
 
+                var activeProfile = _analyzer is SelectableTextRiskAnalyzer sel ? sel.ActiveProfile : _analyzer.Name;
                 var result = await Task.Run(() => _analyzer.Analyze(windowResult.WindowText));
                 if (result is null)
                 {
-                    _debugLog.Log(snapshot.Source, windowResult.WindowText, null, "none", null, null, false, "No risk detected");
+                    _debugLog.Log(snapshot.Source, windowResult.WindowText, null, "none", null, null, false, "No risk detected", activeProfile);
                     continue;
                 }
 
                 if (result.Severity is not ("high" or "review"))
                 {
-                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below alert threshold");
+                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below alert threshold", activeProfile);
                     continue;
                 }
 
@@ -165,7 +166,7 @@ public sealed class TrayScreenTextWorker : IDisposable
 
                 if (result.Confidence < ml.RiskThreshold)
                 {
-                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below local alert threshold (LLM unavailable/cooldown)");
+                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below local alert threshold (LLM unavailable/cooldown)", activeProfile);
                     continue;
                 }
 
@@ -186,7 +187,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                     MaybeShowScamWarning();
                 }
 
-                _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}");
+                _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}", activeProfile);
             }
         }
         catch (Exception ex)

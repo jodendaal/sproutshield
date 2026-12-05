@@ -19,9 +19,17 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="On-device text analysis debug log" FontSize="16" FontWeight="Bold" Foreground="#111827"/>
-                <TextBlock Text="Shows captured text snapshots and local Lighthouse Keeper scores when Debug Mode is enabled." FontSize="12.5" Foreground="#6B7280" Margin="0,2,0,0"/>
+                <TextBlock Text="Double-click any row to view full text &amp; tag for training; right-click for quick tags." FontSize="12.5" Foreground="#6B7280" Margin="0,2,0,0"/>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="UniqueOnlyCheckBox" Content="Unique text only" IsChecked="True" VerticalAlignment="Center"
+                          Foreground="#374151" Margin="0,0,12,0"
+                          Checked="UniqueOnlyCheckBox_Changed" Unchecked="UniqueOnlyCheckBox_Changed"/>
+                <CheckBox x:Name="AutoScrollCheckBox" Content="Auto-scroll" IsChecked="True" VerticalAlignment="Center"
+                          Foreground="#374151" Margin="0,0,12,0"/>
+                <Button x:Name="ExportFeedbackButton" Content="Export Training JSONL" Padding="12,6" VerticalAlignment="Center"
+                        Background="#EFF6FF" Foreground="#1D4ED8" BorderBrush="#BFDBFE" BorderThickness="1" Cursor="Hand"
+                        Click="ExportFeedbackButton_Click" Margin="0,0,8,0"/>
                 <Button x:Name="CopyJsonButton" Content="Copy JSON" Padding="12,6" VerticalAlignment="Center"
                         Background="White" Foreground="#111827" BorderBrush="#D1D5DB" BorderThickness="1" Cursor="Hand"
                         Click="CopyJsonButton_Click" Margin="0,0,8,0"/>
@@ -36,15 +44,32 @@
 
         <Border Grid.Row="1" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="8" Padding="4">
             <DataGrid x:Name="LogDataGrid" IsReadOnly="True" AutoGenerateColumns="False"
+                      SelectionMode="Single"
                       BorderThickness="0" Background="White" RowBackground="White" AlternatingRowBackground="#F9FAFB"
                       GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E5E7EB"
-                      CanUserAddRows="False" CanUserDeleteRows="False">
+                      CanUserAddRows="False" CanUserDeleteRows="False"
+                      MouseDoubleClick="LogDataGrid_MouseDoubleClick">
+                <DataGrid.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="View full text &amp; tag…" Click="ViewDetailMenuItem_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Tag: False Positive (benign)" Tag="false_positive" Click="QuickTagMenuItem_Click"/>
+                        <MenuItem Header="Tag: UI Noise (sanitizer)" Tag="ui_noise" Click="QuickTagMenuItem_Click"/>
+                        <MenuItem Header="Tag: True Positive (real risk)" Tag="true_positive" Click="QuickTagMenuItem_Click"/>
+                        <MenuItem Header="Tag: Missed Threat (false negative)" Tag="missed_threat" Click="QuickTagMenuItem_Click"/>
+                        <MenuItem Header="Tag: Wrong Category…" Click="WrongCategoryMenuItem_Click"/>
+                        <Separator/>
+                        <MenuItem Header="Clear tag" Tag="" Click="QuickTagMenuItem_Click"/>
+                    </ContextMenu>
+                </DataGrid.ContextMenu>
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="Time" Binding="{Binding Timestamp, StringFormat=HH:mm:ss.fff}" Width="90"/>
-                    <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="160"/>
-                    <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="120"/>
-                    <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="80"/>
-                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P1}}" Width="90"/>
+                    <DataGridTextColumn Header="Time" Binding="{Binding Timestamp, StringFormat=HH:mm:ss.fff}" Width="85"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="130"/>
+                    <DataGridTextColumn Header="Model" Binding="{Binding ModelProfile}" Width="80"/>
+                    <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="110"/>
+                    <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="70"/>
+                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence, StringFormat={}{0:P1}}" Width="80"/>
+                    <DataGridTextColumn Header="Tag" Binding="{Binding FeedbackSummary}" Width="130"/>
                     <DataGridTextColumn Header="Text preview" Binding="{Binding TextPreview}" Width="*">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
@@ -53,7 +78,7 @@
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
-                    <DataGridTextColumn Header="Alert" Binding="{Binding AlertSent}" Width="60"/>
+                    <DataGridTextColumn Header="Alert" Binding="{Binding AlertSent}" Width="52"/>
                 </DataGrid.Columns>
             </DataGrid>
         </Border>
