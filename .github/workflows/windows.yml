@@ -6,6 +6,7 @@ on:
     paths:
       - 'VERSION'
       - 'apps/child-windows/**'
+      - 'models/**'
       - 'scripts/fetch-keeper.sh'
       - 'scripts/fetch-keeper.ps1'
       - '.github/workflows/windows.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'VERSION'
       - 'apps/child-windows/**'
+      - 'models/**'
       - 'scripts/fetch-keeper.sh'
       - 'scripts/fetch-keeper.ps1'
       - '.github/workflows/windows.yml'

@@ -189,6 +189,40 @@ public class LighthouseTests
         Assert.Null(composite.Analyze("Verify your email address to complete registration"));
     }
 
+    [Fact]
+    public void SelectableTextRiskAnalyzer_Switches_Profiles_Propagates_MinRisk_And_Falls_Back()
+    {
+        var standard = new StubAnalyzer("standard-stub", new RiskResult("bullying", "review", 0.85f, 0.85f, 1));
+        var v1 = new StubAnalyzer("v1-stub", new RiskResult("grooming", "high", 0.95f, 0.95f, 1));
+        int v1FactoryCalls = 0;
+
+        using var selectable = new SelectableTextRiskAnalyzer(
+            standard,
+            new Dictionary<string, Func<ITextRiskAnalyzer?>>
+            {
+                [SelectableTextRiskAnalyzer.KeeperV1Profile] = () => { v1FactoryCalls++; return v1; },
+                ["missing"] = () => null,
+            });
+
+        Assert.Equal(SelectableTextRiskAnalyzer.StandardProfile, selectable.ActiveProfile);
+        Assert.Equal(0, v1FactoryCalls); // lazy-loaded
+        Assert.Equal("bullying", selectable.Analyze("test")?.Category);
+
+        selectable.MinRisk = 0.85f;
+        Assert.Equal(0.85f, standard.MinRisk);
+
+        Assert.True(selectable.SelectProfile(SelectableTextRiskAnalyzer.KeeperV1Profile));
+        Assert.Equal(SelectableTextRiskAnalyzer.KeeperV1Profile, selectable.ActiveProfile);
+        Assert.Equal(1, v1FactoryCalls);
+        Assert.Equal(0.85f, v1.MinRisk);
+        Assert.Equal("grooming", selectable.Analyze("test")?.Category);
+
+        // Unavailable profile falls back safely to standard.
+        Assert.False(selectable.SelectProfile("missing"));
+        Assert.Equal(SelectableTextRiskAnalyzer.StandardProfile, selectable.ActiveProfile);
+        Assert.Equal("bullying", selectable.Analyze("test")?.Category);
+    }
+
     private sealed class StubAnalyzer : ITextRiskAnalyzer
     {
         private readonly RiskResult? _result;

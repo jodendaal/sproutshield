@@ -61,8 +61,8 @@ import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.repository.ChildRepository
-import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.ITextRiskAnalyzer
+import com.sproutshield.child.ml.SelectableTextRiskAnalyzer
 import com.sproutshield.child.service.AlertReporter
 import com.sproutshield.child.service.AppUpdater
 import com.sproutshield.child.service.LocationTracker
@@ -159,7 +159,7 @@ fun HomeScreen(
             checkForUpdates(manual = false)
         }
         analyzer = withContext(Dispatchers.IO) {
-            CompositeTextRiskAnalyzer.create(context)
+            SelectableTextRiskAnalyzer.create(context)
         }
         modelStatus = null
     }
@@ -243,7 +243,14 @@ fun HomeScreen(
         isAnalyzing = true
         riskStatus = null
         scope.launch {
-            val result = currentAnalyzer.analyze(testMessage)
+            val result = withContext(Dispatchers.IO) {
+                val ml = PolicyCache.current().mlSettings
+                if (currentAnalyzer is SelectableTextRiskAnalyzer) {
+                    currentAnalyzer.selectProfile(ml.mlModel)
+                }
+                currentAnalyzer.minRisk = ml.riskThreshold
+                currentAnalyzer.analyze(testMessage)
+            }
             isAnalyzing = false
             riskStatus = if (result != null) {
                 if (result.severity == "high" || result.severity == "review") {

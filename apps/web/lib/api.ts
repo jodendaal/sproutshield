@@ -273,6 +273,7 @@ export interface MlSettings {
   llm_suppress_false_positives?: boolean;
   llm_cooldown_seconds?: number;
   auto_update_mode?: "all" | "required_only" | "off";
+  ml_model?: "standard" | "keeper_v1";
 }
 
 export interface Policy {

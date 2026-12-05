@@ -55,4 +55,7 @@ public sealed class MlSettings
 
     [JsonPropertyName("auto_update_mode")]
     public string AutoUpdateMode { get; set; } = "all";
+
+    [JsonPropertyName("ml_model")]
+    public string MlModel { get; set; } = "standard";
 }

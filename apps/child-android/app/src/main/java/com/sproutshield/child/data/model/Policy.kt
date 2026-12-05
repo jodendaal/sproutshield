@@ -106,7 +106,8 @@ data class MlSettings(
     val llmIncludeScreenshot: Boolean = false,
     val llmSuppressFalsePositives: Boolean = true,
     val llmCooldownSeconds: Int = 30,
-    val autoUpdateMode: String = "all"
+    val autoUpdateMode: String = "all",
+    val mlModel: String = "standard"
 )
 
 /**
@@ -220,7 +221,8 @@ fun PolicyResponse.toPolicy(): Policy {
             llmIncludeScreenshot = dto.llmIncludeScreenshot ?: false,
             llmSuppressFalsePositives = dto.llmSuppressFalsePositives ?: true,
             llmCooldownSeconds = (dto.llmCooldownSeconds ?: 30).coerceIn(5, 300),
-            autoUpdateMode = dto.autoUpdateMode?.lowercase() ?: "all"
+            autoUpdateMode = dto.autoUpdateMode?.lowercase() ?: "all",
+            mlModel = dto.mlModel?.lowercase() ?: "standard"
         )
     } ?: parseMlSettings(rules)
 

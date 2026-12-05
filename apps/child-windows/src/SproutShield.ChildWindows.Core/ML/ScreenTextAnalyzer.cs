@@ -48,7 +48,11 @@ public sealed class ScreenTextAnalyzer : IDisposable
         }
 
         if (_analyzer is not null)
+        {
+            if (_analyzer is SelectableTextRiskAnalyzer selectable)
+                selectable.SelectProfile(policy.MlSettings.MlModel);
             _analyzer.MinRisk = policy.MlSettings.RiskThreshold;
+        }
     }
 
     public void SetPowerState(bool screenOn, bool lowBattery)

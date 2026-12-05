@@ -19,10 +19,9 @@ import java.nio.LongBuffer
 class TextRiskAnalyzer private constructor(
     private val session: OrtSession,
     private val tokenizer: KeeperTokenizer,
-    override var minRisk: Float
-) : ITextRiskAnalyzer {
-
+    override var minRisk: Float,
     override val name: String = LighthouseConfig.NAME
+) : ITextRiskAnalyzer {
 
     override fun analyze(text: String): RiskResult? {
         if (text.isBlank()) return null
@@ -86,11 +85,16 @@ class TextRiskAnalyzer private constructor(
          * Returns null if the model files are missing or incompatible. This lets
          * the app start normally even when the model has not been downloaded yet.
          */
-        fun create(context: Context): TextRiskAnalyzer? {
+        fun create(
+            context: Context,
+            onnxAssetName: String = "keeper.onnx",
+            metaAssetName: String = "keeper.json",
+            analyzerName: String = LighthouseConfig.NAME
+        ): TextRiskAnalyzer? {
             return try {
-                val onnx = context.assets.open("keeper.onnx").use { it.readBytes() }
+                val onnx = context.assets.open(onnxAssetName).use { it.readBytes() }
                 val spm = context.assets.open("keeper.spm").use { it.readBytes() }
-                val meta = loadMeta(context)
+                val meta = loadMeta(context, metaAssetName)
                 val minRisk = meta.optDouble("minRisk", LighthouseConfig.DEFAULT_MIN_RISK.toDouble()).toFloat()
 
                 val opts = OrtSession.SessionOptions().apply {
@@ -101,16 +105,16 @@ class TextRiskAnalyzer private constructor(
                 val tokenizer = KeeperTokenizer(spm)
                 // Smoke test: verify the tokenizer can encode without crashing.
                 if (tokenizer.encode("hello").isEmpty()) return null
-                TextRiskAnalyzer(session, tokenizer, minRisk)
+                TextRiskAnalyzer(session, tokenizer, minRisk, analyzerName)
             } catch (e: Throwable) {
-                Log.w(TAG, "Failed to load Lighthouse Keeper: ${e.message}")
+                Log.w(TAG, "Failed to load $onnxAssetName: ${e.message}")
                 null
             }
         }
 
-        private fun loadMeta(context: Context): JSONObject {
+        private fun loadMeta(context: Context, metaAssetName: String): JSONObject {
             return try {
-                JSONObject(context.assets.open("keeper.json").bufferedReader().use { it.readText() })
+                JSONObject(context.assets.open(metaAssetName).bufferedReader().use { it.readText() })
             } catch (_: Throwable) {
                 JSONObject()
             }

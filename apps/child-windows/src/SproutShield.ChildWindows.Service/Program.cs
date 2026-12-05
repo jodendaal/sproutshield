@@ -56,21 +56,10 @@ public static class Program
         builder.Services.AddSingleton<IAlertReporter, AlertReporter>();
         builder.Services.AddSingleton<ITextRiskAnalyzer>(sp =>
         {
-            var analyzers = new List<ITextRiskAnalyzer>();
             var modelPath = Path.Combine(AppContext.BaseDirectory, "keeper");
-
             var keeperLogger = sp.GetService<ILogger<TextRiskAnalyzer>>();
-            var keeper = TextRiskAnalyzer.Create(modelPath, keeperLogger);
-            if (keeper is not null)
-                analyzers.Add(keeper);
-
             var toxicLogger = sp.GetService<ILogger<ToxicityRiskAnalyzer>>();
-            var toxic = ToxicityRiskAnalyzer.Create(modelPath, toxicLogger);
-            if (toxic is not null)
-                analyzers.Add(toxic);
-
-            analyzers.Add(new SafetyPatternAnalyzer());
-            return new CompositeTextRiskAnalyzer(analyzers);
+            return SelectableTextRiskAnalyzer.Create(modelPath, keeperLogger, toxicLogger);
         });
         builder.Services.AddSingleton<IScreenTextSource, NoOpScreenTextSource>();
         builder.Services.AddSingleton<ScreenTextAnalyzer>(sp =>
