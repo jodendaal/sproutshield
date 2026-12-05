@@ -119,6 +119,32 @@ public class LighthouseTests
     }
 
     [Fact]
+    public void UiAutomationTextSource_HasVisibleArea_Detects_Full_MultiWindow_And_Partial_Occlusion()
+    {
+        var discord = new UiAutomationTextSource.WindowRect(0, 0, 1000, 800);
+
+        // Completely visible on a second monitor (occluder is on monitor 1).
+        var monitor1 = new UiAutomationTextSource.WindowRect(1920, 0, 3840, 1080);
+        Assert.True(UiAutomationTextSource.HasVisibleArea(discord, new[] { monitor1 }));
+
+        // Completely hidden behind a maximized window.
+        var maximized = new UiAutomationTextSource.WindowRect(0, 0, 1920, 1080);
+        Assert.False(UiAutomationTextSource.HasVisibleArea(discord, new[] { maximized }));
+
+        // Completely hidden by two side-by-side windows above it.
+        var leftHalf = new UiAutomationTextSource.WindowRect(0, 0, 500, 800);
+        var rightHalf = new UiAutomationTextSource.WindowRect(500, 0, 1000, 800);
+        Assert.False(UiAutomationTextSource.HasVisibleArea(discord, new[] { leftHalf, rightHalf }));
+
+        // Half-visible in split-screen.
+        Assert.True(UiAutomationTextSource.HasVisibleArea(discord, new[] { leftHalf }));
+
+        // Tiny 5px sliver peeking out (< 10% and < 15,000 px²) should be treated as hidden.
+        var almostFull = new UiAutomationTextSource.WindowRect(0, 0, 995, 800);
+        Assert.False(UiAutomationTextSource.HasVisibleArea(discord, new[] { almostFull }));
+    }
+
+    [Fact]
     public void ScreenTextSanitizer_Strips_Benign_Ui_Urls_And_Timestamps()
     {
         Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("Verify your email address to complete registration"));

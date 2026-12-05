@@ -1,0 +1,84 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using SproutShield.ChildWindows.Core.ML;
+
+namespace SproutShield.ChildWindows.Tray;
+
+public partial class DebugEntryDetailWindow : Window
+{
+    private static readonly (string Value, string Label)[] TagOptions =
+    {
+        (string.Empty, "(none)"),
+        ("false_positive", "false_positive — Benign text wrongly flagged"),
+        ("ui_noise", "ui_noise — UI chrome / menus sanitizer should strip"),
+        ("true_positive", "true_positive — Confirmed real safety risk"),
+        ("missed_threat", "missed_threat — Real risk missed / scored too low"),
+        ("wrong_category", "wrong_category — Real risk, wrong category"),
+    };
+
+    private readonly DebugLogService _debugLog;
+    private readonly DebugLogEntry _entry;
+
+    public DebugEntryDetailWindow(DebugLogService debugLog, DebugLogEntry entry, string? preselectTag = null)
+    {
+        _debugLog = debugLog;
+        _entry = entry;
+        InitializeComponent();
+
+        HeaderTitleText.Text = $"{entry.Source}  •  {entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}";
+        var conf = entry.Confidence.HasValue ? $"{entry.Confidence.Value:P1}" : "n/a";
+        var ms = entry.InferenceMs.HasValue ? $"{entry.InferenceMs.Value} ms" : "n/a";
+        var model = string.IsNullOrWhiteSpace(entry.ModelProfile) ? "unknown" : entry.ModelProfile;
+        MetaText.Text = $"Model: {model}  |  Category: {entry.Category ?? "none"}  |  Severity: {entry.Severity ?? "none"}  |  Confidence: {conf}  |  Latency: {ms}  |  Alert: {(entry.AlertSent ? "Yes" : "No")}";
+        DetailsText.Text = string.IsNullOrWhiteSpace(entry.Details)
+            ? $"Length: {entry.TextLength} chars"
+            : $"Details: {entry.Details} ({entry.TextLength} chars)";
+
+        FullTextBox.Text = string.IsNullOrEmpty(entry.FullText) ? entry.TextPreview : entry.FullText;
+
+        TagComboBox.ItemsSource = TagOptions;
+        TagComboBox.DisplayMemberPath = "Item2";
+        TagComboBox.SelectedValuePath = "Item1";
+        TagComboBox.SelectedValue = preselectTag ?? entry.FeedbackTag ?? string.Empty;
+
+        var categories = new List<string> { "(unspecified)", "none" };
+        categories.AddRange(LighthouseConfig.Categories);
+        ExpectedCategoryComboBox.ItemsSource = categories;
+        ExpectedCategoryComboBox.SelectedItem = string.IsNullOrWhiteSpace(entry.ExpectedCategory)
+            ? "(unspecified)"
+            : entry.ExpectedCategory;
+
+        NoteTextBox.Text = entry.FeedbackNote ?? string.Empty;
+    }
+
+    private void CopyTextButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(FullTextBox.Text);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show($"Failed to copy text: {ex.Message}", "Copy Text", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SaveTagButton_Click(object sender, RoutedEventArgs e)
+    {
+        var tag = TagComboBox.SelectedValue as string;
+        var expected = ExpectedCategoryComboBox.SelectedItem as string;
+        if (string.Equals(expected, "(unspecified)", StringComparison.Ordinal))
+            expected = null;
+        if (string.Equals(tag, "false_positive", StringComparison.Ordinal) ||
+            string.Equals(tag, "ui_noise", StringComparison.Ordinal))
+        {
+            expected ??= "none";
+        }
+
+        _debugLog.SetFeedback(_entry, tag, expected, NoteTextBox.Text);
+        Close();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+}
