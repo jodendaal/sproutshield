@@ -216,6 +216,19 @@ public class LighthouseTests
     }
 
     [Fact]
+    public void CompositeTextRiskAnalyzer_Scores_Recent_Individual_Lines_In_MultiLine_Text()
+    {
+        var singleLineChunks = CompositeTextRiskAnalyzer.BuildCandidateChunks("just one single sentence here");
+        Assert.Single(singleLineChunks);
+
+        var multiLine = "short\nHey how was school today?\nDid you finish the homework yet?\nThis is a longer risky message that should be scored on its own";
+        var chunks = CompositeTextRiskAnalyzer.BuildCandidateChunks(multiLine);
+        Assert.Equal(4, chunks.Count); // full window + 3 qualifying lines (skips "short")
+        Assert.Equal(multiLine, chunks[0]);
+        Assert.Equal("This is a longer risky message that should be scored on its own", chunks[1]);
+    }
+
+    [Fact]
     public void SelectableTextRiskAnalyzer_Switches_Profiles_Propagates_MinRisk_And_Falls_Back()
     {
         var standard = new StubAnalyzer("standard-stub", new RiskResult("bullying", "review", 0.85f, 0.85f, 1));

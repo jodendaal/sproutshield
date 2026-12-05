@@ -56,6 +56,31 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         ControlType.Thumb,
         ControlType.ToolBar,
         ControlType.StatusBar,
+        ControlType.Button,
+        ControlType.SplitButton,
+        ControlType.Image,
+        ControlType.Tab,
+        ControlType.TabItem,
+        ControlType.CheckBox,
+        ControlType.RadioButton,
+        ControlType.Slider,
+    };
+
+    // Container controls whose accessible Name in Chromium/Electron/WPF often concatenates
+    // descendant button/chrome labels. When they have children, skip reading container Name
+    // and let CollectText read only non-ignored leaf descendants instead.
+    private static readonly HashSet<ControlType> ContainerControlTypes = new()
+    {
+        ControlType.Window,
+        ControlType.Pane,
+        ControlType.Document,
+        ControlType.Group,
+        ControlType.List,
+        ControlType.ListItem,
+        ControlType.Custom,
+        ControlType.Table,
+        ControlType.DataGrid,
+        ControlType.DataItem,
     };
 
     // ARIA landmark roles exposed by Chromium/Electron apps (Discord, Slack, Teams, browsers)
@@ -619,11 +644,20 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             return;
         }
 
+        bool hasChildren = false;
+        try
+        {
+            hasChildren = TreeWalker.ContentViewWalker.GetFirstChild(element) is not null;
+        }
+        catch
+        {
+            // Ignore transient UIA errors.
+        }
+
         // 1. Prefer TextPattern for leaf rich-text controls (e.g. Notepad, Word, editors).
         //    For Chromium/Electron Document containers that have child elements, skip Document-level
         //    TextPattern so tree traversal can skip <nav> sidebars instead of dumping top-of-page chrome.
-        bool isContainerDocument = controlType == ControlType.Document &&
-                                   TreeWalker.ContentViewWalker.GetFirstChild(element) is not null;
+        bool isContainerDocument = controlType == ControlType.Document && hasChildren;
         if (!isContainerDocument)
         {
             try
@@ -663,15 +697,20 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             }
         }
 
-        // 3. Fall back to element Name (labels, list items, chat messages).
-        try
+        // 3. Fall back to element Name for leaf controls (skip container Names when children exist,
+        //    since Chromium/Electron concatenate descendant button/reaction chrome into container Names).
+        bool skipContainerName = hasChildren && controlType is not null && ContainerControlTypes.Contains(controlType);
+        if (!skipContainerName)
         {
-            if (sb.Length < maxLength)
-                AppendLines(element.Current.Name, sb, seenLines, maxLength);
-        }
-        catch
-        {
-            // Element invalidated.
+            try
+            {
+                if (sb.Length < maxLength)
+                    AppendLines(element.Current.Name, sb, seenLines, maxLength);
+            }
+            catch
+            {
+                // Element invalidated.
+            }
         }
     }
 

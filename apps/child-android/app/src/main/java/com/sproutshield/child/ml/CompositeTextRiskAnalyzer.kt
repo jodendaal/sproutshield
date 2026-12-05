@@ -26,18 +26,39 @@ class CompositeTextRiskAnalyzer(
         val cleaned = ScreenTextSanitizer.clean(text)
         if (cleaned.isBlank()) return null
 
+        val chunks = buildCandidateChunks(cleaned)
+
         var best: RiskResult? = null
         var totalMs = 0L
 
-        for (analyzer in analyzers) {
-            val result = analyzer.analyze(cleaned) ?: continue
-            totalMs += result.ms
-            if (best == null || isHigherPriority(result, best)) {
-                best = result
+        for (chunk in chunks) {
+            for (analyzer in analyzers) {
+                val result = analyzer.analyze(chunk) ?: continue
+                totalMs += result.ms
+                if (best == null || isHigherPriority(result, best)) {
+                    best = result
+                }
             }
         }
 
         return best?.copy(ms = totalMs)
+    }
+
+    private fun buildCandidateChunks(cleaned: String): List<String> {
+        val chunks = mutableListOf(cleaned)
+        val lines = cleaned.split('\n').filter { it.isNotBlank() }
+        if (lines.size <= 1) return chunks
+
+        var added = 0
+        for (i in lines.lastIndex downTo 0) {
+            if (added >= MAX_INDIVIDUAL_LINES) break
+            val line = lines[i].trim()
+            if (line.length < MIN_LINE_CHARS) continue
+            if (line.split(' ').count { it.isNotBlank() } < MIN_LINE_WORDS) continue
+            chunks.add(line)
+            added++
+        }
+        return chunks
     }
 
     private fun isHigherPriority(candidate: RiskResult, current: RiskResult): Boolean {
@@ -65,6 +86,10 @@ class CompositeTextRiskAnalyzer(
     }
 
     companion object {
+        private const val MAX_INDIVIDUAL_LINES = 10
+        private const val MIN_LINE_CHARS = 20
+        private const val MIN_LINE_WORDS = 4
+
         fun create(context: Context): CompositeTextRiskAnalyzer {
             val list = mutableListOf<ITextRiskAnalyzer>()
             TextRiskAnalyzer.create(context)?.let { list.add(it) }

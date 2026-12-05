@@ -30,6 +30,10 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         }
     }
 
+    private const int MaxIndividualLinesToScore = 10;
+    private const int MinLineChars = 20;
+    private const int MinLineWords = 4;
+
     public RiskResult? Analyze(string text)
     {
         if (_analyzers.Count == 0 || string.IsNullOrWhiteSpace(text))
@@ -39,21 +43,54 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         if (string.IsNullOrWhiteSpace(cleaned))
             return null;
 
+        var chunks = BuildCandidateChunks(cleaned);
+
         RiskResult? best = null;
         long totalMs = 0;
 
-        foreach (var analyzer in _analyzers)
+        foreach (var chunk in chunks)
         {
-            var result = analyzer.Analyze(cleaned);
-            if (result is null)
-                continue;
+            foreach (var analyzer in _analyzers)
+            {
+                var result = analyzer.Analyze(chunk);
+                if (result is null)
+                    continue;
 
-            totalMs += result.Ms;
-            if (best is null || IsHigherPriority(result, best))
-                best = result;
+                totalMs += result.Ms;
+                if (best is null || IsHigherPriority(result, best))
+                    best = result;
+            }
         }
 
         return best is null ? null : best with { Ms = totalMs };
+    }
+
+    /// <summary>
+    /// Scores the full cleaned window (for multi-turn context) plus the most recent
+    /// non-trivial individual lines so a single risky message isn't diluted by
+    /// mean-pooling over surrounding benign lines or chat chrome.
+    /// </summary>
+    internal static IReadOnlyList<string> BuildCandidateChunks(string cleaned)
+    {
+        var chunks = new List<string> { cleaned };
+        var lines = cleaned.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length <= 1)
+            return chunks;
+
+        int added = 0;
+        for (int i = lines.Length - 1; i >= 0 && added < MaxIndividualLinesToScore; i--)
+        {
+            var line = lines[i].Trim();
+            if (line.Length < MinLineChars)
+                continue;
+            if (line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < MinLineWords)
+                continue;
+
+            chunks.Add(line);
+            added++;
+        }
+
+        return chunks;
     }
 
     private static bool IsHigherPriority(RiskResult candidate, RiskResult current)
