@@ -6,12 +6,16 @@ on:
     paths:
       - 'VERSION'
       - 'apps/child-android/**'
+      - 'models/**'
+      - 'scripts/fetch-keeper.sh'
       - '.github/workflows/android.yml'
   pull_request:
     branches: [main]
     paths:
       - 'VERSION'
       - 'apps/child-android/**'
+      - 'models/**'
+      - 'scripts/fetch-keeper.sh'
       - '.github/workflows/android.yml'
 
 jobs:

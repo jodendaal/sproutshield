@@ -18,18 +18,20 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
 {
     private readonly InferenceSession _session;
     private readonly KeeperTokenizer _tokenizer;
+    private readonly string _name;
     private float _minRisk;
     private readonly ILogger<TextRiskAnalyzer>? _logger;
 
-    private TextRiskAnalyzer(InferenceSession session, KeeperTokenizer tokenizer, float minRisk, ILogger<TextRiskAnalyzer>? logger)
+    private TextRiskAnalyzer(InferenceSession session, KeeperTokenizer tokenizer, float minRisk, string name, ILogger<TextRiskAnalyzer>? logger)
     {
         _session = session;
         _tokenizer = tokenizer;
         _minRisk = minRisk;
+        _name = name;
         _logger = logger;
     }
 
-    public string Name => LighthouseConfig.Name;
+    public string Name => _name;
 
     public float MinRisk
     {
@@ -116,17 +118,22 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         return probs;
     }
 
-    public static TextRiskAnalyzer? Create(string modelDirectory, ILogger<TextRiskAnalyzer>? logger = null)
+    public static TextRiskAnalyzer? Create(
+        string modelDirectory,
+        ILogger<TextRiskAnalyzer>? logger = null,
+        string onnxFileName = "keeper.onnx",
+        string metaFileName = "keeper.json",
+        string? analyzerName = null)
     {
         try
         {
-            var onnxPath = Path.Combine(modelDirectory, "keeper.onnx");
+            var onnxPath = Path.Combine(modelDirectory, onnxFileName);
             var spmPath = Path.Combine(modelDirectory, "keeper.spm");
-            var metaPath = Path.Combine(modelDirectory, "keeper.json");
+            var metaPath = Path.Combine(modelDirectory, metaFileName);
 
             if (!File.Exists(onnxPath) || !File.Exists(spmPath))
             {
-                logger?.LogWarning("Lighthouse Keeper model files not found in {ModelDirectory}", modelDirectory);
+                logger?.LogWarning("Model files ({OnnxFile} / keeper.spm) not found in {ModelDirectory}", onnxFileName, modelDirectory);
                 return null;
             }
 
@@ -147,11 +154,11 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             if (tokenizer.Encode("hello").Length == 0)
                 return null;
 
-            return new TextRiskAnalyzer(session, tokenizer, minRisk, logger);
+            return new TextRiskAnalyzer(session, tokenizer, minRisk, analyzerName ?? LighthouseConfig.Name, logger);
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "Failed to load Lighthouse Keeper");
+            logger?.LogWarning(ex, "Failed to load ONNX model {OnnxFile}", onnxFileName);
             return null;
         }
     }

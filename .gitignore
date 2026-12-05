@@ -48,6 +48,8 @@ google-services.json
 apps/child-android/app/src/main/assets/keeper.onnx
 apps/child-android/app/src/main/assets/keeper.spm
 apps/child-android/app/src/main/assets/keeper.json
+apps/child-android/app/src/main/assets/keeper-v1.onnx
+apps/child-android/app/src/main/assets/keeper-v1.json
 apps/child-android/app/src/main/assets/toxic.onnx
 apps/child-android/app/src/main/assets/toxic-vocab.txt
 keeper/

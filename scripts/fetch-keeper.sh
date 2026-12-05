@@ -44,7 +44,18 @@ for DEST in "${DESTS[@]}"; do
     curl -fL "https://huggingface.co/$TOXIC_REPO/resolve/main/vocab.txt" -o "$DEST/toxic-vocab.txt"
 done
 
+# Also copy the optional experimental SproutShield Keeper v1.0 model from models/ if present.
+if [[ -f "$REPO_ROOT/models/keeper-v1.onnx" ]]; then
+    echo "Copying optional SproutShield Keeper v1.0 into ${DESTS[*]}..."
+    for DEST in "${DESTS[@]}"; do
+        cp "$REPO_ROOT/models/keeper-v1.onnx" "$DEST/keeper-v1.onnx"
+        if [[ -f "$REPO_ROOT/models/keeper-v1.json" ]]; then
+            cp "$REPO_ROOT/models/keeper-v1.json" "$DEST/keeper-v1.json"
+        fi
+    done
+fi
+
 echo "Done. Files:"
 for DEST in "${DESTS[@]}"; do
-    ls -lh "$DEST"/keeper.* "$DEST"/toxic* 2>/dev/null || true
+    ls -lh "$DEST"/keeper* "$DEST"/toxic* 2>/dev/null || true
 done

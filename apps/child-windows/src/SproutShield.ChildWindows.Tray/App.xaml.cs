@@ -134,21 +134,13 @@ public partial class App : Application
 
             try
             {
-                var analyzers = new List<ITextRiskAnalyzer>();
-                var keeper = TextRiskAnalyzer.Create(modelPath);
-                if (keeper is not null)
-                    analyzers.Add(keeper);
-
-                var toxic = ToxicityRiskAnalyzer.Create(modelPath);
-                if (toxic is not null)
-                    analyzers.Add(toxic);
-
-                analyzers.Add(new SafetyPatternAnalyzer());
-
-                var composite = new CompositeTextRiskAnalyzer(analyzers);
-                info.Analyzer = composite;
-                info.Loaded = keeper is not null || toxic is not null;
-                info.ActiveAnalyzers = string.Join(", ", analyzers.Select(a => a.Name));
+                var selectable = SelectableTextRiskAnalyzer.Create(modelPath);
+                var hasV1 = File.Exists(Path.Combine(modelPath, "keeper-v1.onnx"));
+                info.Analyzer = selectable;
+                info.Loaded = info.FilesExist || File.Exists(Path.Combine(modelPath, ToxicityRiskAnalyzer.ModelFileName));
+                info.ActiveAnalyzers = hasV1
+                    ? $"{selectable.Name} (+keeper_v1 available)"
+                    : selectable.Name;
                 if (!info.Loaded)
                     info.ErrorMessage = "ONNX model files not found; running safety pattern rules only.";
             }

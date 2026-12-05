@@ -85,6 +85,7 @@ class MlSettings(BaseModel):
     llm_suppress_false_positives: bool = True
     llm_cooldown_seconds: int = Field(30, ge=5, le=300)
     auto_update_mode: Literal["all", "required_only", "off"] = "all"
+    ml_model: Literal["standard", "keeper_v1"] = "standard"
 
 
 class DeviceTriageRequest(BaseModel):

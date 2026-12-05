@@ -315,6 +315,22 @@ public sealed class TrayScreenTextWorker : IDisposable
 
             if (_analyzer is not null)
             {
+                if (_analyzer is SelectableTextRiskAnalyzer selectable)
+                {
+                    var prev = selectable.ActiveProfile;
+                    var ok = selectable.SelectProfile(policy.MlSettings.MlModel);
+                    if (!string.Equals(prev, selectable.ActiveProfile, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _debugLog.Log("(policy)", string.Empty, null, null, null, null, false,
+                            $"Switched ML model profile: {prev} -> {selectable.ActiveProfile} ({selectable.Name})");
+                    }
+                    else if (!ok)
+                    {
+                        _debugLog.Log("(policy)", string.Empty, null, null, null, null, false,
+                            $"Requested ML model '{policy.MlSettings.MlModel}' unavailable; using {selectable.ActiveProfile}");
+                    }
+                }
+
                 _analyzer.MinRisk = policy.MlSettings.LlmAnalysisEnabled
                     ? Math.Min(policy.MlSettings.RiskThreshold, policy.MlSettings.LlmPreThreshold)
                     : policy.MlSettings.RiskThreshold;

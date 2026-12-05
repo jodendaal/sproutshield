@@ -45,7 +45,8 @@ data class MlSettingsDto(
     @SerializedName("llm_include_screenshot") val llmIncludeScreenshot: Boolean? = null,
     @SerializedName("llm_suppress_false_positives") val llmSuppressFalsePositives: Boolean? = null,
     @SerializedName("llm_cooldown_seconds") val llmCooldownSeconds: Int? = null,
-    @SerializedName("auto_update_mode") val autoUpdateMode: String? = null
+    @SerializedName("auto_update_mode") val autoUpdateMode: String? = null,
+    @SerializedName("ml_model") val mlModel: String? = null
 )
 
 data class PolicyRuleDto(

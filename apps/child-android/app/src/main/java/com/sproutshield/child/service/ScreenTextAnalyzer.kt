@@ -14,8 +14,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.repository.ChildRepository
-import com.sproutshield.child.ml.CompositeTextRiskAnalyzer
 import com.sproutshield.child.ml.RollingTextWindow
+import com.sproutshield.child.ml.SelectableTextRiskAnalyzer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +36,7 @@ import java.security.MessageDigest
 class ScreenTextAnalyzer(service: AccessibilityService) {
 
     private val context = service.applicationContext
-    private val analyzer = CompositeTextRiskAnalyzer.create(service)
+    private val analyzer = SelectableTextRiskAnalyzer.create(service)
     private val rollingWindow = RollingTextWindow()
     private val lastFingerprints = mutableMapOf<String, String>()
     private val lastTriageAt = mutableMapOf<String, Long>()
@@ -121,6 +121,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             if (lastFingerprints[packageName] == fingerprint) return@launch
             lastFingerprints[packageName] = fingerprint
 
+            analyzer.selectProfile(settings.mlModel)
             analyzer.minRisk = if (settings.llmAnalysisEnabled) {
                 minOf(settings.riskThreshold, settings.llmPreThreshold)
             } else {
