@@ -159,7 +159,7 @@ public sealed class TrayScreenTextWorker : IDisposable
 
                 if (ml.LlmAnalysisEnabled)
                 {
-                    var handled = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint);
+                    var handled = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint, activeProfile);
                     if (handled)
                         continue;
                 }
@@ -348,13 +348,14 @@ public sealed class TrayScreenTextWorker : IDisposable
         TextSnapshot snapshot,
         string windowText,
         RiskResult localResult,
-        string fingerprint)
+        string fingerprint,
+        string activeProfile)
     {
         var now = DateTimeOffset.UtcNow;
         var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
         if (_lastTriageAt.TryGetValue(snapshot.Source, out var lastAt) && now - lastAt < cooldown)
         {
-            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "Skipped (LLM cooldown active)");
+            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "Skipped (LLM cooldown active)", activeProfile);
             return true;
         }
 
@@ -399,7 +400,8 @@ public sealed class TrayScreenTextWorker : IDisposable
                 triage.Confidence ?? localResult.Confidence,
                 localResult.Ms,
                 true,
-                $"LLM triage alert created (id={triage.AlertId}); fingerprint={fingerprint}");
+                $"LLM triage alert created (id={triage.AlertId}); fingerprint={fingerprint}",
+                activeProfile);
             return true;
         }
 
@@ -411,7 +413,8 @@ public sealed class TrayScreenTextWorker : IDisposable
             triage.Confidence ?? localResult.Confidence,
             localResult.Ms,
             false,
-            $"Suppressed by LLM triage; fingerprint={fingerprint}");
+            $"Suppressed by LLM triage; fingerprint={fingerprint}",
+            activeProfile);
         return true;
     }
 }
