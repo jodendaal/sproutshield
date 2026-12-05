@@ -855,7 +855,18 @@ export default function AlertsPage() {
 
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
               <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
-              <div>Detection: <strong>{selectedGroup.llmTriaged ? "AI triaged" : "On-device ML"}</strong></div>
+              <div>
+                Detection:{" "}
+                <strong>
+                  {selectedGroup.llmTriaged
+                    ? "AI triaged"
+                    : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test"].includes(
+                        selectedGroup.category.toLowerCase()
+                      )
+                    ? "System event"
+                    : "On-device ML"}
+                </strong>
+              </div>
               {selectedGroup.appName && (
                 <div>App: <strong>{getAppDisplayName(selectedGroup.appName)}</strong></div>
               )}
@@ -872,10 +883,12 @@ export default function AlertsPage() {
                 <CheckCircle size={16} />
                 {selectedGroup.reviewed ? "Reviewed" : acknowledging ? "Saving…" : "Mark as reviewed"}
               </button>
-              <button className="secondary" onClick={() => blockAppFromAlert(selectedGroup)}>
-                <Ban size={16} />
-                Block app
-              </button>
+              {selectedGroup.appName && (
+                <button className="secondary" onClick={() => blockAppFromAlert(selectedGroup)}>
+                  <Ban size={16} />
+                  Block app
+                </button>
+              )}
             </div>
 
             <h3 style={{ fontSize: "0.9rem", color: "var(--muted)", marginTop: "1rem" }}>Individual alerts</h3>
