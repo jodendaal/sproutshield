@@ -31,11 +31,6 @@ class SproutAccessibilityService : AccessibilityService() {
             .putBoolean(KEY_ACCESSIBILITY_WAS_ENABLED, true)
             .putBoolean(KEY_ACCESSIBILITY_DISABLED_ALERTED, false)
             .apply()
-        AlertReporter.getInstance(this).report(
-            category = "accessibility",
-            severity = "low",
-            summary = "SproutShield accessibility service connected"
-        )
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
