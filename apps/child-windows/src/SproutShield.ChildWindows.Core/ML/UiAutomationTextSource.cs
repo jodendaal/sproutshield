@@ -12,8 +12,8 @@ namespace SproutShield.ChildWindows.Core.ML;
 /// </summary>
 public sealed class UiAutomationTextSource : IScreenTextSource
 {
-    private const int MaxTreeDepth = 15;
-    private const int MaxVisitedElements = 500;
+    private const int MaxTreeDepth = 35;
+    private const int MaxVisitedElements = 1500;
     private const int MaxBackgroundWindows = 3;
     private const int MinWindowWidth = 150;
     private const int MinWindowHeight = 100;
@@ -56,6 +56,16 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         ControlType.Thumb,
         ControlType.ToolBar,
         ControlType.StatusBar,
+    };
+
+    // ARIA landmark roles exposed by Chromium/Electron apps (Discord, Slack, Teams, browsers)
+    // for sidebars, navigation rails, and member lists that otherwise drown out chat messages.
+    private static readonly HashSet<string> IgnoredLocalizedControlTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "navigation",
+        "complementary",
+        "banner",
+        "contentinfo",
     };
 
     private int _maxTextLength = 2000;
@@ -147,7 +157,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             var seenLines = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var visited = 0;
 
-            CollectText(root, sb, seenLines, maxLength, depth: 0, ref visited, cancellationToken);
+            CollectWindowText(root, sb, seenLines, maxLength, ref visited, cancellationToken);
 
             // Ensure the focused element (e.g., an active chat compose box) is also captured
             // even if the foreground window hit the depth or element cap before reaching it.
@@ -205,7 +215,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             var seenLines = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var visited = 0;
 
-            CollectText(root, sb, seenLines, maxLength, depth: 0, ref visited, cancellationToken);
+            CollectWindowText(root, sb, seenLines, maxLength, ref visited, cancellationToken);
 
             var text = sb.ToString().Trim();
             if (string.IsNullOrWhiteSpace(text))
@@ -491,6 +501,51 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         }
     }
 
+    private static void CollectWindowText(
+        AutomationElement root,
+        StringBuilder sb,
+        HashSet<string> seenLines,
+        int maxLength,
+        ref int visited,
+        CancellationToken cancellationToken)
+    {
+        // In Electron/Chromium apps (Discord, Slack, Teams, browsers), jump directly to the
+        // <main> landmark when present so navigation/DM sidebars don't exhaust the node or char budget.
+        var mainRegion = FindPrimaryContentRoot(root);
+        if (mainRegion is not null)
+        {
+            CollectText(mainRegion, sb, seenLines, maxLength, depth: 0, ref visited, cancellationToken);
+            if (sb.Length > 0)
+                return;
+        }
+
+        CollectText(root, sb, seenLines, maxLength, depth: 0, ref visited, cancellationToken);
+    }
+
+    private static AutomationElement? FindPrimaryContentRoot(AutomationElement root)
+    {
+        try
+        {
+            var main = root.FindFirst(
+                TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.LocalizedControlTypeProperty, "main"));
+            if (main is not null && !main.Current.IsOffscreen)
+                return main;
+        }
+        catch
+        {
+            // Fall back to full window traversal.
+        }
+
+        return null;
+    }
+
+    internal static bool ShouldIgnoreLocalizedControlType(string? localizedControlType)
+    {
+        return !string.IsNullOrWhiteSpace(localizedControlType) &&
+               IgnoredLocalizedControlTypes.Contains(localizedControlType.Trim());
+    }
+
     private static void CollectText(
         AutomationElement element,
         StringBuilder sb,
@@ -512,6 +567,9 @@ public sealed class UiAutomationTextSource : IScreenTextSource
 
             var controlType = element.Current.ControlType;
             if (controlType is not null && IgnoredControlTypes.Contains(controlType))
+                return;
+
+            if (ShouldIgnoreLocalizedControlType(element.Current.LocalizedControlType))
                 return;
 
             ExtractElementText(element, sb, seenLines, maxLength);
@@ -549,48 +607,60 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         if (sb.Length >= maxLength)
             return;
 
+        ControlType? controlType;
         try
         {
             if (element.Current.IsPassword)
                 return;
+            controlType = element.Current.ControlType;
         }
         catch
         {
             return;
         }
 
-        // 1. Prefer TextPattern for rich-text / document / chat transcript containers.
-        try
+        // 1. Prefer TextPattern for leaf rich-text controls (e.g. Notepad, Word, editors).
+        //    For Chromium/Electron Document containers that have child elements, skip Document-level
+        //    TextPattern so tree traversal can skip <nav> sidebars instead of dumping top-of-page chrome.
+        bool isContainerDocument = controlType == ControlType.Document &&
+                                   TreeWalker.ContentViewWalker.GetFirstChild(element) is not null;
+        if (!isContainerDocument)
         {
-            if (element.TryGetCurrentPattern(TextPattern.Pattern, out var textPatternObj) &&
-                textPatternObj is TextPattern textPattern)
+            try
             {
-                var remaining = maxLength - sb.Length;
-                if (remaining > 0)
+                if (element.TryGetCurrentPattern(TextPattern.Pattern, out var textPatternObj) &&
+                    textPatternObj is TextPattern textPattern)
                 {
-                    var docText = textPattern.DocumentRange.GetText(remaining);
-                    AppendLines(docText, sb, seenLines, maxLength);
+                    var remaining = maxLength - sb.Length;
+                    if (remaining > 0)
+                    {
+                        var docText = textPattern.DocumentRange.GetText(remaining);
+                        AppendLines(docText, sb, seenLines, maxLength);
+                    }
                 }
             }
-        }
-        catch
-        {
-            // Pattern not supported or element invalidated.
-        }
-
-        // 2. Read ValuePattern for editable controls (already guarded against IsPassword).
-        try
-        {
-            if (sb.Length < maxLength &&
-                element.TryGetCurrentPattern(ValuePattern.Pattern, out var valuePatternObj) &&
-                valuePatternObj is ValuePattern valuePattern)
+            catch
             {
-                AppendLines(valuePattern.Current.Value, sb, seenLines, maxLength);
+                // Pattern not supported or element invalidated.
             }
         }
-        catch
+
+        // 2. Read ValuePattern for editable controls (skip Hyperlink href URLs that add sidebar noise).
+        if (controlType != ControlType.Hyperlink)
         {
-            // Pattern not supported or element invalidated.
+            try
+            {
+                if (sb.Length < maxLength &&
+                    element.TryGetCurrentPattern(ValuePattern.Pattern, out var valuePatternObj) &&
+                    valuePatternObj is ValuePattern valuePattern)
+                {
+                    AppendLines(valuePattern.Current.Value, sb, seenLines, maxLength);
+                }
+            }
+            catch
+            {
+                // Pattern not supported or element invalidated.
+            }
         }
 
         // 3. Fall back to element Name (labels, list items, chat messages).
