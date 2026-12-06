@@ -16,11 +16,13 @@ SSH_OPTS="-i $SSH_KEY -o StrictHostKeyChecking=no"
 REMOTE_CMD="pct exec $LXC_ID -- bash -c"
 DEPLOY_DIR="/opt/sproutshield"
 
+echo "==> Pulling latest main..."
+git pull origin main
+
 VERSION=$(cat VERSION 2>/dev/null || git describe --tags --abbrev=0 2>/dev/null || echo "0.1.0")
 export VERSION
 
-echo "==> Pulling latest main... (version: $VERSION)"
-git pull origin main
+echo "==> Deploying version $VERSION"
 
 # Detect which parts changed since the last local commit.
 SERVER_CHANGED=false
