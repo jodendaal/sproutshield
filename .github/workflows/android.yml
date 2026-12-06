@@ -67,8 +67,11 @@ jobs:
         if: github.event_name == 'push'
         run: |
           expected=$(sha256sum "$RUNNER_TEMP/distribution.der" | cut -d' ' -f1)
-          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          report=$("$apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          if [[ "$expected" != f483c2af3f965920efa98cab36ac4bd2cffc1efc6747b5dc3b7d0b3ce7299261 ]]; then
+            echo "::error::Distribution certificate has changed; existing installations would not update."
+            exit 1
+          fi
+          report=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
           actual=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: //p' <<< "$report")
           if [[ "$actual" != "$expected" ]]; then
             echo "::error::APK signer ($actual) does not match the distribution certificate ($expected)"
