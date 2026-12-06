@@ -238,3 +238,62 @@ You can also experiment with function-preserving depth expansion (`model.expand_
      --out_fp32 exports/keeper_v1_2_fp32.onnx \
      --out_int8 exports/keeper_v1_2_int8.onnx
    ```
+
+---
+
+## 7. Keeper v1.2 Pipeline, DirectML Acceleration & Track 3 Conversation Eval
+
+Added on branch `feat/keeper-v1-2-model`:
+
+### Key New Scripts & Modules
+- **`scripts/build_v1_2_distilled.py` + `scripts/v1_2_diversity_data.py`:** Builds `data/processed/v1_2_distilled.npz` using teacher-ensemble replay (`manual_blend` + `v1_1_s4`) over `data/processed/v1_1_clean_split.npz` blended 75/25 with crisp targets, plus 170+ targeted diversity & hard-benign contrastives while excluding all local eval fixtures and 6 public Hugging Face test sets.
+- **`scripts/train.py` Upgrades:**
+  - Uses `DirectMLAdamW` (pure elementwise ops instead of `torch.optim.AdamW`'s `aten::lerp.Scalar_out` CPU fallback) + length-bucketed `BucketBatchSampler` for ~5x–8x faster DirectML epochs (~15s/epoch on RX 7900 XTX with `4l-256`).
+  - Supports `--warm_start`, `--freeze_lower_layers`, `--anchor_reg`, `--cat_weights_auto`, `--pool_type {mean,attn}`, and `--select_metric {val_loss,macro_val}` + `ModelEMA`.
+- **`scripts/calibrate_head.py`:** Optimizes global log-odds head shift on `sms-phishing-v1:ham` (`--fixed_alpha --no_per_cat_beta --max_sms_alerts 360`), folding `alpha=1.0` and uniform `beta` directly into `head.weight`/`head.bias` with zero runtime/ONNX overhead.
+- **Track 3 Conversation & Composite Pipeline Eval:**
+  - `data/eval/conversations_eval.jsonl` (28 reviewed multi-turn scenarios: 14 risky covering all 13 categories + 764 coercion, 14 benign near-misses).
+  - `src/pipeline_eval.py` (`CompositePipelineRunner`) mirroring client `ScreenTextSanitizer`, head + 900-char tail + 6 two-line sliding chunks, and `SafetyPatternAnalyzer` rules.
+  - Integrated via `scripts/ab_benchmark.py --include_pipeline --conversations data/eval/conversations_eval.jsonl`.
+
+### Reproducing Keeper v1.2 (or Fine-Tuning Further)
+> Ensure `ml/keeper-training/weights/` contains `keeper.spm`, `sproutshield_keeper_v1_fp32.pt`, and `sproutshield_keeper_v1_1_fp32.pt`, and `data/processed/v1_1_clean_split.npz` is present (generated via section 4 above).
+
+```bash
+# 1. Build leak-free teacher-anchored distilled dataset
+PYTHONPATH=. python -u scripts/build_v1_2_distilled.py
+
+# 2. Fine-tune 4l-256 cleanly (keep lr <= 5e-5 or freeze lower layers to protect embeddings)
+PYTHONPATH=. python -u scripts/train.py \
+  --arch 4l-256 --warm_start weights/sproutshield_keeper_v1_1_fp32.pt \
+  --dataset data/processed/v1_2_distilled.npz --out_dir checkpoints/v1_2f_4l_s1 \
+  --epochs 6 --batch_size 48 --lr 4e-5 --emb_lr_mult 0.02 \
+  --freeze_lower_layers 2 --anchor_reg 0.02 --select_metric macro_val --device directml
+
+# 3. Blend 3-way soup (0.40 * v1_1_s4 + 0.35 * v1.0 + 0.25 * v1_2f_4l_s1), calibrate @ 360 SMS ham, export & evaluate
+PYTHONPATH=. python scripts/soup_and_export.py \
+  --ckpts checkpoints/v1_1_s4/best.pt weights/sproutshield_keeper_v1_fp32.pt checkpoints/v1_2f_4l_s1/best.pt \
+  --weights 0.40 0.35 0.25 \
+  --out_ckpt checkpoints/v1_2_s4tri35_soup.pt
+
+PYTHONPATH=. python scripts/calibrate_head.py \
+  --ckpt checkpoints/v1_2_s4tri35_soup.pt --dataset data/processed/v1_2_distilled.npz \
+  --out_ckpt checkpoints/v1_2_s4tri35_cal360.pt \
+  --out_fp32 exports/v1_2_s4tri35_cal360_fp32.onnx --out_int8 exports/v1_2_s4tri35_cal360.onnx \
+  --max_sms_alerts 360 --no_per_cat_beta --fixed_alpha
+
+PYTHONPATH=. python -u scripts/ab_benchmark.py \
+  --baseline weights/keeper.onnx --candidate exports/v1_2_s4tri35_cal360.onnx \
+  --include_pipeline --out results/ab_v1_0_vs_v1_2.json
+
+PYTHONPATH=. python -u scripts/matched_benchmark.py \
+  --baseline weights/keeper.onnx --candidate exports/v1_2_s4tri35_cal360.onnx \
+  --dataset data/processed/v1_2_distilled.npz --match-baseline \
+  --conversations data/eval/conversations_eval.jsonl --out results/matched_v1_0_vs_v1_2.json
+```
+
+### Lessons Learned (Avoid Repeating Failed Experiments)
+- **Architecture:** Keep `--arch 4l-256 --pool_type mean` (`8.47 MB` INT8). `6l-256` LLaMA-Pro (`10.10 MB`) and `pool_type="attn"` regressed Android F1/AUC and added INT8 quantization error.
+- **Embedding drift:** Avoid `lr >= 1.5e-4` with high `emb_lr_mult`, which drifts `tok.weight` and degrades held-out ROC-AUC (`0.968 -> 0.944`).
+- **Negative mining:** Do **not** mine `Aegis safe`, `PAN12 label=0`, or `TweetEval label=0` as benign negatives—those public splits contain mislabeled genuine harm that degrades ROC-AUC.
+- **Calibration:** Pass `--fixed_alpha --no_per_cat_beta` in `calibrate_head.py`; per-category bias shifts let adjacent categories steal `sextortion` predictions and inflate `eating-disorders`/`gambling` false alarms.
