@@ -5,16 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SproutShield — Free, open-source family safety &amp; scam protection</title>
   <meta name="description" content="SproutShield is a free, open-source family safety, parental control, and scam protection platform for Android and Windows — built for children, elderly relatives, and anyone who wants privacy-first protection online.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="container nav">
-      <a class="logo" href="/sproutshield/">
-        <span class="logo-icon">🌱🛡️</span>
+      <a class="logo" href="./">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
         <span>SproutShield</span>
       </a>
       <nav class="nav-links">
@@ -26,20 +24,73 @@
     </div>
   </header>
 
-  <main>
+  <main id="main">
     <section class="hero">
-      <div class="container">
-        <h1>Stay safe online. Together.</h1>
+      <div class="container hero-layout">
+        <div>
+        <p class="eyebrow">Family safety &nbsp;/&nbsp; Open source</p>
+        <h1>A heads-up when something feels <em>off.</em></h1>
         <p class="lead">
-          SproutShield is a <strong>free, open-source family safety and scam protection platform</strong> for Android and Windows — helping protect children, elderly relatives, and anyone who wants a privacy-first safety net online without being spied on.
+          Help your family spot scams, grooming, and threatening messages on Android and Windows. The first check happens on the device; you host the family dashboard.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/jodendaal/sproutshield/releases">Get the apps</a>
-          <a class="btn btn-secondary" href="https://github.com/jodendaal/sproutshield">View on GitHub</a>
+          <a class="btn btn-primary" href="#download">Get started <span aria-hidden="true">→</span></a>
+          <a class="hero-link" href="#dashboard">See the dashboard</a>
         </div>
         <p class="hero-note">
-          Core safety features are free forever. Self-hostable. Auditable. Built for kids, elders, and real families.
+          Free core features · Self-hosted · MIT licensed
         </p>
+        </div>
+        <aside class="example" aria-label="Illustrative scam warning">
+          <div class="example-top"><span>SCAM SHIELD</span><span>Example</span></div>
+          <p class="example-label">Incoming message</p>
+          <blockquote>“Hi Mum, my phone broke. Can you send some money to this new account?”</blockquote>
+          <div class="warning"><strong>Possible impersonation scam</strong>
+            <p>Pause before sending money. Call the person on a number you already know.</p>
+          </div>
+          <small>Illustration, not a live scan.</small>
+        </aside>
+      </div>
+    </section>
+
+    <section class="dashboard-tour" id="dashboard" aria-labelledby="tour-title">
+      <div class="container">
+        <h2 id="tour-title">Inside the family dashboard</h2>
+        <p>Explore six screens from the real dashboard using the fictional Maple family. Choose a page to preview it, or open its screenshot at full size.</p>
+        <fieldset class="tour-picker">
+          <legend>Choose a dashboard page</legend>
+          <input type="radio" name="tour" id="tour-overview" checked><label for="tour-overview">Overview</label>
+          <figure>
+            <figcaption><strong>What needs your attention today?</strong> Two devices are online, but one possible impersonation scam needs a closer look.</figcaption>
+            <a href="dashboard-preview.png"><img src="dashboard-preview.png" width="1200" height="975" loading="lazy" alt="Dashboard overview with screen time, a recent alert, both devices and the family summary."><span>View full-size overview</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-family"><label for="tour-family">Family</label>
+          <figure>
+            <figcaption><strong>Who belongs to this family?</strong> See admins and protected members, and which devices are assigned to each person.</figcaption>
+            <a href="dashboard-family.png"><img src="dashboard-family.png" width="1200" height="737" loading="lazy" alt="Maple family with Rowan listed as an admin and two devices assigned to Ash."><span>View full-size family page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-devices"><label for="tour-devices">Devices</label>
+          <figure>
+            <figcaption><strong>When did each device last check in?</strong> Check the phone and laptop separately, then choose Usage for activity or Policy to manage rules.</figcaption>
+            <a href="dashboard-devices.png"><img src="dashboard-devices.png" width="1200" height="487" loading="lazy" alt="Paired Android phone and Windows laptop with last contact, assignment and device actions."><span>View full-size devices page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-usage"><label for="tour-usage">Usage</label>
+          <figure>
+            <figcaption><strong>How was screen time spent?</strong> Compare time by app, category and device rather than relying on a single daily total.</figcaption>
+            <a href="dashboard-usage.png"><img src="dashboard-usage.png" width="1200" height="1099" loading="lazy" alt="Usage summary showing 2 hours 8 minutes, with browsing and productivity broken down in charts."><span>View full-size usage page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-alerts"><label for="tour-alerts">Alerts</label>
+          <figure>
+            <figcaption><strong>Which warnings still need review?</strong> Filter by severity or device, then open an alert for context. A warning is a reason to check in, not a verdict.</figcaption>
+            <a href="dashboard-alerts.png"><img src="dashboard-alerts.png" width="1200" height="651" loading="lazy" alt="Alerts queue filtered to warnings needing review, with one high-severity scam warning."><span>View full-size alerts page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-location"><label for="tour-location">Location</label>
+          <figure>
+            <figcaption><strong>Where did a device last report from?</strong> Check the timestamp alongside each pin. A reported location is not necessarily the device&rsquo;s current position.</figcaption>
+            <a href="dashboard-location.png"><img src="dashboard-location.png" width="1200" height="819" loading="lazy" alt="Map of example device locations in London, with the last update for each device below."><span>View full-size location page</span></a>
+            <small>Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
+          </figure>
+        </fieldset>
       </div>
     </section>
 
@@ -59,8 +110,8 @@
           </div>
           <div class="feature">
             <div class="feature-icon">🧠</div>
-            <h3>On-device ML + optional ephemeral AI</h3>
-            <p>Runs fast on-device risk models first. Optionally escalate suspicious text to your own Ollama or LiteLLM server — analysed in memory only, never stored or shown to family members.</p>
+            <h3>On-device checks first</h3>
+            <p>The app checks text locally. You can choose to send suspicious text to your own AI server for a second opinion. Optional debug feedback can save rated text locally for manual export.</p>
           </div>
           <div class="feature">
             <div class="feature-icon">📊</div>
@@ -75,7 +126,7 @@
           <div class="feature">
             <div class="feature-icon">🏠</div>
             <h3>Self-hosted &amp; open source</h3>
-            <p>MIT-licensed and self-hosted via Docker. Your data stays on your own machine or home network — no mandatory cloud and no surveillance business model.</p>
+            <p>Run the dashboard and backend with Docker on a server you control. The source code is public, and no SproutShield cloud subscription is required.</p>
           </div>
         </div>
       </div>
@@ -85,11 +136,27 @@
       <div class="container">
         <h2>Get started on Android &amp; Windows</h2>
         <p>
-          Download the Android APK or Windows installer, spin up the Docker stack in minutes, and pair your family&rsquo;s devices.
+          First, use the setup guide to start your family dashboard with Docker. Then download the Android APK or Windows installer from the latest release and pair the device with a code from your dashboard.
         </p>
         <div class="download-actions">
-          <a class="btn btn-primary" href="https://github.com/jodendaal/sproutshield/releases">Download latest release</a>
-          <a class="btn btn-secondary" href="https://github.com/jodendaal/sproutshield/blob/main/docs/SETUP.md">Setup guide</a>
+          <a class="btn btn-primary" href="https://github.com/jodendaal/sproutshield/blob/main/docs/SETUP.md">1. Set up the dashboard</a>
+          <a class="btn btn-secondary" href="https://github.com/jodendaal/sproutshield/releases/latest">2. Download the apps</a>
+        </div>
+        <div class="install-help">
+          <h3>Before you install</h3>
+          <details>
+            <summary>Which file do I need for Windows?</summary>
+            <p>On Windows 10 or 11, choose the file ending in <code>-setup.exe</code> from the latest release, not the standalone ZIP. Run it as Administrator to install the background service and tray app. Then open SproutShield Setup and enter the pairing code from your dashboard.</p>
+          </details>
+          <details>
+            <summary>How do I install it on Android?</summary>
+            <p>On Android 9 or newer, download <code>app-debug.apk</code> from the official release. This is a test build installed outside Google Play. Pair it using the dashboard code. To use app blocking or on-screen text checks, enable the SproutShield accessibility service in Android Settings. See the <a href="https://github.com/jodendaal/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">device walkthrough</a>.</p>
+          </details>
+          <details>
+            <summary>What if a warning is wrong?</summary>
+            <p>A warning is a reason to pause, not proof that someone is scamming you. For example, verify an unexpected money request by calling a number you already trust. SproutShield can also miss risks, so no warning is not an all-clear.</p>
+            <p>If you are testing, enable interactive debug feedback to rate an alert as <strong>Correct alert</strong> or <strong>Actually safe</strong>. Ratings can include captured text. Keep exported feedback private.</p>
+          </details>
         </div>
       </div>
     </section>
