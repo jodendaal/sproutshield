@@ -1,0 +1,162 @@
+# SproutShield Keeper v1.0 — Developer & Fine-Tuning Guide
+
+This pack contains the **FP32 weights** (both PyTorch `.pt` and FP32 `.onnx`), the **INT8 drop-in ONNX**, and the **complete training, dataset-building, distillation, hard-negative mining, export, and C# verification pipeline** so you can tune SproutShield Keeper further on your own machine or custom datasets.
+
+---
+
+## 1. Contents of This Pack
+
+```text
+sproutshield-keeper-v1.0-dev-pack/
+├── weights/
+│   ├── sproutshield_keeper_v1_fp32.pt   # PyTorch FP32 checkpoint (4L-256 Soup3, ready for --resume_ckpt)
+│   ├── keeper-fp32.onnx                 # FP32 ONNX export (31.9 MB)
+│   ├── keeper.onnx                      # Production INT8 ONNX (8.1 MB, max diff 0.0036 vs FP32)
+│   ├── keeper.spm                       # Exact SentencePiece tokenizer (20k vocab)
+│   ├── keeper.json                      # SproutShield metadata (minRisk: 0.8)
+│   └── config.json                      # Model config (13 categories, 4 levels, tie-break order)
+├── src/
+│   ├── config.py                        # Categories, levels, tie-break order, tokenizer constants
+│   ├── model.py                         # Exact PyTorch KeeperModel + from_keeper_onnx() + expand_depth_llama_pro()
+│   ├── baselines.py                     # KeeperOnnxRunner & MiniLMToxicRunner (matching Android + Windows rules)
+│   ├── eval_suite.py                    # 3-benchmark evaluator (Official 557, SproutShield 500, Civil Comments 2K)
+│   └── lan_llm.py                       # Async OpenAI-compatible client (env-configured: Ollama/vLLM/LiteLLM)
+├── scripts/
+│   ├── build_eval_suite.py              # Builds dual-verified held-out SproutShield 500 + Civil 2K test sets
+│   ├── prepare_public_data.py           # Downloads & deduplicates ~92.8k leak-free public rows
+│   ├── generate_synthetic_data.py       # Synthetic 13-category + 764 + elder-scam + hard-benign generator
+│   ├── generate_r2_boost.py             # Targeted English boost + Nigerian multilingual replay generator
+│   ├── generate_r2_missing.py           # Companion multilingual/gambling/OTP generator
+│   ├── distill_label.py                 # Round-1 multi-teacher distillation (Keeper-FP32 + MiniLMv2 + LLM judge)
+│   ├── build_r2_dataset.py              # Round-2 crisp dual-platform distillation dataset builder
+│   ├── mine_hard_negatives.py           # GPU scan over unseen ordinary text + LLM false-positive verifier
+│   ├── train.py                         # PyTorch bf16 trainer (EMA, differential LR, conditional-entropy reg)
+│   ├── soup_and_export.py               # Multi-checkpoint weight averaging (Model Soup) + ONNX FP32/INT8 export
+│   └── export_onnx.py                   # Standalone PyTorch .pt -> FP32 ONNX + dynamic QUInt8 ONNX exporter
+├── data/eval/
+│   └── sproutshield_eval.jsonl          # 500 dual-LLM-verified held-out SproutShield evaluation cases
+├── verify_csharp/
+│   ├── VerifySproutShield.csproj        # .NET 8 harness referencing SproutShield.ChildWindows.Core
+│   └── Program.cs                       # Runs real C# TextRiskAnalyzer / CompositeTextRiskAnalyzer on JSONL
+├── results/
+│   ├── baselines.json                   # Original Keeper 0.3, MiniLMv2, and 2-model ensemble baselines
+│   └── final_benchmarks.json            # Full v1.0 vs baseline comparison JSON
+├── requirements.txt
+├── HANDOVER_GUIDE.md                    # Full deployment guide & benchmark tables
+└── FINE_TUNING_GUIDE.md                 # This file
+```
+
+---
+
+## 2. Quick Setup
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+If you want to run the baseline teachers (`Keeper-FP32` and `MiniLMv2-toxic-jigsaw-onnx`) for distillation or benchmarking, download them once into `baselines/`:
+```bash
+python -c "
+from huggingface_hub import snapshot_download
+snapshot_download('Prosperitytech/lighthouse-keeper', local_dir='baselines/lighthouse-keeper')
+snapshot_download('minuva/MiniLMv2-toxic-jigsaw-onnx', local_dir='baselines/minilm-toxic-onnx')
+"
+```
+
+### Configuring Your OpenAI-Compatible LLM (for synthetic data / LLM judging)
+`src/lan_llm.py` reads standard environment variables so you can point it at **Ollama**, **LiteLLM**, **vLLM**, or any OpenAI-compatible server:
+```bash
+export LLM_BASE_URL="http://localhost:11434/v1"
+export LLM_PRIMARY_MODEL="your-generator-model"
+export LLM_JUDGE_MODEL="your-judge-model"
+export LLM_SECONDARY_BASE_URL="http://localhost:11434/v1"
+export LLM_SECONDARY_MODEL="your-second-model"
+export LLM_API_KEY="optional-bearer-token"
+```
+
+---
+
+## 3. Fast Recipe: Fine-Tuning Directly from `sproutshield_keeper_v1_fp32.pt`
+
+If you want to fix specific casual-chat false positives (e.g., short SMS texts like `"U guys never invite me anywhere :("` misfiring as `sexual-content`) or add your own custom examples **without rebuilding the whole 116k dataset from scratch**:
+
+### Option A: Quick Fine-Tune on Your Own Casual-Chat / Hard-Negative Set
+1. Build a small `.npz` with your extra benign casual SMS/chat rows (and a replay slice of risky rows so recall doesn't drift), using the exact schema expected by `scripts/train.py`:
+   - `flat_ids`: `int32` 1D array of concatenated `[2] + sp.encode(text)[:255]` sequences
+   - `offsets`: `int64` 1D array of length `N + 1` (`offsets[0] = 0`, `offsets[i+1] = offsets[i] + len(seq_i)`)
+   - `targets`: `float32` array `[N, 13, 4]` (each row sums to `1.0`; benign = `[0.985, 0.010, 0.003, 0.002]` for all 13 categories)
+   - `weights`: `float32` array `[N]` (e.g., `2.5`–`4.0` for confirmed casual-chat false positives)
+   - `n_val`: `int64` `[1]` (number of leading rows reserved for validation)
+2. Resume from `weights/sproutshield_keeper_v1_fp32.pt` with a gentle LR (`5e-5` to `1e-4`, `2–4` epochs):
+   ```bash
+   PYTHONPATH=. python scripts/train.py \
+     --arch 4l-256 \
+     --resume_ckpt weights/sproutshield_keeper_v1_fp32.pt \
+     --dataset data/processed/distill_r2.npz \
+     --extra_npz data/processed/my_casual_sms_negatives.npz \
+     --extra_repeat 4 \
+     --out_dir checkpoints/v1_1_tuned \
+     --epochs 3 \
+     --lr 8e-5 \
+     --emb_lr_mult 0.15 \
+     --pos_cat_boost 3.0 \
+     --entropy_reg 0.03
+   ```
+   *Tip for cutting casual-chat false alarms:* Lowering `--pos_cat_boost` from `4.5` to `2.5–3.0` and adding ~5,000–15,000 short casual SMS / teen chat benign examples (including emotional/sad/friendly texts like `"U guys never invite me anywhere :("`, `"miss u"`, `"u up?"`, `"come over"`, SMS ham, DailyDialog turns) specifically suppresses `sexual-content` and `grooming` false positives while keeping high threat recall.
+
+3. Export to FP32 + INT8 ONNX:
+   ```bash
+   PYTHONPATH=. python scripts/export_onnx.py \
+     --ckpt checkpoints/v1_1_tuned/best.pt \
+     --out_fp32 exports/keeper_v1_1_fp32.onnx \
+     --out_int8 exports/keeper_v1_1_int8.onnx
+   ```
+   *(Optional: pass `--temperature 1.1` to slightly soften over-confident edge predictions, or `--temperature 0.9` to sharpen. Temperature is folded straight into `head.weight` and `head.bias` with zero extra ONNX ops.)*
+
+4. Benchmark immediately:
+   ```bash
+   PYTHONPATH=. python src/eval_suite.py exports/keeper_v1_1_int8.onnx "Keeper v1.1 (INT8)"
+   ```
+
+---
+
+## 4. Full From-Scratch Reproduction Pipeline
+
+```bash
+# 1. Prepare ~92.8k leak-free public rows
+PYTHONPATH=. python scripts/prepare_public_data.py
+
+# 2. Generate synthetic safety, 764, elder-scam, multilingual replay, and hard benign rows
+PYTHONPATH=. python scripts/generate_synthetic_data.py
+PYTHONPATH=. python scripts/generate_r2_boost.py
+PYTHONPATH=. python scripts/generate_r2_missing.py
+
+# 3. Build multi-teacher distilled dataset (Keeper-FP32 + MiniLMv2 + crisp calibration)
+PYTHONPATH=. python scripts/build_r2_dataset.py
+
+# 4. (Optional) Mine hard negatives on unseen ordinary text & casual SMS
+PYTHONPATH=. python scripts/mine_hard_negatives.py \
+  --ckpt weights/sproutshield_keeper_v1_fp32.pt \
+  --out_npz data/processed/hard_negatives.npz \
+  --scan_count 60000
+
+# 5. Train 2+ seeds and weight-average (Model Soup) for better generalization & lower INT8 quant error
+PYTHONPATH=. python scripts/train.py --arch 4l-256 --dataset data/processed/distill_r2.npz --extra_npz data/processed/hard_negatives.npz --out_dir checkpoints/s1 --seed 42
+PYTHONPATH=. python scripts/train.py --arch 4l-256 --dataset data/processed/distill_r2.npz --extra_npz data/processed/hard_negatives.npz --out_dir checkpoints/s2 --seed 1337
+PYTHONPATH=. python scripts/soup_and_export.py \
+  --ckpts checkpoints/s1/best.pt checkpoints/s2/best.pt \
+  --out_ckpt checkpoints/soup/best.pt \
+  --out_fp32 exports/keeper-fp32.onnx \
+  --out_int8 exports/keeper.onnx
+```
+
+## 5. Loading Directly from `keeper-fp32.onnx` (No `.pt` Required)
+
+`src/model.py` includes `KeeperModel.from_keeper_onnx(path)`, which reconstructs the exact PyTorch module from any 4-layer `keeper-fp32.onnx` (to `~2e-7` parity):
+```python
+from src.model import KeeperModel
+model = KeeperModel.from_keeper_onnx("weights/keeper-fp32.onnx")
+```
+You can also experiment with function-preserving depth expansion (`model.expand_depth_llama_pro(6)`) if you want a 6-layer (~10.1 MB INT8) variant.

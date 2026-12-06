@@ -83,3 +83,12 @@ obj/
 # Windows app packages
 AppPackages/
 BundleArtifacts/
+
+# Keeper ML training large binaries / generated artifacts (keep code & eval sets in git)
+ml/keeper-training/weights/
+ml/keeper-training/baselines/
+ml/keeper-training/checkpoints/
+ml/keeper-training/exports/
+ml/keeper-training/data/raw/
+ml/keeper-training/data/processed/
+ml/keeper-training/.venv/
