@@ -152,9 +152,12 @@ async def triage_screen_content(
         "cyberbullying, drugs, hate, or extremism).\n"
         "If the captured text is only app navigation, UI labels, menus, usernames, file lists, gaming banter, "
         "jokes, news, homework, or otherwise lacks direct evidence of harm, you MUST return "
-        'should_alert=false and severity="low" — NEVER hedge or alert "just in case" because the on-device signal fired.\n'
-        "Categories: grooming, sextortion, self_harm, violence, sexual, scams, cyberbullying, drugs, hate, extremism, other.\n"
-        "Severities: low (benign/no alert), review (ambiguous but real concerning text present), high (clear safety risk).\n"
+        'should_alert=false and severity="low" — NEVER hedge or alert "just in case" '
+        "because the on-device signal fired.\n"
+        "Categories: grooming, sextortion, self_harm, violence, sexual, scams, "
+        "cyberbullying, drugs, hate, extremism, other.\n"
+        "Severities: low (benign/no alert), review (ambiguous but real concerning text present), "
+        "high (clear safety risk).\n"
         "CRITICAL PRIVACY RULE: Your parent_summary MUST be 1 concise sentence describing the type of concern "
         "without EVER quoting raw messages, usernames, phone numbers, email addresses, URLs, or personal names.\n"
         "Reply ONLY with valid JSON: "
@@ -167,8 +170,10 @@ async def triage_screen_content(
         context_lines.append(f"Domain: {domain}")
     if local_category:
         conf_str = f"{local_confidence:.2f}" if local_confidence is not None else "unknown"
+        sev_str = local_severity or "unknown"
         context_lines.append(
-            f"On-device preliminary signal: category={local_category}, severity={local_severity or 'unknown'}, confidence={conf_str}"
+            f"On-device preliminary signal: category={local_category}, "
+            f"severity={sev_str}, confidence={conf_str}"
         )
     context_lines.append("--- BEGIN UNTRUSTED SCREEN TEXT ---")
     context_lines.append(text)

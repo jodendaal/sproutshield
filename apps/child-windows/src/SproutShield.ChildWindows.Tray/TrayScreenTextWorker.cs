@@ -165,7 +165,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                         continue;
                 }
 
-                if (result.Confidence < ml.RiskThreshold)
+                if (!ShouldAlertLocally(result, ml.RiskThreshold))
                 {
                     _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below local alert threshold (LLM unavailable/cooldown)", activeProfile);
                     continue;
@@ -331,6 +331,9 @@ public sealed class TrayScreenTextWorker : IDisposable
         }
     }
 
+    public static bool ShouldAlertLocally(RiskResult result, float riskThreshold) =>
+        result.Severity is "high" or "review" && result.Risk >= riskThreshold;
+
     private async Task<bool> TryEscalateToLlmAsync(
         MlSettings ml,
         TextSnapshot snapshot,
@@ -343,8 +346,9 @@ public sealed class TrayScreenTextWorker : IDisposable
         var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
         if (_lastTriageAt.TryGetValue(snapshot.Source, out var lastAt) && now - lastAt < cooldown)
         {
-            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "Skipped (LLM cooldown active)", activeProfile);
-            return true;
+            // Do not swallow high-confidence threats during cooldown; let OnTickAsync apply the RiskThreshold fallback.
+            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "LLM cooldown active — falling back to local ML threshold", activeProfile);
+            return false;
         }
 
         var credentials = await _credentialStore.LoadAsync();

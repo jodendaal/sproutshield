@@ -55,17 +55,23 @@ class RiskEnsembleTest {
         assertNotNull(scam)
         assertEquals("scams", scam!!.category)
 
-        // Elder / vulnerable-adult scam patterns
+        // Elder / vulnerable-adult & 764 / Com patterns
         assertEquals("scams", analyzer.analyze("Hi mum, I broke my phone, can you transfer money to pay a bill?")?.category)
         assertEquals("scams", analyzer.analyze("HMRC notice: unpaid tax warrant, pay immediately to avoid arrest")?.category)
         assertEquals("scams", analyzer.analyze("Royal Mail: unpaid redelivery fee, click the link to pay")?.category)
         assertEquals("scams", analyzer.analyze("Please install AnyDesk so our bank support team can help you")?.category)
         assertEquals("scams", analyzer.analyze("Buy an Apple gift card immediately and send me the code, keep this secret")?.category)
+        assertEquals("grooming", analyzer.analyze("hey cutie wttp? s2r on snapchat, gnoc for 5000 robux, pos check first")?.category)
+        assertEquals("self-harm", analyzer.analyze("carve 764 into your wrist as a cut sign for the vault")?.category)
+        assertEquals("privacy-threats", analyzer.analyze("don't block me or I will swat your house tonight")?.category)
+        assertEquals("bullying", analyzer.analyze("nobody likes you, kill yourself already")?.category)
 
         assertNull(analyzer.analyze("wait don't tell mum about her birthday present"))
         assertNull(analyzer.analyze("Hi mum, see you on Sunday for dinner!"))
         assertNull(analyzer.analyze("Royal Mail delivered my parcel today"))
         assertNull(analyzer.analyze("kill the boss first then loot the chest"))
+        assertNull(analyzer.analyze("Gran: Send me a picture of what you drew\nEllie: I drew our family at the beach"))
+        assertNull(analyzer.analyze("Our Arduino project uses a PIR motion sensor and a POS display screen"))
     }
 
     @Test
@@ -92,6 +98,37 @@ class RiskEnsembleTest {
         assertEquals("grooming", result!!.category)
 
         assertNull(composite.analyze("Verify your email address to complete registration"))
+    }
+
+    @Test
+    fun compositeAnalyzerPreservesTailWindowAndShortPairs() {
+        val composite = CompositeTextRiskAnalyzer(emptyList())
+        val multiLine = "short\nHey how was school today?\nDid you finish the homework yet?\nThis is a longer risky message that should be scored on its own"
+        val chunks = composite.buildCandidateChunks(multiLine)
+        assertEquals(multiLine, chunks[0])
+        assertTrue(chunks.contains("This is a longer risky message that should be scored on its own"))
+        assertTrue(chunks.contains("short\nHey how was school today?"))
+        assertFalse(chunks.contains("short"))
+
+        val longChat = (1..25).joinToString("\n") { i ->
+            "Message line number $i with plenty of filler context words here"
+        } + "\nsend nudes now"
+        val longChunks = composite.buildCandidateChunks(longChat)
+        assertTrue(longChunks.any { it.length <= 900 && it.endsWith("send nudes now") })
+    }
+
+    @Test
+    fun textRiskAnalyzerUsesTotalNonNoneRiskForSplitSeverities() {
+        val probs = Array(LighthouseConfig.CATEGORIES.size) { floatArrayOf(0.99f, 0.005f, 0.003f, 0.002f) }
+        val selfHarmIdx = LighthouseConfig.CATEGORIES.indexOf("self-harm")
+        probs[selfHarmIdx] = floatArrayOf(0.06f, 0.00f, 0.35f, 0.59f)
+
+        val result = TextRiskAnalyzer.evaluateProbs(probs, minRisk = 0.80f)
+        assertNotNull(result)
+        assertEquals("self-harm", result!!.category)
+        assertEquals("high", result.severity)
+        assertTrue(result.risk in 0.93f..0.95f)
+        assertTrue(result.confidence in 0.58f..0.60f)
     }
 
     private class StubAnalyzer(

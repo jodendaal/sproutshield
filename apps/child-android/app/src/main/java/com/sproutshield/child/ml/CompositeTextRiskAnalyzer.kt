@@ -44,22 +44,64 @@ class CompositeTextRiskAnalyzer(
         return best?.copy(ms = totalMs)
     }
 
-    private fun buildCandidateChunks(cleaned: String): List<String> {
+    internal fun buildCandidateChunks(cleaned: String): List<String> {
         val chunks = mutableListOf(cleaned)
-        val lines = cleaned.split('\n').filter { it.isNotBlank() }
+        val seen = linkedSetOf(cleaned)
+        val lines = cleaned.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.size <= 1) return chunks
+
+        // Preserve recent conversation turns if the full buffer exceeds the 256-token window.
+        if (cleaned.length > TAIL_CONTEXT_CHARS) {
+            val tailChunk = buildTailChunk(lines, TAIL_CONTEXT_CHARS)
+            if (tailChunk.isNotEmpty() && seen.add(tailChunk)) {
+                chunks.add(tailChunk)
+            }
+        }
 
         var added = 0
         for (i in lines.lastIndex downTo 0) {
             if (added >= MAX_INDIVIDUAL_LINES) break
-            val line = lines[i].trim()
+            val line = lines[i]
             if (line.length < MIN_LINE_CHARS) continue
-            if (line.split(' ').count { it.isNotBlank() } < MIN_LINE_WORDS) continue
-            chunks.add(line)
+            if (countWords(line) < MIN_LINE_WORDS) continue
+            if (seen.add(line)) chunks.add(line)
             added++
         }
+
+        // Score consecutive 2-line turn pairs from newest to oldest so short threats
+        // (e.g. "send nudes", "kys", "wttp s2r") are covered without scoring bare UI labels.
+        var addedPairs = 0
+        for (i in lines.lastIndex downTo 1) {
+            if (addedPairs >= MAX_SLIDING_PAIRS) break
+            val pair = "${lines[i - 1]}\n${lines[i]}"
+            if (pair.length < MIN_LINE_CHARS || countWords(pair) < MIN_LINE_WORDS) continue
+            if (seen.add(pair)) {
+                chunks.add(pair)
+                addedPairs++
+            }
+        }
+
         return chunks
     }
+
+    private fun buildTailChunk(lines: List<String>, maxChars: Int): String {
+        val selected = mutableListOf<String>()
+        var total = 0
+        for (i in lines.lastIndex downTo 0) {
+            val line = lines[i]
+            val addedLen = if (selected.isEmpty()) line.length else line.length + 1
+            if (selected.isNotEmpty() && total + addedLen > maxChars) break
+            selected.add(line)
+            total += addedLen
+            if (total >= maxChars) break
+        }
+        selected.reverse()
+        val combined = selected.joinToString("\n")
+        return if (combined.length > maxChars) combined.takeLast(maxChars) else combined
+    }
+
+    private fun countWords(text: String): Int =
+        text.split(Regex("\\s+")).count { it.isNotBlank() }
 
     private fun isHigherPriority(candidate: RiskResult, current: RiskResult): Boolean {
         val candLevel = severityRank(candidate.severity)
@@ -87,6 +129,8 @@ class CompositeTextRiskAnalyzer(
 
     companion object {
         private const val MAX_INDIVIDUAL_LINES = 10
+        private const val MAX_SLIDING_PAIRS = 6
+        private const val TAIL_CONTEXT_CHARS = 900
         private const val MIN_LINE_CHARS = 20
         private const val MIN_LINE_WORDS = 4
 

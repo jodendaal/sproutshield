@@ -48,6 +48,11 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         var probs = Run(text);
         sw.Stop();
 
+        return EvaluateProbs(probs, _minRisk, sw.ElapsedMilliseconds);
+    }
+
+    internal static RiskResult? EvaluateProbs(float[][]? probs, float minRisk, long elapsedMs = 0)
+    {
         if (probs is null)
             return null;
 
@@ -64,7 +69,10 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 if (p[k] > p[level]) level = k;
 
             if (level == 0) continue;
-            if (p[level] < _minRisk) continue;
+            // Align with Android & official Keeper logic: gate on total non-'none' risk (1 - p[0])
+            // so severity probability splits between 'review' and 'high' aren't silently dropped.
+            var risk = 1f - p[0];
+            if (risk < minRisk) continue;
 
             var bonus = 0.06f * (1f - LighthouseConfig.TieBreakOrder.ToList().IndexOf(LighthouseConfig.Categories[c]) / (float)LighthouseConfig.Categories.Count);
             var score = p[level] + bonus;
@@ -85,7 +93,7 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             LighthouseConfig.Levels[bestLevel],
             bestConfidence,
             1f - probs[bestCategory][0],
-            sw.ElapsedMilliseconds);
+            elapsedMs);
     }
 
     private float[][]? Run(string text)

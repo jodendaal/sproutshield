@@ -15,7 +15,7 @@ from app.crud import (
     list_user_families,
     update_family,
 )
-from app.db.models import AppUsage, Device, Family, User
+from app.db.models import AppUsage, Device, User
 from app.schemas import FamilyCreate, FamilyOut, UsageAppsResponse, UsageEntriesResponse, UsageSummary
 
 
@@ -220,9 +220,11 @@ def list_family_usage_apps(
         )
     )
 
-    sort_column = {"process_name": AppUsage.process_name, "total_seconds": func.sum(AppUsage.duration_seconds), "sessions": func.count(AppUsage.id)}.get(
-        sort_by, func.sum(AppUsage.duration_seconds)
-    )
+    sort_column = {
+        "process_name": AppUsage.process_name,
+        "total_seconds": func.sum(AppUsage.duration_seconds),
+        "sessions": func.count(AppUsage.id),
+    }.get(sort_by, func.sum(AppUsage.duration_seconds))
     query = query.order_by(desc(sort_column) if sort_order == "desc" else asc(sort_column))
 
     rows = query.offset(skip).limit(limit).all()

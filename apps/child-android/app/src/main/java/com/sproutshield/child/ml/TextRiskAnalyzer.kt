@@ -26,42 +26,10 @@ class TextRiskAnalyzer private constructor(
     override fun analyze(text: String): RiskResult? {
         if (text.isBlank()) return null
         val t0 = System.nanoTime()
-        val probs = run(text) ?: return null
+        val probs = run(text)
         val ms = (System.nanoTime() - t0) / 1_000_000
 
-        var bestCategory = -1
-        var bestLevel = 0
-        var bestConfidence = 0f
-        var bestScore = 0f
-
-        for (c in probs.indices) {
-            val p = probs[c]
-            var level = 0
-            for (k in 1..3) {
-                if (p[k] > p[level]) level = k
-            }
-            if (level == 0) continue
-            if (1f - p[0] < minRisk) continue
-
-            val bonus = 0.06f * (1f - LighthouseConfig.TIE_BREAK_ORDER.indexOf(LighthouseConfig.CATEGORIES[c]).toFloat() / LighthouseConfig.CATEGORIES.size)
-            val score = p[level] + bonus
-            if (level > bestLevel || (level == bestLevel && score > bestScore)) {
-                bestCategory = c
-                bestLevel = level
-                bestConfidence = p[level]
-                bestScore = score
-            }
-        }
-
-        if (bestCategory < 0 || bestLevel == 0) return null
-
-        return RiskResult(
-            category = LighthouseConfig.CATEGORIES[bestCategory],
-            severity = LighthouseConfig.LEVELS[bestLevel],
-            confidence = bestConfidence,
-            risk = 1f - probs[bestCategory][0],
-            ms = ms
-        )
+        return evaluateProbs(probs, minRisk, ms)
     }
 
     private fun run(text: String): Array<FloatArray>? {
@@ -78,6 +46,44 @@ class TextRiskAnalyzer private constructor(
 
     companion object {
         private const val TAG = "TextRiskAnalyzer"
+
+        internal fun evaluateProbs(probs: Array<FloatArray>?, minRisk: Float, elapsedMs: Long = 0L): RiskResult? {
+            if (probs == null) return null
+
+            var bestCategory = -1
+            var bestLevel = 0
+            var bestConfidence = 0f
+            var bestScore = 0f
+
+            for (c in probs.indices) {
+                val p = probs[c]
+                var level = 0
+                for (k in 1..3) {
+                    if (p[k] > p[level]) level = k
+                }
+                if (level == 0) continue
+                if (1f - p[0] < minRisk) continue
+
+                val bonus = 0.06f * (1f - LighthouseConfig.TIE_BREAK_ORDER.indexOf(LighthouseConfig.CATEGORIES[c]).toFloat() / LighthouseConfig.CATEGORIES.size)
+                val score = p[level] + bonus
+                if (level > bestLevel || (level == bestLevel && score > bestScore)) {
+                    bestCategory = c
+                    bestLevel = level
+                    bestConfidence = p[level]
+                    bestScore = score
+                }
+            }
+
+            if (bestCategory < 0 || bestLevel == 0) return null
+
+            return RiskResult(
+                category = LighthouseConfig.CATEGORIES[bestCategory],
+                severity = LighthouseConfig.LEVELS[bestLevel],
+                confidence = bestConfidence,
+                risk = 1f - probs[bestCategory][0],
+                ms = elapsedMs
+            )
+        }
 
         /**
          * Initialise the analyser from bundled assets.

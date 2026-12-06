@@ -135,40 +135,38 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 val nowMs = System.currentTimeMillis()
                 val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
                 val lastMs = lastTriageAt[packageName] ?: 0L
-                if (nowMs - lastMs < cooldownMs) {
-                    return@launch
-                }
+                if (nowMs - lastMs >= cooldownMs) {
+                    val triage = repository.postTriage(
+                        DeviceTriageRequest(
+                            text = windowResult.windowText,
+                            source = packageName,
+                            domain = domain,
+                            localCategory = result.category,
+                            localSeverity = result.severity,
+                            localConfidence = result.confidence,
+                            fingerprint = fingerprint
+                        )
+                    ).getOrNull()
 
-                val triage = repository.postTriage(
-                    DeviceTriageRequest(
-                        text = windowResult.windowText,
-                        source = packageName,
-                        domain = domain,
-                        localCategory = result.category,
-                        localSeverity = result.severity,
-                        localConfidence = result.confidence,
-                        fingerprint = fingerprint
-                    )
-                ).getOrNull()
-
-                if (triage != null && triage.triaged) {
-                    lastTriageAt[packageName] = nowMs
-                    if (triage.alertCreated &&
-                        settings.showScamWarningBanner &&
-                        triage.category.equals("scams", ignoreCase = true) &&
-                        triage.severity.equals("high", ignoreCase = true)
-                    ) {
-                        maybeShowScamWarningNotification(fingerprint)
+                    if (triage != null && triage.triaged) {
+                        lastTriageAt[packageName] = nowMs
+                        if (triage.alertCreated &&
+                            settings.showScamWarningBanner &&
+                            triage.category.equals("scams", ignoreCase = true) &&
+                            triage.severity.equals("high", ignoreCase = true)
+                        ) {
+                            maybeShowScamWarningNotification(fingerprint)
+                        }
+                        if (triage.alertCreated) {
+                            InteractiveFeedback.capture(context, triage.category ?: result.category,
+                                triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
+                        }
+                        return@launch
                     }
-                    if (triage.alertCreated) {
-                        InteractiveFeedback.capture(context, triage.category ?: result.category,
-                            triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
-                    }
-                    return@launch
                 }
             }
 
-            if (result.confidence < settings.riskThreshold) return@launch
+            if (result.risk < settings.riskThreshold) return@launch
 
             val domainSuffix = if (domain != null) " on $domain" else ""
             alertReporter.report(
@@ -241,27 +239,67 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private fun extractText(node: AccessibilityNodeInfo?, maxLength: Int): String {
         if (node == null) return ""
         val sb = StringBuilder()
+        val seenLines = HashSet<String>()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(node)
-        while (queue.isNotEmpty() && sb.length < maxLength) {
+        var visited = 0
+        while (queue.isNotEmpty() && sb.length < maxLength && visited < MAX_VISITED_NODES) {
             val n = queue.removeFirst()
-            n.text?.toString()?.let {
-                if (it.isNotBlank() && sb.length + it.length + 1 <= maxLength) {
-                    sb.appendLine(it)
-                }
+            visited++
+            val skipSubtree = try {
+                n.isPassword || !n.isVisibleToUser
+            } catch (_: Throwable) {
+                false
             }
-            n.contentDescription?.toString()?.let {
-                if (it.isNotBlank() && sb.length + it.length + 1 <= maxLength) {
-                    sb.appendLine(it)
+            if (!skipSubtree) {
+                val className = n.className?.toString()
+                val isChromeWidget = className != null && className in IGNORED_WIDGET_CLASSES
+                if (!isChromeWidget) {
+                    val textVal = n.text?.toString()?.trim().orEmpty()
+                    val descVal = n.contentDescription?.toString()?.trim().orEmpty()
+                    if (textVal.isNotEmpty()) {
+                        appendUniqueLines(textVal, sb, seenLines, maxLength)
+                    }
+                    if (descVal.isNotEmpty() && descVal != textVal) {
+                        appendUniqueLines(descVal, sb, seenLines, maxLength)
+                    }
                 }
-            }
-            for (i in 0 until n.childCount) {
-                if (sb.length >= maxLength) break
-                n.getChild(i)?.let { queue.add(it) }
+                for (i in 0 until n.childCount) {
+                    if (sb.length >= maxLength || visited + queue.size >= MAX_VISITED_NODES) break
+                    n.getChild(i)?.let { queue.add(it) }
+                }
             }
             n.recycle()
         }
+        while (queue.isNotEmpty()) {
+            queue.removeFirst().recycle()
+        }
         return sb.toString().trim()
+    }
+
+    private fun appendUniqueLines(
+        text: String,
+        sb: StringBuilder,
+        seenLines: MutableSet<String>,
+        maxLength: Int
+    ) {
+        for (rawLine in text.split('\r', '\n')) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || !seenLines.add(line.lowercase())) continue
+            val remaining = maxLength - sb.length
+            if (remaining <= 0) break
+            if (sb.isNotEmpty()) {
+                if (remaining <= 1) break
+                sb.append('\n')
+            }
+            val spaceLeft = maxLength - sb.length
+            if (line.length <= spaceLeft) {
+                sb.append(line)
+            } else {
+                sb.append(line, 0, spaceLeft)
+                break
+            }
+        }
     }
 
     private fun hash(text: String): String {
@@ -282,9 +320,20 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
     companion object {
         private const val LOW_BATTERY_PCT = 20
+        private const val MAX_VISITED_NODES = 1200
         private const val SCAM_CHANNEL_ID = "sproutshield_scam_warnings"
         private const val SCAM_NOTIFICATION_ID = 4201
         private val REPORT_SEVERITIES = setOf("high", "review")
+        private val IGNORED_WIDGET_CLASSES = setOf(
+            "android.widget.Button",
+            "android.widget.ImageButton",
+            "android.widget.CheckBox",
+            "android.widget.RadioButton",
+            "android.widget.Switch",
+            "android.widget.ToggleButton",
+            "android.widget.SeekBar",
+            "android.widget.TabWidget",
+        )
 
         val BROWSER_PACKAGES = setOf(
             "com.android.chrome",
