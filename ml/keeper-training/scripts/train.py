@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset, DataLoader
 
 from src.config import CATEGORIES, PAD_ID
+from src.device import autocast_context, pin_memory_for, select_device
 from src.model import KeeperModel
 
 
@@ -143,12 +144,13 @@ def main():
     parser.add_argument("--pos_cat_boost", type=float, default=3.5)
     parser.add_argument("--entropy_reg", type=float, default=0.0)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", type=str, default="auto", help="auto|cuda|rocm|directml|mps|cpu")
     args = parser.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device, device_label = select_device(args.device)
 
     print(f"Loading dataset {args.dataset}...")
     data = np.load(args.dataset)
@@ -181,13 +183,14 @@ def main():
     train_ds = FlatTokenDataset(flat_ids, offsets, targets, weights, train_indices)
     val_ds = FlatTokenDataset(flat_ids, offsets, targets, weights, val_indices)
 
-    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, num_workers=0, collate_fn=collate_batch, pin_memory=True)
-    val_loader = DataLoader(val_ds, batch_size=args.batch_size * 2, shuffle=False, num_workers=0, collate_fn=collate_batch, pin_memory=True)
+    use_pin = pin_memory_for(device)
+    train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True, num_workers=0, collate_fn=collate_batch, pin_memory=use_pin)
+    val_loader = DataLoader(val_ds, batch_size=args.batch_size * 2, shuffle=False, num_workers=0, collate_fn=collate_batch, pin_memory=use_pin)
 
     model, warm_started = build_model(args.arch, args.dropout, args.resume_ckpt)
     model = model.to(device)
     n_params = sum(p.numel() for p in model.parameters())
-    print(f"Arch={args.arch} params={n_params:,} warm_started={warm_started} device={device}")
+    print(f"Arch={args.arch} params={n_params:,} warm_started={warm_started} device={device_label}")
 
     # Differential LR: protect multilingual token embeddings when warm-started from Keeper!
     emb_params, other_params = [], []
@@ -203,7 +206,11 @@ def main():
     if emb_params:
         param_groups.append({"params": emb_params, "lr": args.lr * args.emb_lr_mult})
 
-    optimizer = torch.optim.AdamW(param_groups, weight_decay=args.weight_decay, betas=(0.9, 0.98))
+    adamw_kwargs = dict(weight_decay=args.weight_decay, betas=(0.9, 0.98))
+    if device.type == "privateuseone":
+        # DirectML lacks aten::lerp.Scalar_out used by foreach AdamW
+        adamw_kwargs["foreach"] = False
+    optimizer = torch.optim.AdamW(param_groups, **adamw_kwargs)
     total_steps = len(train_loader) * args.epochs
     warmup_steps = max(50, int(0.08 * total_steps))
 
@@ -230,7 +237,7 @@ def main():
             w = w.to(device, non_blocking=True)
 
             optimizer.zero_grad(set_to_none=True)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+            with autocast_context(device):
                 logits = model.forward_logits(input_ids)
                 loss = compute_loss(logits, tgt, w, pos_cat_boost=args.pos_cat_boost, entropy_reg=args.entropy_reg)
             loss.backward()
@@ -251,7 +258,7 @@ def main():
                     input_ids = input_ids.to(device, non_blocking=True)
                     tgt = tgt.to(device, non_blocking=True)
                     w = w.to(device, non_blocking=True)
-                    with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+                    with autocast_context(device):
                         logits = m.forward_logits(input_ids)
                         loss = compute_loss(logits, tgt, w, pos_cat_boost=args.pos_cat_boost)
                     vloss += float(loss.item()) * len(w)
@@ -271,7 +278,8 @@ def main():
 
         if val_best_ep < best_val:
             best_val = val_best_ep
-            best_state = ema.ema.state_dict() if use_ema else model.state_dict()
+            raw_state = ema.ema.state_dict() if use_ema else model.state_dict()
+            best_state = {k: v.detach().cpu() for k, v in raw_state.items()}
             torch.save(
                 {
                     "arch": args.arch,

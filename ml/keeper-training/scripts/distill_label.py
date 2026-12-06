@@ -9,6 +9,7 @@ from tqdm import tqdm
 
 from src.baselines import MiniLMToxicRunner
 from src.config import BOS_ID, CAT2ID, CATEGORIES, LEVEL2ID, MAX_TOKENS
+from src.device import autocast_context, select_device
 from src.lan_llm import AsyncLanLLM, ENDPOINT_77, MODEL_GLM
 from src.model import KeeperModel
 
@@ -30,7 +31,8 @@ ALL_NONE = np.tile(sharp_dist(0), (len(CATEGORIES), 1))  # [13, 4]
 
 @torch.no_grad()
 def score_with_keeper_gpu(texts: list[str], batch_size: int = 512) -> np.ndarray:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device, device_label = select_device()
+    print(f"Scoring with Keeper-FP32 on {device_label}...")
     model = KeeperModel.from_keeper_onnx("baselines/lighthouse-keeper/keeper-fp32.onnx", dropout=0.0).to(device).eval()
     sp = spm.SentencePieceProcessor(model_file="baselines/lighthouse-keeper/keeper.spm")
 
@@ -47,7 +49,7 @@ def score_with_keeper_gpu(texts: list[str], batch_size: int = 512) -> np.ndarray
             ids = encoded[j]
             arr[r, : len(ids)] = ids
         inp = torch.from_numpy(arr).to(device, non_blocking=True)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        with autocast_context(device):
             probs = model(inp)
         out[batch_idx] = probs.float().cpu().numpy()
     return out
