@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -120,7 +120,7 @@ def acknowledge_alert(
     if not alert:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Alert not found")
 
-    alert.acknowledged_at = datetime.now()
+    alert.acknowledged_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
     return {"id": alert.id, "acknowledged_at": alert.acknowledged_at.isoformat()}
 
@@ -144,7 +144,7 @@ def bulk_acknowledge_alerts(
     if payload and payload.alert_ids:
         query = query.filter(Alert.id.in_(payload.alert_ids))
 
-    now = datetime.now()
+    now = datetime.now(UTC).replace(tzinfo=None)
     updated = query.update({Alert.acknowledged_at: now}, synchronize_session=False)
     db.commit()
     return {"updated": updated}
