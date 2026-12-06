@@ -11,6 +11,7 @@ from datasets import load_dataset
 from tqdm import tqdm
 
 from src.config import BOS_ID, CAT2ID, CATEGORIES, LEVEL2ID, MAX_TOKENS
+from src.device import autocast_context, select_device
 from src.lan_llm import AsyncLanLLM, ENDPOINT_77, MODEL_GLM
 from src.model import KeeperModel
 
@@ -41,7 +42,8 @@ JUDGE_SYSTEM = (
 
 @torch.no_grad()
 def score_ckpt_gpu(ckpt_path: str, texts: list[str], batch_size: int = 512) -> np.ndarray:
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device, device_label = select_device()
+    print(f"Scanning with checkpoint on {device_label}...")
     state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
     model = KeeperModel(
         d_model=state["d_model"],
@@ -66,7 +68,7 @@ def score_ckpt_gpu(ckpt_path: str, texts: list[str], batch_size: int = 512) -> n
             ids = encoded[j]
             arr[r, : len(ids)] = ids
         inp = torch.from_numpy(arr).to(device, non_blocking=True)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        with autocast_context(device):
             probs = model(inp)
         out[b_idx] = probs.float().cpu().numpy()
     return out

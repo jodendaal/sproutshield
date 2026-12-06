@@ -56,6 +56,15 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+### GPU / Accelerator Auto-Selection (NVIDIA, AMD, Apple Silicon, CPU)
+All training and scoring scripts auto-select the best accelerator via `src/device.py` (`CUDA / AMD ROCm → Windows DirectML → Apple MPS → CPU`), or you can override with `--device <name>` or `KEEPER_DEVICE=<name>`:
+
+- **AMD GPU on Windows:** `pip install torch-directml` (auto-detected as `directml`).
+- **AMD GPU on Linux / WSL2 Ubuntu:** Install PyTorch with ROCm (`pip install torch --index-url https://download.pytorch.org/whl/rocm6.2`; auto-detected as `rocm`).
+- **NVIDIA GPU (Windows / Linux / WSL2):** Install PyTorch with CUDA (`pip install torch --index-url https://download.pytorch.org/whl/cu124`; auto-detected as `cuda`).
+- **Apple Silicon Mac:** Standard PyTorch (`mps` auto-detected).
+- **CPU only:** Works out of the box for small fine-tunes and ONNX export.
+
 If you want to run the baseline teachers (`Keeper-FP32` and `MiniLMv2-toxic-jigsaw-onnx`) for distillation or benchmarking, download them once into `baselines/`:
 ```bash
 python -c "
