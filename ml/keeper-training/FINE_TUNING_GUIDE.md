@@ -169,3 +169,35 @@ from src.model import KeeperModel
 model = KeeperModel.from_keeper_onnx("weights/keeper-fp32.onnx")
 ```
 You can also experiment with function-preserving depth expansion (`model.expand_depth_llama_pro(6)`) if you want a 6-layer (~10.1 MB INT8) variant.
+
+---
+
+## 6. Reproducing Keeper v1.1 & Iterating with Debug Log Feedback
+
+1. **Build the v1.1 leak-free dataset (53.4k rows, PAN12 + SuicideWatch + DailyDialog/EmpatheticDialogues/PersonaChat hard negatives + 764/Com & bank-PIN slices):**
+   ```bash
+   PYTHONPATH=. python scripts/build_v1_1_dataset.py
+   ```
+2. **Convert exported Windows Debug Log feedback (`feedback.jsonl`) into `--extra_npz`:**
+   ```bash
+   PYTHONPATH=. python scripts/feedback_to_npz.py \
+     --input "$LOCALAPPDATA/SproutShield/child-windows/feedback.jsonl" \
+     --out data/processed/user_feedback.npz
+   ```
+3. **Fine-tune from v1.1 FP32 (`weights/sproutshield_keeper_v1_1_fp32.pt`) and export:**
+   > **Windows DirectML note:** Pass `--dropout 0.0` when training on `torch-directml` to avoid a known DirectML dropout-backward divergence bug.
+   ```bash
+   PYTHONPATH=. python scripts/train.py \
+     --arch 4l-256 \
+     --resume_ckpt weights/sproutshield_keeper_v1_1_fp32.pt \
+     --dataset data/processed/v1_1_dataset.npz \
+     --extra_npz data/processed/user_feedback.npz \
+     --extra_repeat 4 \
+     --out_dir checkpoints/v1_2 \
+     --epochs 3 --lr 3e-5 --emb_lr_mult 0.06 --pos_cat_boost 3.4 --dropout 0.0
+
+   PYTHONPATH=. python scripts/export_onnx.py \
+     --ckpt checkpoints/v1_2/best.pt \
+     --out_fp32 exports/keeper_v1_2_fp32.onnx \
+     --out_int8 exports/keeper_v1_2_int8.onnx
+   ```
