@@ -21,6 +21,7 @@ def export_checkpoint(ckpt_path: str, out_fp32: str, out_int8: str, temperature:
         dim_feedforward=state["dim_feedforward"],
         num_layers=state["num_layers"],
         dropout=0.0,
+        pool_type=state.get("pool_type", "mean"),
     )
     model.load_state_dict(state["model"])
     if temperature != 1.0:

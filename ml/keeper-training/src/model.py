@@ -82,8 +82,11 @@ class KeeperModel(nn.Module):
         num_categories: int = len(CATEGORIES),
         num_levels: int = len(LEVELS),
         dropout: float = 0.1,
+        pool_type: str = "mean",
     ):
         super().__init__()
+        if pool_type not in ("mean", "attn"):
+            raise ValueError(f"Unknown pool_type: {pool_type}")
         self.vocab_size = vocab_size
         self.max_tokens = max_tokens
         self.d_model = d_model
@@ -92,6 +95,7 @@ class KeeperModel(nn.Module):
         self.num_layers = num_layers
         self.num_categories = num_categories
         self.num_levels = num_levels
+        self.pool_type = pool_type
 
         self.tok = nn.Embedding(vocab_size, d_model, padding_idx=PAD_ID)
         self.pos = nn.Embedding(max_tokens, d_model)
@@ -100,6 +104,12 @@ class KeeperModel(nn.Module):
             [KeeperEncoderLayer(d_model, nhead, dim_feedforward, dropout) for _ in range(num_layers)]
         )
         self.out_norm = nn.LayerNorm(d_model, eps=1e-5)
+        if pool_type == "attn":
+            self.pool_attn = nn.Linear(d_model, 1)
+            self.pool_out = nn.Linear(d_model, d_model)
+            # Zero-init residual projection so warm-started checkpoints preserve step-0 behavior.
+            nn.init.zeros_(self.pool_out.weight)
+            nn.init.zeros_(self.pool_out.bias)
         self.head = nn.Linear(d_model, num_categories * num_levels)
         self.dropout = nn.Dropout(dropout)
 
@@ -112,8 +122,15 @@ class KeeperModel(nn.Module):
         for layer in self.layers:
             x = layer(x, valid_mask)
         mask_f = valid_mask.unsqueeze(-1).to(x.dtype)
-        pooled = (x * mask_f).sum(dim=1) / mask_f.sum(dim=1).clamp(min=1.0)
-        return self.out_norm(pooled)
+        mean_pooled = (x * mask_f).sum(dim=1) / mask_f.sum(dim=1).clamp(min=1.0)
+        if self.pool_type == "attn":
+            scores = self.pool_attn(x).squeeze(-1)
+            scores = scores.masked_fill(~valid_mask, -1e4)
+            attn_w = torch.softmax(scores, dim=1).unsqueeze(-1)
+            attn_pooled = (x * attn_w).sum(dim=1)
+            pooled = mean_pooled + self.pool_out(attn_pooled)
+            return self.out_norm(pooled)
+        return self.out_norm(mean_pooled)
 
     def forward_logits(self, input_ids: torch.Tensor) -> torch.Tensor:
         pooled = self.encode_pooled(input_ids)
@@ -125,7 +142,7 @@ class KeeperModel(nn.Module):
         return F.softmax(logits, dim=-1)
 
     @classmethod
-    def from_keeper_onnx(cls, onnx_path: str, dropout: float = 0.1) -> "KeeperModel":
+    def from_keeper_onnx(cls, onnx_path: str, dropout: float = 0.1, pool_type: str = "mean") -> "KeeperModel":
         """Load exact FP32 weights from Prosperitytech/lighthouse-keeper keeper-fp32.onnx."""
         m = onnx.load(onnx_path)
         inits = {i.name: numpy_helper.to_array(i).copy() for i in m.graph.initializer}
@@ -146,6 +163,7 @@ class KeeperModel(nn.Module):
             dim_feedforward=inits["m.enc.layers.0.linear1.bias"].shape[0],
             num_layers=4,
             dropout=dropout,
+            pool_type=pool_type,
         )
 
         with torch.no_grad():
@@ -183,9 +201,10 @@ class KeeperModel(nn.Module):
 
         return model
 
-    def expand_depth_llama_pro(self, new_num_layers: int = 6) -> "KeeperModel":
+    def expand_depth_llama_pro(self, new_num_layers: int = 6, pool_type: str | None = None) -> "KeeperModel":
         """Function-preserving depth expansion (LLaMA-Pro style): interleaves zero-init residual layers."""
         assert new_num_layers >= self.num_layers
+        target_pool = pool_type or self.pool_type
         expanded = KeeperModel(
             vocab_size=self.vocab_size,
             max_tokens=self.max_tokens,
@@ -196,6 +215,7 @@ class KeeperModel(nn.Module):
             num_categories=self.num_categories,
             num_levels=self.num_levels,
             dropout=self.dropout.p,
+            pool_type=target_pool,
         )
         with torch.no_grad():
             expanded.tok.weight.copy_(self.tok.weight)
@@ -203,6 +223,9 @@ class KeeperModel(nn.Module):
             expanded.norm.load_state_dict(self.norm.state_dict())
             expanded.out_norm.load_state_dict(self.out_norm.state_dict())
             expanded.head.load_state_dict(self.head.state_dict())
+            if self.pool_type == "attn" and target_pool == "attn":
+                expanded.pool_attn.load_state_dict(self.pool_attn.state_dict())
+                expanded.pool_out.load_state_dict(self.pool_out.state_dict())
 
             # Place original 4 layers + zero-init copies at the top (or interleaved)
             # For 4 -> 6: [L0, L1, L2, L2_copy_zero, L3, L3_copy_zero]
