@@ -16,6 +16,7 @@ class SelectableTextRiskAnalyzer(
     private var currentProfile: String = STANDARD_PROFILE
     private var currentAnalyzer: ITextRiskAnalyzer = standardAnalyzer
     private var currentMinRisk: Float = LighthouseConfig.DEFAULT_MIN_RISK
+    private var currentAlertThreshold: Float? = null
 
     val activeProfile: String
         @Synchronized get() = currentProfile
@@ -31,6 +32,14 @@ class SelectableTextRiskAnalyzer(
             currentAnalyzer.minRisk = clamped
         }
 
+    var alertThreshold: Float?
+        @Synchronized get() = currentAlertThreshold
+        @Synchronized set(value) {
+            val clamped = value?.coerceIn(0f, 1f)
+            currentAlertThreshold = clamped
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = clamped
+        }
+
     @Synchronized
     fun selectProfile(profileId: String?): Boolean {
         val normalized = profileId?.trim()?.lowercase().orEmpty().ifEmpty { STANDARD_PROFILE }
@@ -40,6 +49,7 @@ class SelectableTextRiskAnalyzer(
             currentProfile = STANDARD_PROFILE
             currentAnalyzer = standardAnalyzer
             currentAnalyzer.minRisk = currentMinRisk
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
             return true
         }
 
@@ -55,12 +65,14 @@ class SelectableTextRiskAnalyzer(
             currentProfile = STANDARD_PROFILE
             currentAnalyzer = standardAnalyzer
             currentAnalyzer.minRisk = currentMinRisk
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
             return false
         }
 
         currentProfile = normalized
         currentAnalyzer = candidate
         currentAnalyzer.minRisk = currentMinRisk
+        (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
         return true
     }
 

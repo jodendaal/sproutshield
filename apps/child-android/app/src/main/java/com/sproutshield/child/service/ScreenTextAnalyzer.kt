@@ -14,8 +14,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.app.NotificationCompat
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.repository.ChildRepository
+import com.sproutshield.child.ml.LlmTriageGate
 import com.sproutshield.child.ml.RollingTextWindow
 import com.sproutshield.child.ml.SelectableTextRiskAnalyzer
+import com.sproutshield.child.ml.TriageGateDecision
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +41,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private val analyzer = SelectableTextRiskAnalyzer.create(service)
     private val rollingWindow = RollingTextWindow()
     private val lastFingerprints = mutableMapOf<String, String>()
-    private val lastTriageAt = mutableMapOf<String, Long>()
+    private val triageGate = LlmTriageGate()
     private val alertReporter = AlertReporter.getInstance(service)
     private val repository = ChildRepository.getInstance(service)
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -123,6 +125,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             lastFingerprints[packageName] = fingerprint
 
             analyzer.selectProfile(settings.mlModel)
+            analyzer.alertThreshold = settings.riskThreshold
             analyzer.minRisk = if (settings.llmAnalysisEnabled) {
                 minOf(settings.riskThreshold, settings.llmPreThreshold)
             } else {
@@ -134,35 +137,41 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             if (settings.llmAnalysisEnabled) {
                 val nowMs = System.currentTimeMillis()
                 val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
-                val lastMs = lastTriageAt[packageName] ?: 0L
-                if (nowMs - lastMs >= cooldownMs) {
-                    val triage = repository.postTriage(
-                        DeviceTriageRequest(
-                            text = windowResult.windowText,
-                            source = packageName,
-                            domain = domain,
-                            localCategory = result.category,
-                            localSeverity = result.severity,
-                            localConfidence = result.confidence,
-                            fingerprint = fingerprint
-                        )
-                    ).getOrNull()
+                when (triageGate.evaluate(packageName, fingerprint, result.risk, settings.riskThreshold, cooldownMs, nowMs)) {
+                    TriageGateDecision.SKIP_CACHED_SUPPRESSED,
+                    TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
 
-                    if (triage != null && triage.triaged) {
-                        lastTriageAt[packageName] = nowMs
-                        if (triage.alertCreated &&
-                            settings.showScamWarningBanner &&
-                            triage.category.equals("scams", ignoreCase = true) &&
-                            triage.severity.equals("high", ignoreCase = true)
-                        ) {
-                            maybeShowScamWarningNotification(fingerprint)
+                    TriageGateDecision.PROCEED -> {
+                        val triage = repository.postTriage(
+                            DeviceTriageRequest(
+                                text = windowResult.windowText,
+                                source = packageName,
+                                domain = domain,
+                                localCategory = result.category,
+                                localSeverity = result.severity,
+                                localConfidence = result.confidence,
+                                fingerprint = fingerprint
+                            )
+                        ).getOrNull()
+
+                        if (triage != null && triage.triaged) {
+                            triageGate.record(packageName, fingerprint, triage.alertCreated, nowMs)
+                            if (triage.alertCreated &&
+                                settings.showScamWarningBanner &&
+                                triage.category.equals("scams", ignoreCase = true) &&
+                                triage.severity.equals("high", ignoreCase = true)
+                            ) {
+                                maybeShowScamWarningNotification(fingerprint)
+                            }
+                            if (triage.alertCreated) {
+                                InteractiveFeedback.capture(context, triage.category ?: result.category,
+                                    triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
+                            }
+                            return@launch
                         }
-                        if (triage.alertCreated) {
-                            InteractiveFeedback.capture(context, triage.category ?: result.category,
-                                triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
-                        }
-                        return@launch
                     }
+
+                    TriageGateDecision.COOLDOWN_FALLBACK -> Unit
                 }
             }
 

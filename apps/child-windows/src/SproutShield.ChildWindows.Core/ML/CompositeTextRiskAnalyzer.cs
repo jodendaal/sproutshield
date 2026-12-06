@@ -7,8 +7,11 @@ namespace SproutShield.ChildWindows.Core.ML;
 /// </summary>
 public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
 {
+    private const float RiskDominanceMargin = 0.12f;
+
     private readonly IReadOnlyList<ITextRiskAnalyzer> _analyzers;
     private float _minRisk = LighthouseConfig.DefaultMinRisk;
+    private float? _alertThreshold;
 
     public CompositeTextRiskAnalyzer(IEnumerable<ITextRiskAnalyzer> analyzers)
     {
@@ -28,6 +31,16 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             foreach (var analyzer in _analyzers)
                 analyzer.MinRisk = _minRisk;
         }
+    }
+
+    /// <summary>
+    /// Optional local alert threshold (e.g. 0.80) used when <see cref="MinRisk"/> is lowered
+    /// for LLM pre-screening so sub-threshold hints cannot shadow actionable threats.
+    /// </summary>
+    public float? AlertThreshold
+    {
+        get => _alertThreshold;
+        set => _alertThreshold = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
     }
 
     private const int MaxIndividualLinesToScore = 10;
@@ -150,12 +163,21 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private static int CountWords(string text) =>
         text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
 
-    private static bool IsHigherPriority(RiskResult candidate, RiskResult current)
+    private bool IsHigherPriority(RiskResult candidate, RiskResult current)
     {
+        float actionable = Math.Max(_minRisk, _alertThreshold ?? _minRisk);
+        bool candActionable = candidate.Risk >= actionable;
+        bool currActionable = current.Risk >= actionable;
+        if (candActionable != currActionable)
+            return candActionable;
+
         int candLevel = SeverityRank(candidate.Severity);
         int currLevel = SeverityRank(current.Severity);
         if (candLevel != currLevel)
             return candLevel > currLevel;
+
+        if (Math.Abs(candidate.Risk - current.Risk) > RiskDominanceMargin)
+            return candidate.Risk > current.Risk;
 
         int candPriority = CategoryPriority(candidate.Category);
         int currPriority = CategoryPriority(current.Category);

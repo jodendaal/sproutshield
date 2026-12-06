@@ -29,7 +29,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     private readonly DispatcherTimer _timer;
     private readonly RollingTextWindow _rollingWindow = new();
     private readonly Dictionary<string, string> _lastFingerprints = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, DateTimeOffset> _lastTriageAt = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LlmTriageGate _triageGate = new();
 
     private int _ticksUntilPolicySync;
     private Policy _policy = new();
@@ -158,16 +158,24 @@ public sealed class TrayScreenTextWorker : IDisposable
                     continue;
                 }
 
+                string? fallbackReason = null;
                 if (ml.LlmAnalysisEnabled)
                 {
-                    var handled = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint, activeProfile);
-                    if (handled)
+                    var outcome = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint, activeProfile);
+                    if (outcome == LlmOutcome.Handled)
                         continue;
+                    if (outcome == LlmOutcome.CooldownFallback)
+                        fallbackReason = "LLM cooldown active";
+                    else if (outcome == LlmOutcome.UnavailableFallback)
+                        fallbackReason = "LLM unavailable/timed out";
                 }
 
                 if (!ShouldAlertLocally(result, ml.RiskThreshold))
                 {
-                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, "Below local alert threshold (LLM unavailable/cooldown)", activeProfile);
+                    var detail = fallbackReason is null
+                        ? "Below local alert threshold"
+                        : $"Below local alert threshold ({fallbackReason})";
+                    _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, false, detail, activeProfile);
                     continue;
                 }
 
@@ -323,6 +331,10 @@ public sealed class TrayScreenTextWorker : IDisposable
                 _analyzer.MinRisk = policy.MlSettings.LlmAnalysisEnabled
                     ? Math.Min(policy.MlSettings.RiskThreshold, policy.MlSettings.LlmPreThreshold)
                     : policy.MlSettings.RiskThreshold;
+                if (_analyzer is SelectableTextRiskAnalyzer selThresh)
+                    selThresh.AlertThreshold = policy.MlSettings.RiskThreshold;
+                else if (_analyzer is CompositeTextRiskAnalyzer compThresh)
+                    compThresh.AlertThreshold = policy.MlSettings.RiskThreshold;
             }
         }
         catch (Exception ex)
@@ -334,7 +346,14 @@ public sealed class TrayScreenTextWorker : IDisposable
     public static bool ShouldAlertLocally(RiskResult result, float riskThreshold) =>
         result.Severity is "high" or "review" && result.Risk >= riskThreshold;
 
-    private async Task<bool> TryEscalateToLlmAsync(
+    private enum LlmOutcome
+    {
+        Handled,
+        CooldownFallback,
+        UnavailableFallback,
+    }
+
+    private async Task<LlmOutcome> TryEscalateToLlmAsync(
         MlSettings ml,
         TextSnapshot snapshot,
         string windowText,
@@ -344,16 +363,25 @@ public sealed class TrayScreenTextWorker : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
-        if (_lastTriageAt.TryGetValue(snapshot.Source, out var lastAt) && now - lastAt < cooldown)
+        var decision = _triageGate.Evaluate(snapshot.Source, fingerprint, localResult.Risk, ml.RiskThreshold, cooldown, now);
+        if (decision == TriageGateDecision.SkipCachedSuppressed)
         {
-            // Do not swallow high-confidence threats during cooldown; let OnTickAsync apply the RiskThreshold fallback.
-            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, "LLM cooldown active — falling back to local ML threshold", activeProfile);
-            return false;
+            _debugLog.Log(snapshot.Source, windowText, localResult.Category, "low", localResult.Confidence, localResult.Ms, false, $"Suppressed by cached LLM triage; fingerprint={fingerprint}", activeProfile);
+            return LlmOutcome.Handled;
+        }
+        if (decision == TriageGateDecision.SkipCachedAlerted)
+        {
+            _debugLog.Log(snapshot.Source, windowText, localResult.Category, localResult.Severity, localResult.Confidence, localResult.Ms, false, $"Alert already sent recently; fingerprint={fingerprint}", activeProfile);
+            return LlmOutcome.Handled;
+        }
+        if (decision == TriageGateDecision.CooldownFallback)
+        {
+            return LlmOutcome.CooldownFallback;
         }
 
         var credentials = await _credentialStore.LoadAsync();
         if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
-            return false;
+            return LlmOutcome.UnavailableFallback;
 
         _apiClient.SetAccessToken(credentials.AccessToken);
 
@@ -372,20 +400,10 @@ public sealed class TrayScreenTextWorker : IDisposable
 
         if (triage is null || !triage.Triaged)
         {
-            _debugLog.Log(
-                snapshot.Source,
-                windowText,
-                localResult.Category,
-                localResult.Severity,
-                localResult.Confidence,
-                localResult.Ms,
-                false,
-                $"LLM triage unavailable/timed out — falling back to local ML; fingerprint={fingerprint}",
-                activeProfile);
-            return false;
+            return LlmOutcome.UnavailableFallback;
         }
 
-        _lastTriageAt[snapshot.Source] = now;
+        _triageGate.Record(snapshot.Source, fingerprint, triage.AlertCreated, now);
 
         if (triage.AlertCreated)
         {
@@ -406,7 +424,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                 true,
                 $"LLM triage alert created (id={triage.AlertId}); fingerprint={fingerprint}",
                 activeProfile);
-            return true;
+            return LlmOutcome.Handled;
         }
 
         _debugLog.Log(
@@ -419,6 +437,6 @@ public sealed class TrayScreenTextWorker : IDisposable
             false,
             $"Suppressed by LLM triage; fingerprint={fingerprint}",
             activeProfile);
-        return true;
+        return LlmOutcome.Handled;
     }
 }

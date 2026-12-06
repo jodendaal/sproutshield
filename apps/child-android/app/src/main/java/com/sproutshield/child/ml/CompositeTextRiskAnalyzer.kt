@@ -20,6 +20,15 @@ class CompositeTextRiskAnalyzer(
             analyzers.forEach { it.minRisk = clamped }
         }
 
+    /**
+     * Optional local alert threshold (e.g. 0.80) used when [minRisk] is lowered
+     * for LLM pre-screening so sub-threshold hints cannot shadow actionable threats.
+     */
+    var alertThreshold: Float? = null
+        set(value) {
+            field = value?.coerceIn(0f, 1f)
+        }
+
     override fun analyze(text: String): RiskResult? {
         if (analyzers.isEmpty() || text.isBlank()) return null
 
@@ -104,9 +113,18 @@ class CompositeTextRiskAnalyzer(
         text.split(Regex("\\s+")).count { it.isNotBlank() }
 
     private fun isHigherPriority(candidate: RiskResult, current: RiskResult): Boolean {
+        val actionable = maxOf(minRisk, alertThreshold ?: minRisk)
+        val candActionable = candidate.risk >= actionable
+        val currActionable = current.risk >= actionable
+        if (candActionable != currActionable) return candActionable
+
         val candLevel = severityRank(candidate.severity)
         val currLevel = severityRank(current.severity)
         if (candLevel != currLevel) return candLevel > currLevel
+
+        if (kotlin.math.abs(candidate.risk - current.risk) > RISK_DOMINANCE_MARGIN) {
+            return candidate.risk > current.risk
+        }
 
         val candPriority = categoryPriority(candidate.category)
         val currPriority = categoryPriority(current.category)
@@ -128,6 +146,7 @@ class CompositeTextRiskAnalyzer(
     }
 
     companion object {
+        private const val RISK_DOMINANCE_MARGIN = 0.12f
         private const val MAX_INDIVIDUAL_LINES = 10
         private const val MAX_SLIDING_PAIRS = 6
         private const val TAIL_CONTEXT_CHARS = 900
