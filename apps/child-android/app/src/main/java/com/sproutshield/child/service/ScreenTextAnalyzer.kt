@@ -48,6 +48,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
     private var lastAnalyzedAt = 0L
     private var lastScamWarningAt = 0L
+    private var lastScamWarningFingerprint: String? = null
     private var screenOn = true
     private var lowBattery = false
 
@@ -157,7 +158,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                         triage.category.equals("scams", ignoreCase = true) &&
                         triage.severity.equals("high", ignoreCase = true)
                     ) {
-                        maybeShowScamWarningNotification()
+                        maybeShowScamWarningNotification(fingerprint)
                     }
                     return@launch
                 }
@@ -184,15 +185,17 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 result.category.equals("scams", ignoreCase = true) &&
                 result.severity.equals("high", ignoreCase = true)
             ) {
-                maybeShowScamWarningNotification()
+                maybeShowScamWarningNotification(fingerprint)
             }
         }
     }
 
-    private fun maybeShowScamWarningNotification() {
+    private fun maybeShowScamWarningNotification(fingerprint: String) {
         val now = System.currentTimeMillis()
-        if (now - lastScamWarningAt < 2 * 60 * 1000L) return
+        val cooldownMs = if (lastScamWarningFingerprint == fingerprint) 15 * 60 * 1000L else 2 * 60 * 1000L
+        if (now - lastScamWarningAt < cooldownMs) return
         lastScamWarningAt = now
+        lastScamWarningFingerprint = fingerprint
 
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -207,7 +210,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
             val notification = NotificationCompat.Builder(context, SCAM_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
-                .setContentTitle("Possible Scam Detected")
+                .setContentTitle("SproutShield · Scam Shield Warning")
                 .setContentText("Do not send money, share bank details, or install remote-access apps. Check with family first.")
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
@@ -217,6 +220,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     )
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .build()
 

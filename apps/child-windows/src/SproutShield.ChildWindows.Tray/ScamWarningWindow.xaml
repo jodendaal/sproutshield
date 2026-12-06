@@ -1,0 +1,76 @@
+<Window x:Class="SproutShield.ChildWindows.Tray.ScamWarningWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SproutShield — Scam Shield Warning"
+        Width="480" SizeToContent="Height"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="True"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/sproutshield.ico"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI">
+    <Border BorderBrush="#CBD5E1" BorderThickness="1">
+        <StackPanel>
+            <!-- Branded SproutShield Header -->
+            <Border Background="#0F766E" Padding="20,14">
+                <DockPanel LastChildFill="True">
+                    <Image Source="pack://application:,,,/Assets/sproutshield.ico"
+                           Width="32" Height="32" Margin="0,0,12,0" DockPanel.Dock="Left"
+                           VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="SproutShield · Scam Shield"
+                                   FontSize="16" FontWeight="Bold" Foreground="White"/>
+                        <TextBlock Text="Protected by your family's SproutShield safety agent"
+                                   FontSize="12" Foreground="#CCFBF1" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Warning Banner -->
+            <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="0,0,0,1" Padding="20,12">
+                <StackPanel>
+                    <TextBlock Text="Possible scam detected on your screen"
+                               FontSize="14.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                    <TextBlock x:Name="SourceText"
+                               FontSize="12.5" Foreground="#B45309" Margin="0,2,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Clear, Calm Guidance -->
+            <StackPanel Margin="20,16,20,12">
+                <TextBlock Text="Before you reply, click any links, or take action:"
+                           FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,8"/>
+
+                <StackPanel Margin="4,0,0,0">
+                    <TextBlock Text="• Do NOT share bank details, PINs, passwords, or one-time passcodes."
+                               FontSize="13" Foreground="#374151" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock Text="• Do NOT send money, buy gift cards, or move funds to a 'safe account'."
+                               FontSize="13" Foreground="#374151" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock Text="• Do NOT install remote-access apps (such as AnyDesk or TeamViewer)."
+                               FontSize="13" Foreground="#374151" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <TextBlock Text="• Pause and check with a trusted family member first."
+                               FontSize="13" FontWeight="SemiBold" Foreground="#0F766E" TextWrapping="Wrap"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Footer & Dismiss -->
+            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+                <DockPanel LastChildFill="False">
+                    <TextBlock Text="On-device check · Raw screen text is never stored"
+                               FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"
+                               DockPanel.Dock="Left"/>
+                    <Button Content="I understand — Dismiss"
+                            DockPanel.Dock="Right"
+                            Padding="16,8"
+                            Background="#0F766E" Foreground="White"
+                            BorderBrush="#0F766E" BorderThickness="1"
+                            FontWeight="SemiBold" Cursor="Hand"
+                            IsDefault="True" IsCancel="True"
+                            Click="DismissButton_Click"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

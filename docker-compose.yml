@@ -9,7 +9,7 @@ services:
       context: ./services/server
       dockerfile: Dockerfile
       args:
-        - VERSION=${VERSION:-0.1.73}
+        - VERSION=${VERSION:-0.1.74}
     container_name: sproutshield-server
     restart: unless-stopped
     ports:
