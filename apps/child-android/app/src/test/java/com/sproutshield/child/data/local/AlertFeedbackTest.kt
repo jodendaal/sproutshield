@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AlertFeedbackTest {
+    @Test fun repeatedFullTextIsNotPromptedAgainButDistinctSuffixesAndTextlessAlertsAreAllowed() {
+        val prefix = "x".repeat(512)
+        val key = AlertFeedback.digest("$prefix first")
+        val saved = example(prefix).copy(textDigest = key).rate("false_positive", null)!!
+        assertTrue(AlertFeedback.alreadyCaptured(listOf(saved), AlertFeedback.digest("$prefix\n FIRST ")))
+        assertFalse(AlertFeedback.alreadyCaptured(listOf(saved), AlertFeedback.digest("$prefix second")))
+        assertFalse(AlertFeedback.alreadyCaptured(listOf(example("")), AlertFeedback.digest("")))
+        assertTrue(AlertFeedback.alreadyCaptured(listOf(example("Older record")), AlertFeedback.digest("older RECORD")))
+        assertFalse(AlertFeedback.jsonLines(listOf(saved)).contains("textDigest"))
+    }
+
     private fun example(text: String = "a \"quoted\" line\nand another") =
         AlertFeedback(Category = "scams", Severity = "review", TextPreview = text)
 

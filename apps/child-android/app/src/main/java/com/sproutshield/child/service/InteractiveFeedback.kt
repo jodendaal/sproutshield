@@ -27,8 +27,11 @@ internal object InteractiveFeedback {
         try {
             val storage = SecureStorage.getInstance(context)
             if (!storage.feedbackEnabled) return
-            val entry = AlertFeedback(Category = category, Severity = severity, TextPreview = text.orEmpty().take(512), AlertId = alertId)
             val previous = storage.feedbackEntries
+            val key = AlertFeedback.digest(text.orEmpty())
+            if (AlertFeedback.alreadyCaptured(previous, key)) return
+            val entry = AlertFeedback(Category = category, Severity = severity, TextPreview = text.orEmpty().take(512),
+                AlertId = alertId, textDigest = key)
             val updated = AlertFeedback.upsert(previous, entry)
             storage.feedbackEntries = updated
             revision.value++

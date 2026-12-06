@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Win32;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.ML;
@@ -25,6 +26,7 @@ public partial class App : Application
 
     private NotifyIcon? _notifyIcon;
     private FeedbackPromptWindow? _feedbackPrompt;
+    private ToolStripMenuItem? _interactiveItem;
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showSettingsEvent;
     private CancellationTokenSource? _signalCts;
@@ -215,6 +217,7 @@ public partial class App : Application
         _showSettingsEvent?.Dispose();
         if (Services is not null)
         {
+            SystemEvents.SessionSwitch -= OnFeedbackSessionSwitch;
             Services.GetRequiredService<DebugLogService>().AlertForReview -= ShowFeedbackPrompt;
             Services.GetRequiredService<AppUsageTracker>().Dispose();
             Services.GetRequiredService<TrayScreenTextWorker>().Dispose();
@@ -273,7 +276,8 @@ public partial class App : Application
 
         contextMenu.Items.Add(debugWindowItem);
         contextMenu.Items.Add(debugModeItem);
-        var interactiveItem = new ToolStripMenuItem("Interactive debug: rate alerts");
+        var interactiveItem = _interactiveItem = new ToolStripMenuItem("Interactive debug: rate alerts");
+        SystemEvents.SessionSwitch += OnFeedbackSessionSwitch;
         interactiveItem.Click += (_, _) =>
         {
             if (!VerifyParentPinIfSet("change interactive debug mode"))
@@ -282,7 +286,7 @@ public partial class App : Application
             if (!interactiveItem.Checked)
             {
                 if (System.Windows.MessageBox.Show(
-                    "Show a review prompt for each new screen-text alert until the tray app exits? Saving a rating stores the captured text on this PC. This does not enable full debug logging.",
+                    "Allow anyone using this unlocked Windows session to review alerts without re-entering the parent PIN? Locking Windows or exiting the tray ends this mode. Saving a rating stores the captured text on this PC.",
                     "Interactive debug", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
                     return;
                 log.AlertForReview += ShowFeedbackPrompt;
@@ -290,9 +294,7 @@ public partial class App : Application
             }
             else
             {
-                log.AlertForReview -= ShowFeedbackPrompt;
-                interactiveItem.Checked = false;
-                _feedbackPrompt?.Close();
+                EndFeedbackSession();
             }
         };
         contextMenu.Items.Add(interactiveItem);
@@ -301,6 +303,22 @@ public partial class App : Application
 
         _notifyIcon.ContextMenuStrip = contextMenu;
         _notifyIcon.DoubleClick += (_, _) => ShowUsageWindow();
+    }
+
+    private void OnFeedbackSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or
+            SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect)
+            Dispatcher.InvokeAsync(EndFeedbackSession, System.Windows.Threading.DispatcherPriority.Send);
+    }
+
+    private void EndFeedbackSession()
+    {
+        if (_interactiveItem?.Checked != true)
+            return;
+        Services.GetRequiredService<DebugLogService>().AlertForReview -= ShowFeedbackPrompt;
+        _interactiveItem.Checked = false;
+        _feedbackPrompt?.Close();
     }
 
     private void ShowFeedbackPrompt(DebugLogEntry entry)

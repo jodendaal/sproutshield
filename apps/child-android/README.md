@@ -133,7 +133,7 @@ requested per sent, offline-queued, or triage-created alert; suppressed results
 and queue retries do not prompt. No source text, category, or app name is put in
 the notification. The debug channel requests secret lock-screen visibility.
 
-Tap the notification, unlock Parent Settings if prompted, choose a rating and
+Changing the mode (on or off) requires the parent PIN if one is configured. Tapping a notification opens only that pending alert, without unlocking Parent Settings or asking for the PIN again. Choose a rating and
 tap **Save rating**. Use **Review feedback** to reopen entries, including when
 notifications are denied, dismissed, or grouped by Android. Supported tags:
 `true_positive`, `false_positive`, `ui_noise`, `wrong_category`, and
@@ -150,6 +150,8 @@ and `TextPreview` fields. Non-text alerts (policy blocks, tamper, the test
 button) are rateable but have no training text and the importer skips them.
 Feedback is not uploaded automatically and does not alter the normal alert or
 triage policy.
+
+Use **Correct alert** or **Actually safe** to save a rating immediately for classifier alerts. Close without rating to skip. While an entry is retained, the same analyzed text (ignoring case and whitespace) does not produce another feedback prompt. Different text beyond the 512-character preview still counts as a new input. This does not suppress normal safety alerts.
 
 Turn feedback off to stop capture, dismiss its notifications and discard
 unrated entries. Rated entries remain available for review/export. **Delete
