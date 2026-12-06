@@ -29,7 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun FeedbackSettings(storage: SecureStorage, requestedId: String?, onOpened: () -> Unit) {
+internal fun FeedbackSettings(storage: SecureStorage, authorizeToggle: (() -> Unit) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by InteractiveFeedback.revision.collectAsState()
@@ -58,15 +58,8 @@ internal fun FeedbackSettings(storage: SecureStorage, requestedId: String?, onOp
             }
         }
     }
-    LaunchedEffect(requestedId) {
-        if (requestedId != null) {
-            if (entries.any { it.Id == requestedId }) selected = requestedId
-            else status = "That feedback entry is no longer available."
-            onOpened()
-        }
-    }
     OutlinedButton(onClick = {
-        if (enabled) InteractiveFeedback.setEnabled(context, false) else confirmEnable = true
+        if (enabled) authorizeToggle { InteractiveFeedback.setEnabled(context, false) } else confirmEnable = true
     }) { Text("Interactive debug feedback: ${if (enabled) "On" else "Off"}") }
     if (enabled || entries.isNotEmpty()) {
         TextButton(onClick = { inbox = true }) { Text("Review feedback (${entries.size})") }
@@ -81,14 +74,16 @@ internal fun FeedbackSettings(storage: SecureStorage, requestedId: String?, onOp
         title = { Text(if (confirmEnable) "Enable debug feedback?" else "Delete all local feedback?") },
         text = { Text(if (confirmEnable)
             "Keep up to 512 characters of analyzed text per alert in encrypted app storage. " +
-                "Anyone with access to Parent Settings can review it or export a plaintext copy. Use only with test data."
+                "Anyone using the unlocked device can rate a notification without the parent PIN. Exporting requires access to Parent Settings. Use only with test data."
             else "Pending and rated entries will be removed. Previously exported copies are not affected.") },
         confirmButton = { TextButton(onClick = {
             if (confirmEnable) {
-                InteractiveFeedback.setEnabled(context, true)
-                if (Build.VERSION.SDK_INT >= 33 &&
-                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                authorizeToggle {
+                    InteractiveFeedback.setEnabled(context, true)
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             } else InteractiveFeedback.clear(context)
             confirmEnable = false
             confirmClear = false
@@ -110,16 +105,31 @@ internal fun FeedbackSettings(storage: SecureStorage, requestedId: String?, onOp
         confirmButton = { TextButton(onClick = { inbox = false }) { Text("Close") } }
     )
     val entry = entries.find { it.Id == selected }
-    if (entry != null) key(entry.Id) {
+    if (entry != null) FeedbackRatingDialog(entry, enabled) { selected = null }
+    else if (selected != null) LaunchedEffect(selected) { selected = null }
+}
+
+@Composable
+internal fun FeedbackRatingDialog(entry: AlertFeedback, enabled: Boolean, close: () -> Unit) {
+    val context = LocalContext.current
+    key(entry.Id) {
         var tag by rememberSaveable { mutableStateOf(entry.FeedbackTag) }
         var expected by rememberSaveable { mutableStateOf(entry.ExpectedCategory?.takeIf { it in LighthouseConfig.CATEGORIES }) }
         AlertDialog(
-            properties = secure, onDismissRequest = { selected = null },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn), onDismissRequest = close,
             title = { Text("Rate this alert") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${entry.Timestamp}\n${entry.Category} • ${entry.Severity}")
                 if (entry.TextPreview.isNotEmpty()) Text(entry.TextPreview)
                 if (enabled) {
+                    TextButton(onClick = {
+                        if (entry.rate("true_positive", null) == null) {
+                            tag = "true_positive"
+                        } else if (InteractiveFeedback.rate(context, entry.Id, "true_positive", null)) close()
+                    }) { Text("Correct alert") }
+                    TextButton(onClick = {
+                        if (InteractiveFeedback.rate(context, entry.Id, "false_positive", null)) close()
+                    }) { Text("Actually safe") }
                     Choice(tag ?: "Choose rating", AlertFeedback.tags) { tag = it }
                     if (tag == "wrong_category" || tag == "missed_threat" ||
                         (tag == "true_positive" && entry.Category !in LighthouseConfig.CATEGORIES && entry.TextPreview.isNotEmpty())
@@ -131,12 +141,12 @@ internal fun FeedbackSettings(storage: SecureStorage, requestedId: String?, onOp
             confirmButton = {
                 val expectedForTag = if (tag == "true_positive" && entry.Category in LighthouseConfig.CATEGORIES) null else expected
                 TextButton(enabled = enabled && tag?.let { entry.rate(it, expectedForTag) } != null, onClick = {
-                    if (InteractiveFeedback.rate(context, entry.Id, tag.orEmpty(), expectedForTag)) selected = null
+                    if (InteractiveFeedback.rate(context, entry.Id, tag.orEmpty(), expectedForTag)) close()
                 }) { Text("Save rating") }
             },
-            dismissButton = { TextButton(onClick = { selected = null }) { Text("Close") } }
+            dismissButton = { TextButton(onClick = close) { Text("Close") } }
         )
-    } else if (selected != null) LaunchedEffect(selected) { selected = null }
+    }
 }
 
 @Composable

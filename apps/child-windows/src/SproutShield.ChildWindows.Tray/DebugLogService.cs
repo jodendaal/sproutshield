@@ -1,6 +1,9 @@
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 
 namespace SproutShield.ChildWindows.Tray;
@@ -17,6 +20,7 @@ public sealed class DebugLogService
     private readonly ObservableCollection<DebugLogEntry> _entries = new();
     private readonly HashSet<string> _seenKeys = new(StringComparer.Ordinal);
     private readonly object _lock = new();
+    private HashSet<string>? _promptedText;
     private volatile bool _uniqueTextOnly = true;
 
     public DebugLogService(TraySettingsStore settingsStore, string? logDirectory = null)
@@ -100,7 +104,8 @@ public sealed class DebugLogService
             Details = details,
         };
 
-        review?.Invoke(entry);
+        if (review is not null && (string.IsNullOrWhiteSpace(text) || FirstReviewOf(text)))
+            review(entry);
         if (!logEnabled)
             return;
 
@@ -118,6 +123,20 @@ public sealed class DebugLogService
         EntryAdded?.Invoke(entry);
     }
 
+    private static string ReviewKey(string text) => Convert.ToHexString(SHA256.HashData(
+        Encoding.UTF8.GetBytes(Regex.Replace(text.Trim(), @"\s+", " ").ToUpperInvariant())));
+
+    private bool FirstReviewOf(string text)
+    {
+        lock (_lock)
+        {
+            _promptedText ??= GetLabeledEntries()
+                .Select(e => ReviewKey(string.IsNullOrEmpty(e.FullText) ? e.TextPreview : e.FullText))
+                .ToHashSet(StringComparer.Ordinal);
+            return _promptedText.Add(ReviewKey(text));
+        }
+    }
+
     public bool TrySetFeedback(DebugLogEntry entry, string? tag, string? expectedCategory = null, string? note = null)
     {
         var previous = (entry.FeedbackTag, entry.ExpectedCategory, entry.FeedbackNote);
@@ -128,7 +147,11 @@ public sealed class DebugLogService
         try
         {
             if (!string.IsNullOrWhiteSpace(entry.FeedbackTag))
+            {
                 File.AppendAllText(_feedbackFilePath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+                lock (_lock)
+                    _promptedText?.Add(ReviewKey(string.IsNullOrEmpty(entry.FullText) ? entry.TextPreview : entry.FullText));
+            }
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

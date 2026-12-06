@@ -26,6 +26,8 @@ public partial class DebugEntryDetailWindow : Window
         _debugLog = debugLog;
         _entry = entry;
         InitializeComponent();
+        CorrectAlertButton.Visibility = ActuallySafeButton.Visibility =
+            entry.AlertSent ? Visibility.Visible : Visibility.Collapsed;
 
         HeaderTitleText.Text = $"{entry.Source}  •  {entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}";
         var conf = entry.Confidence.HasValue ? $"{entry.Confidence.Value:P1}" : "n/a";
@@ -92,4 +94,16 @@ public partial class DebugEntryDetailWindow : Window
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void CorrectAlert_Click(object sender, RoutedEventArgs e)
+    {
+        if (_debugLog.TrySetFeedback(_entry, "true_positive", _entry.Category, NoteTextBox.Text))
+            Close();
+    }
+
+    private void ActuallySafe_Click(object sender, RoutedEventArgs e)
+    {
+        if (_debugLog.TrySetFeedback(_entry, "false_positive", "none", NoteTextBox.Text))
+            Close();
+    }
 }

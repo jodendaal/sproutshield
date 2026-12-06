@@ -19,6 +19,7 @@ public sealed class InteractiveFeedbackTests : IDisposable
         Report("suppressed", false);
         Report("first alert", true);
         Report("second alert", true);
+        Report(" FIRST \r\n alert ", true);
         log.AlertForReview -= prompts.Add;
         Report("mode disabled", true);
 
@@ -27,7 +28,11 @@ public sealed class InteractiveFeedbackTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_directory.FullName, "debug.log")));
         Assert.False(File.Exists(log.FeedbackFilePath));
         Assert.True(log.TrySetFeedback(prompts[0], "wrong_category", "privacy-threats", "test note"));
-        var saved = Assert.Single(new DebugLogService(settings, _directory.FullName).GetLabeledEntries());
+        var restarted = new DebugLogService(settings, _directory.FullName);
+        restarted.AlertForReview += prompts.Add;
+        restarted.Log("other source", " FIRST ALERT ", "violence", "high", 1, 2, true);
+        Assert.Equal(2, prompts.Count);
+        var saved = Assert.Single(restarted.GetLabeledEntries());
         Assert.Equal(prompts[0].Id, saved.Id);
         Assert.Equal("first alert", saved.FullText);
         Assert.Equal("wrong_category", saved.FeedbackTag);

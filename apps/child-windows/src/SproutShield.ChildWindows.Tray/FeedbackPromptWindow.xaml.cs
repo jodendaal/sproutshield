@@ -41,8 +41,6 @@ public partial class FeedbackPromptWindow : Window
 
     private void Review_Click(object sender, RoutedEventArgs e)
     {
-        if (!App.VerifyParentPinIfSet("rate this alert") || !IsVisible)
-            return;
         var detail = new DebugEntryDetailWindow(_log, _pending.Peek()) { Owner = this };
         detail.ShowDialog();
         if (IsVisible)

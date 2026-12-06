@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +101,7 @@ fun HomeScreen(
     var hasParentPin by remember { mutableStateOf(storage.hasParentPin) }
     var parentUnlocked by remember { mutableStateOf(!storage.hasParentPin) }
     var showUnlockDialog by remember { mutableStateOf(false) }
+    var pendingFeedbackToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -124,8 +126,14 @@ fun HomeScreen(
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(feedbackId) {
-        if (feedbackId != null && !parentUnlocked) showUnlockDialog = true
+    if (feedbackId != null) {
+        val revision by InteractiveFeedback.revision.collectAsState()
+        val pending = remember(feedbackId, revision) {
+            if (storage.feedbackEnabled) storage.feedbackEntries.find { it.Id == feedbackId && it.FeedbackTag == null }
+            else null
+        }
+        if (pending != null) FeedbackRatingDialog(pending, true, onFeedbackOpened)
+        else LaunchedEffect(feedbackId) { onFeedbackOpened() }
     }
 
     fun refreshUsage(days: Int = rangeDays) {
@@ -618,7 +626,14 @@ fun HomeScreen(
                         }
                     }
 
-                    FeedbackSettings(storage, feedbackId, onFeedbackOpened)
+                    FeedbackSettings(storage) { toggle ->
+                        if (!storage.hasParentPin) toggle() else {
+                            pendingFeedbackToggle = toggle
+                            pinInput = ""
+                            pinError = null
+                            showUnlockDialog = true
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Row(
@@ -862,7 +877,7 @@ fun HomeScreen(
 
     if (showUnlockDialog) {
         AlertDialog(
-            onDismissRequest = { showUnlockDialog = false },
+            onDismissRequest = { showUnlockDialog = false; pendingFeedbackToggle = null },
             title = { Text("Enter parent PIN") },
             text = {
                 Column {
@@ -890,7 +905,9 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(onClick = {
                     if (storage.verifyParentPin(pinInput)) {
-                        parentUnlocked = true
+                        val toggle = pendingFeedbackToggle
+                        pendingFeedbackToggle = null
+                        if (toggle != null) toggle() else parentUnlocked = true
                         showUnlockDialog = false
                     } else {
                         pinError = "Incorrect PIN"
@@ -900,7 +917,7 @@ fun HomeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showUnlockDialog = false }) {
+                TextButton(onClick = { showUnlockDialog = false; pendingFeedbackToggle = null }) {
                     Text("Cancel")
                 }
             }

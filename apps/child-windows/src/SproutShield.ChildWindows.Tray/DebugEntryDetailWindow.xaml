@@ -72,6 +72,8 @@
         </Border>
 
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="CorrectAlertButton" Content="Correct alert" Click="CorrectAlert_Click"/>
+            <Button x:Name="ActuallySafeButton" Content="Actually safe" Click="ActuallySafe_Click"/>
             <Button Content="Save Tag" Padding="14,6" Margin="0,0,8,0"
                     Background="#2563EB" Foreground="White" BorderBrush="#2563EB" BorderThickness="1" Cursor="Hand"
                     Click="SaveTagButton_Click"/>

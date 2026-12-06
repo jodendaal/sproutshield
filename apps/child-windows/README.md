@@ -40,7 +40,11 @@ The base URL is configurable in `appsettings.json`.
 
 ### Rate live alerts during a test session
 
+If a parent PIN is configured, manually turning interactive feedback on or off requires it. Reviewing individual alerts does not. Locking Windows or disconnecting the desktop automatically ends the review session and closes its windows. Parent Settings and the full Debug Log retain their usual access checks.
+
 Right-click the SproutShield tray icon and enable **Interactive debug: rate alerts** (parent PIN if configured). This is off by default, resets when the tray app exits, and does not enable the full debug log. A small prompt appears for reported screen-text alerts, including LLM-created alerts, but not for suppressed detections. **Review alert** opens that alert's debug rating form; **Skip** discards it. While one is open, up to 200 alerts are held in memory. Closing the prompt or turning the mode off discards pending prompts.
+
+**Correct alert** saves the predicted category as a true positive; **Actually safe** saves a false positive. Closing without rating does not label the text. The same captured text (ignoring case and whitespace differences) prompts only once per tray session; saved ratings suppress repeat prompts after restart. This does not suppress safety alerts.
 
 Saving a rating writes the captured text and label to the current user's local feedback file. Open **Open Debug Log > Export Training JSONL** to export saved ratings, including after a restart. Treat the export as private. No training feedback is uploaded automatically.
 
