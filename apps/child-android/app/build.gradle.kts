@@ -32,6 +32,10 @@ android {
         }
     }
 
+    providers.gradleProperty("distributionKeystore").orNull?.let { keystore ->
+        signingConfigs.getByName("debug").storeFile = file(keystore)
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

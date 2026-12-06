@@ -110,12 +110,13 @@ jobs:
           git tag -f latest
           git push -f origin latest
 
-      - name: Download latest Android debug APK
+      - name: Download signer-verified Android APK
         uses: dawidd6/action-download-artifact@v6
         with:
           workflow: android.yml
           branch: main
-          name: sproutshield-child-android-debug
+          event: push
+          name: sproutshield-child-android-verified
           path: ./artifacts/android
           if_no_artifact_found: fail
 
@@ -140,7 +141,7 @@ jobs:
       - name: Package Windows artifacts
         run: |
           mkdir -p ./release
-          find ./artifacts/android -name '*.apk' -exec cp {} ./release/ \;
+          cp ./artifacts/android/app-debug.apk ./release/
           cd ./artifacts/windows
           zip -r ../../release/sproutshield-child-windows-release.zip .
           cp ../windows-installer/*.exe ../../release/
