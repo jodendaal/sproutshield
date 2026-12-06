@@ -131,11 +131,67 @@ class RiskEnsembleTest {
         assertTrue(result.confidence in 0.58f..0.60f)
     }
 
+    @Test
+    fun compositeDoesNotLetSubThresholdPreScreenShadowActionableThreat() {
+        val chunkStub = ChunkStubAnalyzer(
+            mapOf(
+                "line one with explicit threat" to RiskResult("violence", "high", 0.97f, 0.98f, 1),
+                "line two weak grooming hint" to RiskResult("grooming", "high", 0.68f, 0.73f, 1),
+            )
+        )
+        val composite = CompositeTextRiskAnalyzer(listOf(chunkStub)).apply {
+            minRisk = 0.50f
+            alertThreshold = 0.80f
+        }
+
+        val result = composite.analyze("line one with explicit threat\nline two weak grooming hint")
+        assertNotNull(result)
+        assertEquals("violence", result!!.category)
+        assertTrue(result.risk >= 0.80f)
+    }
+
+    @Test
+    fun sanitizerStripsDiscordFooterChromeWithoutTouchingChat() {
+        val cleaned = ScreenTextSanitizer.clean(
+            "threat message line\nAdd Reaction\nReply\nUpgrade your friends! Gift them awesome chat perks with Nitro.\nSend GIF"
+        )
+        assertEquals("threat message line", cleaned)
+
+        val chatWithReply = ScreenTextSanitizer.clean("Reply to me with the money right now")
+        assertEquals("Reply to me with the money right now", chatWithReply)
+    }
+
+    @Test
+    fun llmTriageGatePreventsBenignPreScreenFromStarvingActionableThreats() {
+        val gate = LlmTriageGate()
+        val t0 = 1_000_000L
+        val cooldown = 30_000L
+
+        assertEquals(TriageGateDecision.PROCEED, gate.evaluate("Discord", "fp_nsi", 0.56f, 0.80f, cooldown, t0))
+        gate.record("Discord", "fp_nsi", alertCreated = false, t0)
+
+        assertEquals(TriageGateDecision.SKIP_CACHED_SUPPRESSED, gate.evaluate("Discord", "fp_nsi", 0.56f, 0.80f, cooldown, t0 + 10_000L))
+        assertEquals(TriageGateDecision.COOLDOWN_FALLBACK, gate.evaluate("Discord", "fp_other_low", 0.58f, 0.80f, cooldown, t0 + 10_000L))
+        assertEquals(TriageGateDecision.PROCEED, gate.evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0 + 10_000L))
+
+        gate.record("Discord", "fp_danger", alertCreated = true, t0 + 10_000L)
+        assertEquals(TriageGateDecision.SKIP_CACHED_ALERTED, gate.evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0 + 20_000L))
+    }
+
     private class StubAnalyzer(
         override val name: String,
         private val result: RiskResult?
     ) : ITextRiskAnalyzer {
         override var minRisk: Float = 0.8f
         override fun analyze(text: String): RiskResult? = result
+    }
+
+    private class ChunkStubAnalyzer(
+        private val results: Map<String, RiskResult>
+    ) : ITextRiskAnalyzer {
+        override val name: String = "chunk-stub"
+        override var minRisk: Float = 0.8f
+        override fun analyze(text: String): RiskResult? =
+            results[text]?.takeIf { it.risk >= minRisk }
     }
 }

@@ -29,6 +29,19 @@ public static partial class ScreenTextSanitizer
         "file edit view help",
         "object reference not set to an instance",
         "search settings downloads history bookmarks",
+        "upgrade your friends! gift them awesome chat perks with nitro",
+    };
+
+    private static readonly HashSet<string> ExactUiLines = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "add reaction",
+        "edit",
+        "forward",
+        "more",
+        "reply",
+        "send gif",
+        "send a message",
+        "pinned messages",
     };
 
     public static string Clean(string rawText)
@@ -39,14 +52,15 @@ public static partial class ScreenTextSanitizer
         var keptLines = new List<string>();
         foreach (var rawLine in rawText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
-            var line = UrlRegex().Replace(rawLine, " ");
+            var line = rawLine.Replace('\uFEFF', ' ');
+            line = UrlRegex().Replace(line, " ");
             line = TimestampRegex().Replace(line, " ");
             line = MultiSpaceRegex().Replace(line, " ").Trim();
 
             if (line.Length < 3)
                 continue;
 
-            if (IsBenignUiLine(line))
+            if (ExactUiLines.Contains(line) || IsBenignUiLine(line))
                 continue;
 
             keptLines.Add(line);

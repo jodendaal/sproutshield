@@ -29,6 +29,18 @@ object ScreenTextSanitizer {
         "file edit view help",
         "object reference not set to an instance",
         "search settings downloads history bookmarks",
+        "upgrade your friends! gift them awesome chat perks with nitro",
+    )
+
+    private val exactUiLines = setOf(
+        "add reaction",
+        "edit",
+        "forward",
+        "more",
+        "reply",
+        "send gif",
+        "send a message",
+        "pinned messages",
     )
 
     fun clean(rawText: String): String {
@@ -37,12 +49,13 @@ object ScreenTextSanitizer {
         val keptLines = mutableListOf<String>()
         for (rawLine in rawText.split('\r', '\n')) {
             if (rawLine.isBlank()) continue
-            var line = urlRegex.replace(rawLine, " ")
+            var line = rawLine.replace('\uFEFF', ' ')
+            line = urlRegex.replace(line, " ")
             line = timestampRegex.replace(line, " ")
             line = multiSpaceRegex.replace(line, " ").trim()
 
             if (line.length < 3) continue
-            if (isBenignUiLine(line)) continue
+            if (line.lowercase() in exactUiLines || isBenignUiLine(line)) continue
 
             keptLines.add(line)
         }

@@ -19,6 +19,7 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private string _activeProfile = StandardProfile;
     private ITextRiskAnalyzer _activeAnalyzer;
     private float _minRisk = LighthouseConfig.DefaultMinRisk;
+    private float? _alertThreshold;
 
     public SelectableTextRiskAnalyzer(
         ITextRiskAnalyzer standardAnalyzer,
@@ -59,6 +60,21 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         }
     }
 
+    public float? AlertThreshold
+    {
+        get { lock (_lock) return _alertThreshold; }
+        set
+        {
+            float? clamped = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
+            lock (_lock)
+            {
+                _alertThreshold = clamped;
+                if (_activeAnalyzer is CompositeTextRiskAnalyzer comp)
+                    comp.AlertThreshold = clamped;
+            }
+        }
+    }
+
     public bool SelectProfile(string? profileId)
     {
         var normalized = string.IsNullOrWhiteSpace(profileId)
@@ -75,6 +91,8 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 _activeProfile = StandardProfile;
                 _activeAnalyzer = _fallback;
                 _activeAnalyzer.MinRisk = _minRisk;
+                if (_activeAnalyzer is CompositeTextRiskAnalyzer stdComp)
+                    stdComp.AlertThreshold = _alertThreshold;
                 return true;
             }
 
@@ -89,12 +107,16 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 _activeProfile = StandardProfile;
                 _activeAnalyzer = _fallback;
                 _activeAnalyzer.MinRisk = _minRisk;
+                if (_activeAnalyzer is CompositeTextRiskAnalyzer fbComp)
+                    fbComp.AlertThreshold = _alertThreshold;
                 return false;
             }
 
             _activeProfile = normalized;
             _activeAnalyzer = candidate;
             _activeAnalyzer.MinRisk = _minRisk;
+            if (_activeAnalyzer is CompositeTextRiskAnalyzer candComp)
+                candComp.AlertThreshold = _alertThreshold;
             return true;
         }
     }

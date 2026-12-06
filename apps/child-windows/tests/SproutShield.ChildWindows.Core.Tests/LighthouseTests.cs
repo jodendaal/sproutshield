@@ -272,6 +272,60 @@ public class LighthouseTests
     }
 
     [Fact]
+    public void CompositeTextRiskAnalyzer_Does_Not_Let_SubThreshold_PreScreen_Shadow_Actionable_Threat()
+    {
+        var analyzer = new ChunkStubAnalyzer(new Dictionary<string, RiskResult>
+        {
+            ["line one with explicit threat"] = new RiskResult("violence", "high", 0.97f, 0.98f, 1),
+            ["line two weak grooming hint"] = new RiskResult("grooming", "high", 0.68f, 0.73f, 1),
+        });
+        using var composite = new CompositeTextRiskAnalyzer(new ITextRiskAnalyzer[] { analyzer })
+        {
+            MinRisk = 0.50f,
+            AlertThreshold = 0.80f,
+        };
+
+        var result = composite.Analyze("line one with explicit threat\nline two weak grooming hint");
+        Assert.NotNull(result);
+        Assert.Equal("violence", result!.Category);
+        Assert.True(result.Risk >= 0.80f);
+    }
+
+    [Fact]
+    public void ScreenTextSanitizer_Strips_Discord_Footer_Chrome_Without_Touching_Chat()
+    {
+        var cleaned = ScreenTextSanitizer.Clean("threat message line\nAdd Reaction\nReply\nUpgrade your friends! Gift them awesome chat perks with Nitro.\nSend GIF");
+        Assert.Equal("threat message line", cleaned);
+
+        var chatWithReply = ScreenTextSanitizer.Clean("Reply to me with the money right now");
+        Assert.Equal("Reply to me with the money right now", chatWithReply);
+    }
+
+    [Fact]
+    public void LlmTriageGate_Prevents_Benign_PreScreen_From_Starving_Actionable_Threats()
+    {
+        var gate = new LlmTriageGate();
+        var t0 = new DateTimeOffset(2026, 12, 6, 23, 35, 49, TimeSpan.Zero);
+        var cooldown = TimeSpan.FromSeconds(30);
+
+        Assert.Equal(TriageGateDecision.Proceed, gate.Evaluate("Discord", "fp_nsi", 0.56f, 0.80f, cooldown, t0));
+        gate.Record("Discord", "fp_nsi", alertCreated: false, t0);
+
+        // Same suppressed benign fingerprint within TTL skips repeat LLM calls and fallback alerts.
+        Assert.Equal(TriageGateDecision.SkipCachedSuppressed, gate.Evaluate("Discord", "fp_nsi", 0.56f, 0.80f, cooldown, t0.AddSeconds(10)));
+
+        // Different low-risk fingerprint within 30s falls back to local ML without calling LLM.
+        Assert.Equal(TriageGateDecision.CooldownFallback, gate.Evaluate("Discord", "fp_other_low", 0.58f, 0.80f, cooldown, t0.AddSeconds(10)));
+
+        // Different high-risk (>= 0.80) fingerprint proceeds immediately without waiting for benign cooldown.
+        Assert.Equal(TriageGateDecision.Proceed, gate.Evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0.AddSeconds(10)));
+        gate.Record("Discord", "fp_danger", alertCreated: true, t0.AddSeconds(10));
+
+        // Same alerted fingerprint skips duplicate LLM escalation inside cache TTL.
+        Assert.Equal(TriageGateDecision.SkipCachedAlerted, gate.Evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0.AddSeconds(20)));
+    }
+
+    [Fact]
     public void SelectableTextRiskAnalyzer_Switches_Profiles_Propagates_MinRisk_And_Falls_Back()
     {
         var standard = new StubAnalyzer("standard-stub", new RiskResult("bullying", "review", 0.85f, 0.85f, 1));
@@ -316,5 +370,15 @@ public class LighthouseTests
         public string Name { get; }
         public float MinRisk { get; set; } = 0.8f;
         public RiskResult? Analyze(string text) => _result;
+    }
+
+    private sealed class ChunkStubAnalyzer : ITextRiskAnalyzer
+    {
+        private readonly Dictionary<string, RiskResult> _map;
+        public ChunkStubAnalyzer(Dictionary<string, RiskResult> map) => _map = map;
+        public string Name => "chunk-stub";
+        public float MinRisk { get; set; } = 0.8f;
+        public RiskResult? Analyze(string text) =>
+            _map.TryGetValue(text, out var r) && r.Risk >= MinRisk ? r : null;
     }
 }
