@@ -9,6 +9,7 @@ from tqdm import tqdm
 
 from src.baselines import MiniLMToxicRunner
 from src.config import BOS_ID, CAT2ID, CATEGORIES, LEVEL2ID, MAX_TOKENS
+from src.dataset_split import split_rows
 from src.device import autocast_context, select_device
 from src.lan_llm import AsyncLanLLM, ENDPOINT_77, MODEL_GLM
 from src.model import KeeperModel
@@ -426,13 +427,18 @@ def main():
     rng = np.random.default_rng(42)
     rng.shuffle(kept_idx)
     n_val = max(2000, int(len(kept_idx) * 0.05))
-    val_idx = kept_idx[:n_val]
-    train_idx = kept_idx[n_val:]
 
     # Tokenize once with keeper.spm and save compact memmap/npz for blazing-fast training on RTX 5070 Ti!
     sp = spm.SentencePieceProcessor(model_file="baselines/lighthouse-keeper/keeper.spm")
     print("Tokenizing dataset with keeper.spm...")
     all_ids = [[BOS_ID] + sp.encode(all_texts[i])[: MAX_TOKENS - 1] for i in tqdm(kept_idx, desc="Tokenize")]
+    val, train = split_rows(all_ids, n_val, 42)
+    order = val + train
+    n_val = len(val)
+    all_ids = [all_ids[i] for i in order]
+    kept_idx = kept_idx[order]
+    train_idx = kept_idx[n_val:]
+    val_idx = kept_idx[:n_val]
     kept_targets = targets[kept_idx]
     kept_weights = weights[kept_idx]
     kept_sources = [all_rows[i].get("source", f"syn:{all_rows[i].get('category')}:{all_rows[i].get('level')}") for i in kept_idx]

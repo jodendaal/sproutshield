@@ -133,6 +133,43 @@ If you want to fix specific casual-chat false positives (e.g., short SMS texts l
 
 ## 4. Full From-Scratch Reproduction Pipeline
 
+### Validation and model selection
+
+Run these commands from the training directory using its Python environment:
+
+```text
+python -m scripts.repair_split data/processed/v1_1_dataset.npz data/processed/v1_1_clean_split.npz
+python -m scripts.matched_benchmark --budget 0.01 --out results/matched_sms_budget.json
+python -m scripts.matched_benchmark --match-baseline --out results/matched_baseline_budget.json
+python -m unittest discover -s tests
+```
+
+Use the repaired NPZ as `--dataset` for a legacy fine-tune. Repair preserves the original training rows; it removes validation inputs seen in training and repeated validation inputs. It cannot recover conversation IDs that an old NPZ never stored. For new runs, rebuild with `build_v1_1_dataset.py`: grouped dialogue windows and curated template families stay on one side, validation is unique after model tokenization/truncation, and multilingual replay is repeated only in training. `train.py` checks the final validation boundary, including extra training examples.
+
+The matched benchmark uses unique SMS ham inputs from the local `.ml-benchmark/cases.jsonl` fixture as a benign **proxy**, excluding inputs from the supplied development NPZ and test suite. Each model/platform independently gets the lowest float32 threshold meeting the chosen empirical budget (ties may yield fewer alerts). The threshold is then frozen for the separate 500-case test. The budget is per message, not per family or conversation. It is not a release target. Historical exposure to these sources by teacher or baseline models is not ruled out.
+
+Use `--match-baseline` instead of `--budget` to hold v1.0 at 0.80 and give the candidate the same calibration alert allowance on each platform. Test false-alert counts can still differ: benign SMS and benign on-screen text are different populations.
+
+For conversation evaluation, pass `--conversations <local-reviewed.jsonl>`. Use consented, de-identified or independently authored and human-reviewed scenarios; do not export private chats to a remote judge. One JSON object per independent conversation: `windows` contains the ordered text inputs as seen by the device classifier; `category` is the expected risk; `first_actionable_turn` is the 1-based first window warranting an alert. For benign conversations use `"category":"none","first_actionable_turn":null`. Include benign near-misses and disclosures as well as direct approaches. The report counts false alerts once per benign conversation, distinguishes early alerts from detection after onset, and reports misses alongside delay. This replays model inputs, not the app's capture, notification, or latency behavior. Keep a final reviewed set separate from development; choose recall floors and alert budgets **before** inspecting it.
+
+Store local conversation and feedback JSONL files under `data/private/`, not alongside the tracked evaluation fixtures. Git ignores this directory; it is not encryption or access control.
+
+### Manual-test candidates
+
+**To reproduce the manual-test candidates without rebuilding the datasets**, run these independent experiments from the training directory (the priority-head run needs the repaired NPZ described above):
+
+```text
+python -m scripts.soup_and_export --ckpts weights/sproutshield_keeper_v1_fp32.pt weights/sproutshield_keeper_v1_1_fp32.pt --out_ckpt checkpoints/v1_manual_blend/best.pt --out_fp32 exports/manual_blend_fp32.onnx --out_int8 exports/manual_blend_int8.onnx
+python -m scripts.tune_priority_head --out checkpoints/v1_manual_priority/best.pt
+python -m scripts.export_onnx --ckpt checkpoints/v1_manual_priority/best.pt --out_fp32 exports/manual_priority_fp32.onnx --out_int8 exports/manual_priority_int8.onnx
+```
+
+The blend averages the two related checkpoints before quantization. The head experiment freezes the encoder and all other output rows, fits on unique training inputs, and selects a step on validation category-balanced loss, not the benchmark. The tuner refuses to overwrite its checkpoint. Neither experiment modifies the bundled model. Evaluate each INT8 export with `scripts.ab_benchmark --offline` and `scripts.matched_benchmark --match-baseline` (invoke with `python -m`, passing `--candidate`, `--baseline ../../models/keeper-v1.onnx`, and a distinct `--out` report path).
+
+For a manual A/B, keep the installed tokenizer, preprocessing and threshold unchanged; substitute only the ONNX in an isolated test build. Record the predicted category and level, not just whether anything fired. Check benign messaging and gameplay alongside scams, grooming, and sextortion. At 0.80 the blend improved scam/grooming category counts without improving sextortion; the priority-head experiment caught more risky cases but confused more sextortion with grooming. Neither is a production upgrade established by this benchmark.
+
+### Rebuild from source data
+
 ```bash
 # 1. Prepare ~92.8k leak-free public rows
 PYTHONPATH=. python scripts/prepare_public_data.py

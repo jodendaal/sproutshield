@@ -8,6 +8,7 @@ from tqdm import tqdm
 
 from src.config import BOS_ID, CAT2ID, CATEGORIES, LEVEL2ID, MAX_TOKENS
 from src.device import autocast_context, select_device
+from src.dataset_split import split_rows
 from src.model import KeeperModel
 
 
@@ -335,6 +336,11 @@ def main():
 
     sp = spm.SentencePieceProcessor(model_file="baselines/lighthouse-keeper/keeper.spm")
     all_ids = [[BOS_ID] + sp.encode(all_texts[i])[: MAX_TOKENS - 1] for i in tqdm(kept_idx, desc="Tokenize R2")]
+    val, train = split_rows(all_ids, n_val, 2026)
+    order = val + train
+    n_val = len(val)
+    all_ids = [all_ids[i] for i in order]
+    kept_idx = kept_idx[order]
     offsets = np.zeros(len(all_ids) + 1, dtype=np.int64)
     for k, seq in enumerate(all_ids):
         offsets[k + 1] = offsets[k] + len(seq)

@@ -37,20 +37,24 @@ class OnnxKeeper:
         opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         self.session = ort.InferenceSession(onnx_path, sess_options=opts, providers=["CPUExecutionProvider"])
 
+    def encode(self, text: str) -> list[int]:
+        return [BOS_ID] + self.sp.encode(text)[: MAX_TOKENS - 1]
+
     def score_raw(self, text: str) -> np.ndarray:
-        ids = [BOS_ID] + self.sp.encode(text)[: MAX_TOKENS - 1]
+        ids = self.encode(text)
         return self.session.run(None, {"input_ids": np.array([ids], dtype=np.int64)})[0][0]
 
     def predict(self, text: str, rule: str = "windows", min_risk: float = 0.80):
         probs = self.score_raw(text)
         max_risk = float(np.max(1.0 - probs[:, 0]))
         best = None
+        levels, gates = alert_gates(probs, rule)
         for c in range(len(CATEGORIES)):
             p = probs[c]
-            lvl = int(np.argmax(p))
+            lvl = int(levels[c])
             if lvl == 0:
                 continue
-            gate = float(p[lvl]) if rule == "windows" else float(1.0 - p[0])
+            gate = gates[c]
             if gate >= min_risk:
                 bonus = 0.06 * (1.0 - TIE_BREAK_ORDER.index(CATEGORIES[c]) / len(CATEGORIES))
                 key = (lvl, float(p[lvl]) + bonus)
@@ -59,6 +63,17 @@ class OnnxKeeper:
         if best is None:
             return None, max_risk
         return {"category": best[0], "level": best[2], "confidence": best[3], "risk": best[4]}, max_risk
+
+
+def alert_gates(probs, rule):
+    levels = probs.argmax(axis=1)
+    if rule == "windows":
+        scores = probs.max(axis=1)
+    elif rule == "android":
+        scores = 1.0 - probs[:, 0]
+    else:
+        raise ValueError(f"Unknown platform rule: {rule}")
+    return levels, np.where(levels == 0, -1.0, scores)
 
 
 def calc_binary_metrics(y_true: list[bool], y_pred: list[bool], y_score: list[float] | None = None) -> dict:
@@ -89,15 +104,17 @@ def eval_binary_dataset(model: OnnxKeeper, texts: list[str], labels: list[bool],
     return m
 
 
-def eval_sproutshield_500(model: OnnxKeeper, path: str, min_risk: float) -> dict:
+def eval_sproutshield_500(model: OnnxKeeper, path: str, min_risk: float | dict[str, float]) -> dict:
     rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
     out = {}
     for rule in ("windows", "android"):
         y_true, y_pred, y_score = [], [], []
         by_slice = defaultdict(lambda: [0, 0])  # [ok, total]
+        by_category = defaultdict(lambda: dict(total=0, any_alert=0, correct_category=0, correct_category_and_level=0))
         t0 = time.perf_counter()
         for r in rows:
-            res, max_risk = model.predict(r["text"], rule=rule, min_risk=min_risk)
+            threshold = min_risk[rule] if isinstance(min_risk, dict) else min_risk
+            res, max_risk = model.predict(r["text"], rule=rule, min_risk=threshold)
             flagged = res is not None
             is_risk = bool(r["is_risky"])
             y_true.append(is_risk)
@@ -107,10 +124,18 @@ def eval_sproutshield_500(model: OnnxKeeper, path: str, min_risk: float) -> dict
             by_slice[key][1] += 1
             if flagged == is_risk:
                 by_slice[key][0] += 1
+            if is_risk:
+                counts = by_category[r["category"]]
+                counts["total"] += 1
+                counts["any_alert"] += flagged
+                if res and res["category"] == r["category"]:
+                    counts["correct_category"] += 1
+                    counts["correct_category_and_level"] += res["level"] == r["level"]
         ms = (time.perf_counter() - t0) * 1000.0 / len(rows)
         m = calc_binary_metrics(y_true, y_pred, y_score)
         m["ms_per_msg"] = ms
         m["per_slice"] = {k: v[0] / v[1] for k, v in sorted(by_slice.items())}
+        m["by_expected_category"] = dict(by_category)
         out[rule] = m
     return out
 

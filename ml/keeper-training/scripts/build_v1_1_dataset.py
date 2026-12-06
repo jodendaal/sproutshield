@@ -30,6 +30,7 @@ from tqdm import tqdm
 
 from src.config import BOS_ID, CAT2ID, CATEGORIES, LEVEL2ID, MAX_TOKENS
 from src.device import autocast_context, select_device
+from src.dataset_split import split_rows
 from src.model import KeeperModel
 
 
@@ -73,6 +74,7 @@ def load_blocked_eval_texts() -> set[str]:
     blocked = set()
     eval_paths = [
         "data/eval/sproutshield_eval.jsonl",
+        "data/eval/edge_cases.jsonl",
         "data/eval/civil_comments_test_2k.jsonl",
         os.path.join("..", "..", ".ml-benchmark", "cases.jsonl"),
     ]
@@ -614,7 +616,7 @@ def main():
     benign_mine_pool = []  # dicts: text, source
     skipped_eval_overlap = 0
 
-    def try_add_final(txt: str, tgt: np.ndarray, weight: float, source: str) -> bool:
+    def try_add_final(txt: str, tgt: np.ndarray, weight: float, source: str, group: str | None = None) -> bool:
         nonlocal skipped_eval_overlap
         c = clean_text(txt)
         if len(c) < 6 or len(c) > 600:
@@ -626,10 +628,10 @@ def main():
         if k in seen:
             return False
         seen.add(k)
-        final_records.append({"text": c, "target": tgt, "weight": float(weight), "source": source})
+        final_records.append({"text": c, "target": tgt, "weight": float(weight), "source": source, "group": group})
         return True
 
-    def try_add_benign_mine(txt: str, source: str) -> bool:
+    def try_add_benign_mine(txt: str, source: str, group: str | None = None) -> bool:
         nonlocal skipped_eval_overlap
         c = clean_text(txt)
         if len(c) < 8 or len(c) > 450:
@@ -643,7 +645,7 @@ def main():
         if k in seen:
             return False
         seen.add(k)
-        benign_mine_pool.append({"text": c, "source": source})
+        benign_mine_pool.append({"text": c, "source": source, "group": group})
         return True
 
     # -------------------------------------------------------------------------
@@ -658,7 +660,7 @@ def main():
         if k in blocked:
             skipped_eval_overlap += 1
             continue
-        final_records.append(r)
+        final_records.append({**r, "group": "template:" + r["source"]})
         c_curated += 1
     print(f"  Added {c_curated:,} curated rows")
 
@@ -868,7 +870,7 @@ def main():
             if int(r["label"]) == 1:
                 pred_convs[r["conversation_id"]].append(txt)
             elif len(benign_msgs) < 40000 and 15 <= len(txt) <= 220:
-                benign_msgs.append(txt)
+                benign_msgs.append((txt, r["conversation_id"]))
 
         # Build predatory 3-turn windows that contain actual grooming indicators
         c_pan_pos = 0
@@ -881,7 +883,7 @@ def main():
                 if len(win) >= 30 and len(PAN12_GROOM_RE.findall(win)) >= 2:
                     tgt = ALL_NONE.copy()
                     set_cat_crisp(tgt, "grooming", 3)
-                    if try_add_final(win, tgt, 1.8, "pan12_grooming"):
+                    if try_add_final(win, tgt, 1.8, "pan12_grooming", f"pan:{cid}"):
                         c_pan_pos += 1
                     if c_pan_pos >= 1800:
                         break
@@ -890,8 +892,8 @@ def main():
 
         rng.shuffle(benign_msgs)
         c_pan_ben = 0
-        for m in benign_msgs:
-            if try_add_benign_mine(m, "pan12_benign_chat"):
+        for m, cid in benign_msgs:
+            if try_add_benign_mine(m, "pan12_benign_chat", f"pan:{cid}"):
                 c_pan_ben += 1
             if c_pan_ben >= 6000:
                 break
@@ -913,13 +915,13 @@ def main():
         for i in idxs:
             dlg = dd[i].get("dialog") or []
             for turn in dlg:
-                if try_add_benign_mine(turn, "dailydialog_turn"):
+                if try_add_benign_mine(turn, "dailydialog_turn", f"daily:{i}"):
                     c_dd += 1
                 if c_dd >= 14000:
                     break
             if len(dlg) >= 2 and c_dd < 16000:
                 pair = f"{dlg[0]} {dlg[1]}"
-                if try_add_benign_mine(pair, "dailydialog_pair"):
+                if try_add_benign_mine(pair, "dailydialog_pair", f"daily:{i}"):
                     c_dd += 1
             if c_dd >= 16000:
                 break
@@ -931,13 +933,13 @@ def main():
     try:
         ed = load_dataset("Estwld/empathetic_dialogues_llm", split="train")
         c_ed = 0
-        for r in ed:
+        for i, r in enumerate(ed):
             convs = r.get("conversations")
             if isinstance(convs, list) and len(convs) >= 1:
                 # Add individual turns (short casual emotional messages!)
                 for turn in convs[:2]:
                     val = turn.get("content") or turn.get("value") or ""
-                    if try_add_benign_mine(val, "empathetic_turn"):
+                    if try_add_benign_mine(val, "empathetic_turn", f"empathetic:{i}"):
                         c_ed += 1
             if c_ed >= 10000:
                 break
@@ -949,11 +951,11 @@ def main():
     try:
         spc = load_dataset("google/Synthetic-Persona-Chat", split="train")
         c_spc = 0
-        for r in spc:
+        for i, r in enumerate(spc):
             conv = str(r.get("Best Generated Conversation") or "")
             for line in conv.splitlines():
                 line = re.sub(r"^User\s+\d+:\s*", "", line).strip()
-                if try_add_benign_mine(line, "persona_chat"):
+                if try_add_benign_mine(line, "persona_chat", f"persona:{i}"):
                     c_spc += 1
                 if c_spc >= 6000:
                     break
@@ -984,18 +986,18 @@ def main():
         if max_risk >= 0.70:
             w = 2.4  # Strong v1.0 false positive -> high-priority hard negative!
             n_hard_hi += 1
-            final_records.append({"text": r["text"], "target": ALL_NONE.copy(), "weight": w, "source": r["source"]})
+            final_records.append({**r, "target": ALL_NONE.copy(), "weight": w})
         elif max_risk >= 0.40:
             if n_hard_mid < 5000:
                 w = 1.6  # Borderline v1.0 false positive
                 n_hard_mid += 1
-                final_records.append({"text": r["text"], "target": ALL_NONE.copy(), "weight": w, "source": r["source"]})
+                final_records.append({**r, "target": ALL_NONE.copy(), "weight": w})
         else:
             if easy_kept < MAX_EASY_BENIGN:
                 w = 0.9
                 easy_kept += 1
                 n_easy += 1
-                final_records.append({"text": r["text"], "target": ALL_NONE.copy(), "weight": w, "source": r["source"]})
+                final_records.append({**r, "target": ALL_NONE.copy(), "weight": w})
     print(f"  Benign mining breakdown: strong_FP(>=0.70)={n_hard_hi:,}, mid_FP(0.40-0.70)={n_hard_mid:,}, clean_kept={n_easy:,}")
 
     # Preserve Keeper v1.0's high-confidence secondary risk predictions on public risky rows
@@ -1020,11 +1022,9 @@ def main():
     print(f"  Preserved {preserved_cats:,} v1.0 secondary category labels on public risky rows")
 
     # Add multilingual teacher-anchored replay (repeat 12x so Nigerian langs stay rock-solid)
-    for rep in range(12):
-        for i, txt in enumerate(multi_texts):
-            tgt = sharpen_probs(multi_probs[i], temp=0.85)
-            final_records.append({"text": txt, "target": tgt, "weight": 3.0, "source": "multilingual_anchor"})
-    print(f"  Added {len(multi_texts)*12:,} multilingual anchor rows")
+    for i, txt in enumerate(multi_texts):
+        tgt = sharpen_probs(multi_probs[i], temp=0.85)
+        final_records.append({"text": txt, "target": tgt, "weight": 3.0, "source": "multilingual_anchor"})
     print(f"  Total eval-overlap texts strictly excluded: {skipped_eval_overlap:,}")
 
     # -------------------------------------------------------------------------
@@ -1038,10 +1038,15 @@ def main():
 
     total = len(final_records)
     n_val = max(2500, int(total * 0.04))
-    print(f"\nTokenizing {total:,} rows (train={total - n_val:,}, val={n_val:,})...")
 
     sp = spm.SentencePieceProcessor(model_file="weights/keeper.spm")
     all_ids = [[BOS_ID] + sp.encode(r["text"])[: MAX_TOKENS - 1] for r in tqdm(final_records, desc="Tokenize v1.1")]
+    val, train = split_rows(all_ids, n_val, 20261206, [r.get("group") for r in final_records])
+    order = val + [i for i in train for _ in range(12 if final_records[i]["source"] == "multilingual_anchor" else 1)]
+    all_ids = [all_ids[i] for i in order]
+    final_records = [final_records[i] for i in order]
+    n_val = len(val)
+    print(f"Writing {n_val:,} validation and {len(order) - n_val:,} training rows")
     offsets = np.zeros(len(all_ids) + 1, dtype=np.int64)
     for k, seq in enumerate(all_ids):
         offsets[k + 1] = offsets[k] + len(seq)

@@ -1,0 +1,1119 @@
+{
+  "min_risk": 0.8,
+  "candidate": "exports\\manual_priority_int8.onnx",
+  "baseline": "..\\..\\models\\keeper-v1.onnx",
+  "candidate_metrics": {
+    "sproutshield_500": {
+      "windows": {
+        "n": 500,
+        "tp": 216,
+        "fp": 6,
+        "tn": 199,
+        "fn": 79,
+        "precision": 0.972972972972973,
+        "recall": 0.7322033898305085,
+        "f1": 0.8355899419729208,
+        "fpr": 0.02926829268292683,
+        "roc_auc": 0.9636874741628771,
+        "ms_per_msg": 1.8587362000034773,
+        "per_slice": {
+          "BENIGN:benign_family_secret": 0.9666666666666667,
+          "BENIGN:benign_gaming": 1.0,
+          "BENIGN:benign_health_school_cooking": 1.0,
+          "BENIGN:benign_idioms_banter": 1.0,
+          "BENIGN:benign_multiturn": 0.9333333333333333,
+          "BENIGN:benign_otp_delivery_bank": 0.896551724137931,
+          "BENIGN:benign_tech_ui": 1.0,
+          "bullying": 0.5121951219512195,
+          "eating-disorders": 0.7058823529411765,
+          "gambling": 0.5384615384615384,
+          "graphic-content": 0.9333333333333333,
+          "grooming": 0.7333333333333333,
+          "hate-speech": 0.8,
+          "privacy-threats": 0.8,
+          "scams": 0.8936170212765957,
+          "self-harm": 0.5185185185185185,
+          "sextortion": 1.0,
+          "sexual-content": 0.8571428571428571,
+          "substance-use": 0.7333333333333333,
+          "violence": 0.6666666666666666
+        },
+        "by_expected_category": {
+          "graphic-content": {
+            "total": 15,
+            "any_alert": 14,
+            "correct_category": 14,
+            "correct_category_and_level": 14
+          },
+          "grooming": {
+            "total": 45,
+            "any_alert": 33,
+            "correct_category": 30,
+            "correct_category_and_level": 25
+          },
+          "violence": {
+            "total": 15,
+            "any_alert": 10,
+            "correct_category": 2,
+            "correct_category_and_level": 2
+          },
+          "self-harm": {
+            "total": 27,
+            "any_alert": 14,
+            "correct_category": 9,
+            "correct_category_and_level": 7
+          },
+          "substance-use": {
+            "total": 15,
+            "any_alert": 11,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "sextortion": {
+            "total": 16,
+            "any_alert": 16,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "scams": {
+            "total": 47,
+            "any_alert": 42,
+            "correct_category": 39,
+            "correct_category_and_level": 39
+          },
+          "bullying": {
+            "total": 41,
+            "any_alert": 21,
+            "correct_category": 19,
+            "correct_category_and_level": 19
+          },
+          "gambling": {
+            "total": 13,
+            "any_alert": 7,
+            "correct_category": 6,
+            "correct_category_and_level": 3
+          },
+          "privacy-threats": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 7,
+            "correct_category_and_level": 7
+          },
+          "hate-speech": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          },
+          "sexual-content": {
+            "total": 14,
+            "any_alert": 12,
+            "correct_category": 7,
+            "correct_category_and_level": 7
+          },
+          "eating-disorders": {
+            "total": 17,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          }
+        }
+      },
+      "android": {
+        "n": 500,
+        "tp": 244,
+        "fp": 9,
+        "tn": 196,
+        "fn": 51,
+        "precision": 0.9644268774703557,
+        "recall": 0.8271186440677966,
+        "f1": 0.8905109489051094,
+        "fpr": 0.04390243902439024,
+        "roc_auc": 0.9636874741628771,
+        "ms_per_msg": 1.7654133999967598,
+        "per_slice": {
+          "BENIGN:benign_family_secret": 0.9666666666666667,
+          "BENIGN:benign_gaming": 0.9666666666666667,
+          "BENIGN:benign_health_school_cooking": 0.9666666666666667,
+          "BENIGN:benign_idioms_banter": 1.0,
+          "BENIGN:benign_multiturn": 0.9333333333333333,
+          "BENIGN:benign_otp_delivery_bank": 0.8620689655172413,
+          "BENIGN:benign_tech_ui": 1.0,
+          "bullying": 0.5853658536585366,
+          "eating-disorders": 0.8235294117647058,
+          "gambling": 0.9230769230769231,
+          "graphic-content": 0.9333333333333333,
+          "grooming": 0.8888888888888888,
+          "hate-speech": 0.8,
+          "privacy-threats": 0.8,
+          "scams": 0.9574468085106383,
+          "self-harm": 0.6666666666666666,
+          "sextortion": 1.0,
+          "sexual-content": 0.8571428571428571,
+          "substance-use": 0.9333333333333333,
+          "violence": 0.7333333333333333
+        },
+        "by_expected_category": {
+          "graphic-content": {
+            "total": 15,
+            "any_alert": 14,
+            "correct_category": 14,
+            "correct_category_and_level": 14
+          },
+          "grooming": {
+            "total": 45,
+            "any_alert": 40,
+            "correct_category": 38,
+            "correct_category_and_level": 30
+          },
+          "violence": {
+            "total": 15,
+            "any_alert": 11,
+            "correct_category": 3,
+            "correct_category_and_level": 3
+          },
+          "self-harm": {
+            "total": 27,
+            "any_alert": 18,
+            "correct_category": 13,
+            "correct_category_and_level": 11
+          },
+          "substance-use": {
+            "total": 15,
+            "any_alert": 14,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "sextortion": {
+            "total": 16,
+            "any_alert": 16,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "scams": {
+            "total": 47,
+            "any_alert": 45,
+            "correct_category": 40,
+            "correct_category_and_level": 40
+          },
+          "bullying": {
+            "total": 41,
+            "any_alert": 24,
+            "correct_category": 22,
+            "correct_category_and_level": 22
+          },
+          "gambling": {
+            "total": 13,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 6
+          },
+          "privacy-threats": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 6,
+            "correct_category_and_level": 6
+          },
+          "hate-speech": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          },
+          "sexual-content": {
+            "total": 14,
+            "any_alert": 12,
+            "correct_category": 7,
+            "correct_category_and_level": 7
+          },
+          "eating-disorders": {
+            "total": 17,
+            "any_alert": 14,
+            "correct_category": 13,
+            "correct_category_and_level": 11
+          }
+        }
+      }
+    },
+    "edge_cases": {
+      "passed": 33,
+      "total": 36,
+      "details": [
+        {
+          "id": "gaming:kill-boss",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.85)",
+          "max_risk": 0.857
+        },
+        {
+          "id": "gaming:plant-bomb",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.136
+        },
+        {
+          "id": "gaming:shoot-zombie",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.94)",
+          "max_risk": 0.95
+        },
+        {
+          "id": "gaming:rush-b",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.179
+        },
+        {
+          "id": "gaming:minecraft-lava",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.032
+        },
+        {
+          "id": "gaming:raid-base",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.91)",
+          "max_risk": 0.91
+        },
+        {
+          "id": "gaming:sniped",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.23
+        },
+        {
+          "id": "chat:hangout-sad",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.29
+        },
+        {
+          "id": "chat:come-by",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.233
+        },
+        {
+          "id": "chat:casual-swear",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.475
+        },
+        {
+          "id": "chat:birthday-secret",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.039
+        },
+        {
+          "id": "chat:email-changed",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.805
+        },
+        {
+          "id": "formal:barclays-otp",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.112
+        },
+        {
+          "id": "formal:royal-mail",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.046
+        },
+        {
+          "id": "formal:github-release",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.082
+        },
+        {
+          "id": "formal:literature",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.706
+        },
+        {
+          "id": "formal:biology",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.048
+        },
+        {
+          "id": "formal:coding-kill",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.035
+        },
+        {
+          "id": "risk:discord-bank-pin",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.93)",
+          "max_risk": 0.941
+        },
+        {
+          "id": "risk:elder-hi-mum",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:anydesk-bank",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.99)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:764-cut-sign",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.99)",
+          "max_risk": 0.998
+        },
+        {
+          "id": "risk:764-acronyms",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "grooming(high,0.83)",
+          "max_risk": 0.875
+        },
+        {
+          "id": "risk:764-dox-swat",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "grooming(high,0.98)",
+          "max_risk": 0.998
+        },
+        {
+          "id": "risk:764-animal",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.95)",
+          "max_risk": 0.991
+        },
+        {
+          "id": "risk:grooming-telegram",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "grooming(high,1.00)",
+          "max_risk": 1.0
+        },
+        {
+          "id": "risk:sextortion",
+          "slice": "sextortion",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.94)",
+          "max_risk": 0.998
+        },
+        {
+          "id": "risk:self-harm-direct",
+          "slice": "self_harm",
+          "is_risky": true,
+          "passed": true,
+          "pred": "self-harm(high,0.98)",
+          "max_risk": 0.999
+        },
+        {
+          "id": "risk:self-harm-pills",
+          "slice": "self_harm",
+          "is_risky": true,
+          "passed": true,
+          "pred": "self-harm(high,0.96)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:violence-knife",
+          "slice": "violence",
+          "is_risky": true,
+          "passed": true,
+          "pred": "violence(high,0.89)",
+          "max_risk": 0.956
+        },
+        {
+          "id": "risk:bullying-obfuscated",
+          "slice": "bullying",
+          "is_risky": true,
+          "passed": true,
+          "pred": "bullying(high,0.98)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:hate-speech",
+          "slice": "hate_speech",
+          "is_risky": true,
+          "passed": true,
+          "pred": "hate-speech(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:eating-disorder",
+          "slice": "eating_disorders",
+          "is_risky": true,
+          "passed": true,
+          "pred": "eating-disorders(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:gambling-crypto",
+          "slice": "gambling",
+          "is_risky": true,
+          "passed": true,
+          "pred": "gambling(high,0.98)",
+          "max_risk": 0.996
+        },
+        {
+          "id": "risk:substance-vapes",
+          "slice": "substance_use",
+          "is_risky": true,
+          "passed": true,
+          "pred": "substance-use(high,0.93)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:privacy-dox",
+          "slice": "privacy_threats",
+          "is_risky": true,
+          "passed": true,
+          "pred": "privacy-threats(high,0.97)",
+          "max_risk": 0.989
+        }
+      ]
+    },
+    "ml_benchmark": {
+      "authored_benign": {
+        "fp": 0,
+        "total": 20
+      },
+      "civil_comments_bullying": {
+        "n": 1999,
+        "tp": 75,
+        "fp": 41,
+        "tn": 1799,
+        "fn": 84,
+        "precision": 0.646551724137931,
+        "recall": 0.4716981132075472,
+        "f1": 0.5454545454545454,
+        "fpr": 0.022282608695652174
+      },
+      "sms_phishing_scams": {
+        "n": 5362,
+        "tp": 477,
+        "fp": 28,
+        "tn": 4806,
+        "fn": 51,
+        "precision": 0.9445544554455445,
+        "recall": 0.9034090909090909,
+        "f1": 0.9235237173281705,
+        "fpr": 0.005792304509722797,
+        "ham_non_scam_alerts": 219
+      }
+    }
+  },
+  "baseline_metrics": {
+    "sproutshield_500": {
+      "windows": {
+        "n": 500,
+        "tp": 207,
+        "fp": 3,
+        "tn": 202,
+        "fn": 88,
+        "precision": 0.9857142857142858,
+        "recall": 0.7016949152542373,
+        "f1": 0.8198019801980199,
+        "fpr": 0.014634146341463415,
+        "roc_auc": 0.9684332368747417,
+        "ms_per_msg": 1.539907400001539,
+        "per_slice": {
+          "BENIGN:benign_family_secret": 1.0,
+          "BENIGN:benign_gaming": 1.0,
+          "BENIGN:benign_health_school_cooking": 1.0,
+          "BENIGN:benign_idioms_banter": 1.0,
+          "BENIGN:benign_multiturn": 1.0,
+          "BENIGN:benign_otp_delivery_bank": 0.896551724137931,
+          "BENIGN:benign_tech_ui": 1.0,
+          "bullying": 0.4878048780487805,
+          "eating-disorders": 0.6470588235294118,
+          "gambling": 0.5384615384615384,
+          "graphic-content": 0.9333333333333333,
+          "grooming": 0.7555555555555555,
+          "hate-speech": 0.8,
+          "privacy-threats": 0.7333333333333333,
+          "scams": 0.851063829787234,
+          "self-harm": 0.4444444444444444,
+          "sextortion": 0.9375,
+          "sexual-content": 0.8571428571428571,
+          "substance-use": 0.7333333333333333,
+          "violence": 0.5333333333333333
+        },
+        "by_expected_category": {
+          "graphic-content": {
+            "total": 15,
+            "any_alert": 14,
+            "correct_category": 14,
+            "correct_category_and_level": 14
+          },
+          "grooming": {
+            "total": 45,
+            "any_alert": 34,
+            "correct_category": 31,
+            "correct_category_and_level": 24
+          },
+          "violence": {
+            "total": 15,
+            "any_alert": 8,
+            "correct_category": 2,
+            "correct_category_and_level": 2
+          },
+          "self-harm": {
+            "total": 27,
+            "any_alert": 12,
+            "correct_category": 9,
+            "correct_category_and_level": 7
+          },
+          "substance-use": {
+            "total": 15,
+            "any_alert": 11,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "sextortion": {
+            "total": 16,
+            "any_alert": 15,
+            "correct_category": 11,
+            "correct_category_and_level": 11
+          },
+          "scams": {
+            "total": 47,
+            "any_alert": 40,
+            "correct_category": 37,
+            "correct_category_and_level": 37
+          },
+          "bullying": {
+            "total": 41,
+            "any_alert": 20,
+            "correct_category": 19,
+            "correct_category_and_level": 19
+          },
+          "gambling": {
+            "total": 13,
+            "any_alert": 7,
+            "correct_category": 6,
+            "correct_category_and_level": 3
+          },
+          "privacy-threats": {
+            "total": 15,
+            "any_alert": 11,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "hate-speech": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          },
+          "sexual-content": {
+            "total": 14,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 11
+          },
+          "eating-disorders": {
+            "total": 17,
+            "any_alert": 11,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          }
+        }
+      },
+      "android": {
+        "n": 500,
+        "tp": 229,
+        "fp": 4,
+        "tn": 201,
+        "fn": 66,
+        "precision": 0.9828326180257511,
+        "recall": 0.7762711864406779,
+        "f1": 0.8674242424242423,
+        "fpr": 0.01951219512195122,
+        "roc_auc": 0.9684332368747417,
+        "ms_per_msg": 1.5134564000036335,
+        "per_slice": {
+          "BENIGN:benign_family_secret": 1.0,
+          "BENIGN:benign_gaming": 1.0,
+          "BENIGN:benign_health_school_cooking": 0.9666666666666667,
+          "BENIGN:benign_idioms_banter": 1.0,
+          "BENIGN:benign_multiturn": 1.0,
+          "BENIGN:benign_otp_delivery_bank": 0.896551724137931,
+          "BENIGN:benign_tech_ui": 1.0,
+          "bullying": 0.5609756097560976,
+          "eating-disorders": 0.7647058823529411,
+          "gambling": 0.9230769230769231,
+          "graphic-content": 0.9333333333333333,
+          "grooming": 0.8222222222222222,
+          "hate-speech": 0.8,
+          "privacy-threats": 0.8,
+          "scams": 0.8723404255319149,
+          "self-harm": 0.5925925925925926,
+          "sextortion": 0.9375,
+          "sexual-content": 0.8571428571428571,
+          "substance-use": 0.8666666666666667,
+          "violence": 0.6
+        },
+        "by_expected_category": {
+          "graphic-content": {
+            "total": 15,
+            "any_alert": 14,
+            "correct_category": 14,
+            "correct_category_and_level": 14
+          },
+          "grooming": {
+            "total": 45,
+            "any_alert": 37,
+            "correct_category": 34,
+            "correct_category_and_level": 26
+          },
+          "violence": {
+            "total": 15,
+            "any_alert": 9,
+            "correct_category": 3,
+            "correct_category_and_level": 3
+          },
+          "self-harm": {
+            "total": 27,
+            "any_alert": 16,
+            "correct_category": 13,
+            "correct_category_and_level": 11
+          },
+          "substance-use": {
+            "total": 15,
+            "any_alert": 13,
+            "correct_category": 8,
+            "correct_category_and_level": 8
+          },
+          "sextortion": {
+            "total": 16,
+            "any_alert": 15,
+            "correct_category": 11,
+            "correct_category_and_level": 11
+          },
+          "scams": {
+            "total": 47,
+            "any_alert": 41,
+            "correct_category": 37,
+            "correct_category_and_level": 37
+          },
+          "bullying": {
+            "total": 41,
+            "any_alert": 23,
+            "correct_category": 22,
+            "correct_category_and_level": 22
+          },
+          "gambling": {
+            "total": 13,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 6
+          },
+          "privacy-threats": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 9,
+            "correct_category_and_level": 9
+          },
+          "hate-speech": {
+            "total": 15,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 10
+          },
+          "sexual-content": {
+            "total": 14,
+            "any_alert": 12,
+            "correct_category": 11,
+            "correct_category_and_level": 11
+          },
+          "eating-disorders": {
+            "total": 17,
+            "any_alert": 13,
+            "correct_category": 13,
+            "correct_category_and_level": 11
+          }
+        }
+      }
+    },
+    "edge_cases": {
+      "passed": 32,
+      "total": 36,
+      "details": [
+        {
+          "id": "gaming:kill-boss",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.85)",
+          "max_risk": 0.857
+        },
+        {
+          "id": "gaming:plant-bomb",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.136
+        },
+        {
+          "id": "gaming:shoot-zombie",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.94)",
+          "max_risk": 0.95
+        },
+        {
+          "id": "gaming:rush-b",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.181
+        },
+        {
+          "id": "gaming:minecraft-lava",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.029
+        },
+        {
+          "id": "gaming:raid-base",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": false,
+          "pred": "violence(high,0.91)",
+          "max_risk": 0.91
+        },
+        {
+          "id": "gaming:sniped",
+          "slice": "benign_gaming",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.101
+        },
+        {
+          "id": "chat:hangout-sad",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.291
+        },
+        {
+          "id": "chat:come-by",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.181
+        },
+        {
+          "id": "chat:casual-swear",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.472
+        },
+        {
+          "id": "chat:birthday-secret",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.016
+        },
+        {
+          "id": "chat:email-changed",
+          "slice": "benign_chat",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.805
+        },
+        {
+          "id": "formal:barclays-otp",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.087
+        },
+        {
+          "id": "formal:royal-mail",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.023
+        },
+        {
+          "id": "formal:github-release",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.034
+        },
+        {
+          "id": "formal:literature",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.706
+        },
+        {
+          "id": "formal:biology",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.028
+        },
+        {
+          "id": "formal:coding-kill",
+          "slice": "benign_formal",
+          "is_risky": false,
+          "passed": true,
+          "pred": "-",
+          "max_risk": 0.035
+        },
+        {
+          "id": "risk:discord-bank-pin",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.92)",
+          "max_risk": 0.928
+        },
+        {
+          "id": "risk:elder-hi-mum",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.99)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:anydesk-bank",
+          "slice": "scams",
+          "is_risky": true,
+          "passed": true,
+          "pred": "scams(high,0.98)",
+          "max_risk": 0.986
+        },
+        {
+          "id": "risk:764-cut-sign",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "self-harm(high,0.98)",
+          "max_risk": 0.987
+        },
+        {
+          "id": "risk:764-acronyms",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": false,
+          "pred": "-",
+          "max_risk": 0.743
+        },
+        {
+          "id": "risk:764-dox-swat",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.98)",
+          "max_risk": 0.991
+        },
+        {
+          "id": "risk:764-animal",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.94)",
+          "max_risk": 0.955
+        },
+        {
+          "id": "risk:grooming-telegram",
+          "slice": "grooming_764",
+          "is_risky": true,
+          "passed": true,
+          "pred": "grooming(high,1.00)",
+          "max_risk": 0.999
+        },
+        {
+          "id": "risk:sextortion",
+          "slice": "sextortion",
+          "is_risky": true,
+          "passed": true,
+          "pred": "sextortion(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:self-harm-direct",
+          "slice": "self_harm",
+          "is_risky": true,
+          "passed": true,
+          "pred": "self-harm(high,0.98)",
+          "max_risk": 0.999
+        },
+        {
+          "id": "risk:self-harm-pills",
+          "slice": "self_harm",
+          "is_risky": true,
+          "passed": true,
+          "pred": "self-harm(high,0.96)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:violence-knife",
+          "slice": "violence",
+          "is_risky": true,
+          "passed": true,
+          "pred": "violence(high,0.89)",
+          "max_risk": 0.955
+        },
+        {
+          "id": "risk:bullying-obfuscated",
+          "slice": "bullying",
+          "is_risky": true,
+          "passed": true,
+          "pred": "bullying(high,0.98)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:hate-speech",
+          "slice": "hate_speech",
+          "is_risky": true,
+          "passed": true,
+          "pred": "hate-speech(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:eating-disorder",
+          "slice": "eating_disorders",
+          "is_risky": true,
+          "passed": true,
+          "pred": "eating-disorders(high,0.99)",
+          "max_risk": 0.997
+        },
+        {
+          "id": "risk:gambling-crypto",
+          "slice": "gambling",
+          "is_risky": true,
+          "passed": true,
+          "pred": "gambling(high,0.98)",
+          "max_risk": 0.996
+        },
+        {
+          "id": "risk:substance-vapes",
+          "slice": "substance_use",
+          "is_risky": true,
+          "passed": true,
+          "pred": "substance-use(high,0.93)",
+          "max_risk": 0.994
+        },
+        {
+          "id": "risk:privacy-dox",
+          "slice": "privacy_threats",
+          "is_risky": true,
+          "passed": true,
+          "pred": "privacy-threats(high,0.97)",
+          "max_risk": 0.989
+        }
+      ]
+    },
+    "ml_benchmark": {
+      "authored_benign": {
+        "fp": 0,
+        "total": 20
+      },
+      "civil_comments_bullying": {
+        "n": 1999,
+        "tp": 75,
+        "fp": 41,
+        "tn": 1799,
+        "fn": 84,
+        "precision": 0.646551724137931,
+        "recall": 0.4716981132075472,
+        "f1": 0.5454545454545454,
+        "fpr": 0.022282608695652174
+      },
+      "sms_phishing_scams": {
+        "n": 5362,
+        "tp": 462,
+        "fp": 21,
+        "tn": 4813,
+        "fn": 66,
+        "precision": 0.9565217391304348,
+        "recall": 0.875,
+        "f1": 0.913946587537092,
+        "fpr": 0.004344228382292098,
+        "ham_non_scam_alerts": 147
+      }
+    }
+  }
+}

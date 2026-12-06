@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from torch.utils.data import Dataset, DataLoader
 
 from src.config import CATEGORIES, PAD_ID
+from src.dataset_split import flat_keys
 from src.device import autocast_context, pin_memory_for, select_device
 from src.model import KeeperModel
 
@@ -164,7 +165,7 @@ def main():
     val_indices = np.arange(0, n_val, dtype=np.int64)
     train_indices = np.arange(n_val, total, dtype=np.int64)
 
-    if args.extra_npz and os.path.exists(args.extra_npz):
+    if args.extra_npz:
         print(f"Mixing extra dataset {args.extra_npz} (repeat={args.extra_repeat})...")
         ex = np.load(args.extra_npz)
         ex_flat = ex["flat_ids"]
@@ -180,6 +181,12 @@ def main():
         train_indices = np.concatenate([train_indices, np.tile(ex_idx, args.extra_repeat)])
         print(f"  Added {len(ex_tgt)} extra rows (x{args.extra_repeat}) -> train={len(train_indices):,}")
 
+    keys = flat_keys(flat_ids, offsets)
+    val_keys = set(keys[:n_val])
+    if not 0 < n_val < total or len(val_keys) != n_val or not val_keys.isdisjoint(keys[n_val:]):
+        raise ValueError("Validation must be nonempty, unique and disjoint from training (including extra_npz). "
+                         "Rebuild the dataset or use scripts/repair_split.py for a legacy base dataset.")
+    del keys, val_keys
     train_ds = FlatTokenDataset(flat_ids, offsets, targets, weights, train_indices)
     val_ds = FlatTokenDataset(flat_ids, offsets, targets, weights, val_indices)
 
