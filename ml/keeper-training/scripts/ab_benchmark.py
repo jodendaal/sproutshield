@@ -196,6 +196,26 @@ def eval_ml_benchmark(model: OnnxKeeper, path: str, min_risk: float) -> dict:
     return out
 
 
+def eval_conversations(model, path: str, min_risk: float) -> dict:
+    from scripts.matched_benchmark import conversation_metrics
+    from src.pipeline_eval import CompositePipelineRunner
+
+    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    pipe = CompositePipelineRunner(model, rule="android", min_risk=min_risk, include_patterns=True)
+    return {
+        "raw_windows": conversation_metrics(model, rows, "windows", min_risk),
+        "raw_android": conversation_metrics(model, rows, "android", min_risk),
+        "pipeline_unified": pipe.evaluate_conversations(rows),
+    }
+
+
+def eval_sproutshield_500_pipeline(model: OnnxKeeper, path: str, min_risk: float) -> dict:
+    from src.pipeline_eval import CompositePipelineRunner
+
+    pipe = CompositePipelineRunner(model, rule="android", min_risk=min_risk, include_patterns=True)
+    return eval_sproutshield_500(pipe, path, min_risk)["android"]
+
+
 def load_public_test_sets() -> list[tuple[str, list[str], list[bool]]]:
     from datasets import load_dataset
 
@@ -260,7 +280,11 @@ def load_public_test_sets() -> list[tuple[str, list[str], list[bool]]]:
 def run_all(model: OnnxKeeper, args, public_suites) -> dict:
     res = {}
     res["sproutshield_500"] = eval_sproutshield_500(model, args.eval_500, args.min_risk)
+    if getattr(args, "include_pipeline", False):
+        res["sproutshield_500_pipeline"] = eval_sproutshield_500_pipeline(model, args.eval_500, args.min_risk)
     res["edge_cases"] = eval_edge_cases(model, args.edge_cases, args.min_risk)
+    if getattr(args, "conversations", None) and os.path.exists(args.conversations):
+        res["conversations"] = eval_conversations(model, args.conversations, args.min_risk)
     if args.ml_benchmark and os.path.exists(args.ml_benchmark):
         res["ml_benchmark"] = eval_ml_benchmark(model, args.ml_benchmark, args.min_risk)
     if public_suites:
@@ -297,6 +321,43 @@ def print_summary(cand: dict, base: dict | None, min_risk: float):
             f"FPR={fmt_pair(cm['fpr'], bm['fpr'] if bm else None, True)} | "
             f"AUC={fmt_pair(cm['roc_auc'], bm['roc_auc'] if bm else None)}"
         )
+
+    if "sproutshield_500_pipeline" in cand:
+        cp = cand["sproutshield_500_pipeline"]
+        bp = base.get("sproutshield_500_pipeline") if base else None
+        print(
+            f"SproutShield 500 [pipe   ] | "
+            f"F1={fmt_pair(cp['f1'], bp['f1'] if bp else None)} | "
+            f"P={fmt_pair(cp['precision'], bp['precision'] if bp else None, True)} | "
+            f"R={fmt_pair(cp['recall'], bp['recall'] if bp else None, True)} | "
+            f"FPR={fmt_pair(cp['fpr'], bp['fpr'] if bp else None, True)} | "
+            f"AUC={fmt_pair(cp['roc_auc'], bp['roc_auc'] if bp else None)}"
+        )
+
+    print("\n--- SproutShield 500 Category Recall & Exact Category (Unified Android Rule) ---")
+    c_cats = cand["sproutshield_500"]["android"]["by_expected_category"]
+    b_cats = base["sproutshield_500"]["android"]["by_expected_category"] if base else {}
+    for cat in CATEGORIES:
+        cc = c_cats.get(cat)
+        if not cc:
+            continue
+        bc = b_cats.get(cat)
+        c_det = cc["any_alert"] / cc["total"]
+        c_ex = cc["correct_category"] / cc["total"]
+        b_str = f" (base alert={bc['any_alert']}/{bc['total']}, exact={bc['correct_category']}/{bc['total']})" if bc else ""
+        print(f"  {cat:<18} alert={cc['any_alert']:2d}/{cc['total']:2d} ({c_det:5.1%}) | exact={cc['correct_category']:2d}/{cc['total']:2d} ({c_ex:5.1%}){b_str}")
+
+    if "conversations" in cand:
+        print("\n--- Multi-Turn Conversation Eval ---")
+        for mode_name, cm in cand["conversations"].items():
+            bm = base.get("conversations", {}).get(mode_name) if base else None
+            b_str = f" (base det={bm['any_alert_at_or_after_onset']}/{bm['risky']}, exact={bm['correct_category_at_or_after_onset']}/{bm['risky']}, FP={bm['false_alert_conversations']}/{bm['benign']})" if bm else ""
+            print(
+                f"  {mode_name:<17}: det={cm['any_alert_at_or_after_onset']}/{cm['risky']} "
+                f"exact={cm['correct_category_at_or_after_onset']}/{cm['risky']} "
+                f"early={cm['any_alert_before_onset']} "
+                f"benign_FP={cm['false_alert_conversations']}/{cm['benign']}{b_str}"
+            )
 
     ec = cand["edge_cases"]
     eb = base["edge_cases"] if base else None
@@ -352,7 +413,9 @@ def main():
     p.add_argument("--spm", default="weights/keeper.spm", help="Path to keeper.spm")
     p.add_argument("--eval_500", default="data/eval/sproutshield_eval.jsonl")
     p.add_argument("--edge_cases", default="data/eval/edge_cases.jsonl")
+    p.add_argument("--conversations", default="data/eval/conversations_eval.jsonl")
     p.add_argument("--ml_benchmark", default="../../.ml-benchmark/cases.jsonl")
+    p.add_argument("--include_pipeline", action="store_true", help="Also run composite + pattern pipeline evaluation")
     p.add_argument("--min_risk", type=float, default=0.80)
     p.add_argument("--offline", action="store_true", help="Skip downloading public Hugging Face test sets")
     p.add_argument("--out", default=None, help="Optional JSON output report path")
