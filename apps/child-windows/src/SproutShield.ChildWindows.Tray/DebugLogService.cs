@@ -19,13 +19,13 @@ public sealed class DebugLogService
     private readonly object _lock = new();
     private volatile bool _uniqueTextOnly = true;
 
-    public DebugLogService(TraySettingsStore settingsStore)
+    public DebugLogService(TraySettingsStore settingsStore, string? logDirectory = null)
     {
         _settingsStore = settingsStore;
         Entries = new ReadOnlyObservableCollection<DebugLogEntry>(_entries);
 
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var directory = Path.Combine(localAppData, "SproutShield", "child-windows");
+        var directory = logDirectory ?? Path.Combine(localAppData, "SproutShield", "child-windows");
         Directory.CreateDirectory(directory);
         _logFilePath = Path.Combine(directory, "debug.log");
         _feedbackFilePath = Path.Combine(directory, "feedback.jsonl");
@@ -51,6 +51,7 @@ public sealed class DebugLogService
     public ReadOnlyObservableCollection<DebugLogEntry> Entries { get; }
 
     public event Action<DebugLogEntry>? EntryAdded;
+    public event Action<DebugLogEntry>? AlertForReview;
 
     public void Log(
         string source,
@@ -63,7 +64,9 @@ public sealed class DebugLogService
         string? details = null,
         string? modelProfile = null)
     {
-        if (!IsEnabled)
+        var logEnabled = IsEnabled;
+        var review = alertSent ? AlertForReview : null;
+        if (!logEnabled && review is null)
             return;
 
         if (_uniqueTextOnly &&
@@ -97,6 +100,10 @@ public sealed class DebugLogService
             Details = details,
         };
 
+        review?.Invoke(entry);
+        if (!logEnabled)
+            return;
+
         lock (_lock)
         {
             if (_uniqueTextOnly && !_seenKeys.Add(dedupeKey))
@@ -111,14 +118,26 @@ public sealed class DebugLogService
         EntryAdded?.Invoke(entry);
     }
 
-    public void SetFeedback(DebugLogEntry entry, string? tag, string? expectedCategory = null, string? note = null)
+    public bool TrySetFeedback(DebugLogEntry entry, string? tag, string? expectedCategory = null, string? note = null)
     {
+        var previous = (entry.FeedbackTag, entry.ExpectedCategory, entry.FeedbackNote);
         entry.FeedbackTag = string.IsNullOrWhiteSpace(tag) ? null : tag.Trim();
         entry.ExpectedCategory = string.IsNullOrWhiteSpace(expectedCategory) ? null : expectedCategory.Trim();
         entry.FeedbackNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
 
-        if (!string.IsNullOrWhiteSpace(entry.FeedbackTag))
-            AppendFeedbackToFile(entry);
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(entry.FeedbackTag))
+                File.AppendAllText(_feedbackFilePath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (entry.FeedbackTag, entry.ExpectedCategory, entry.FeedbackNote) = previous;
+            System.Windows.MessageBox.Show($"Could not save feedback: {ex.Message}", "Training feedback",
+                System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            return false;
+        }
     }
 
     public IReadOnlyList<DebugLogEntry> GetLabeledEntries()
@@ -160,19 +179,6 @@ public sealed class DebugLogService
         }
 
         return byId.Values.OrderBy(e => e.Timestamp).ToList();
-    }
-
-    private void AppendFeedbackToFile(DebugLogEntry entry)
-    {
-        try
-        {
-            var line = JsonSerializer.Serialize(entry);
-            File.AppendAllText(_feedbackFilePath, line + Environment.NewLine);
-        }
-        catch
-        {
-            // ignore
-        }
     }
 
     public void Clear()

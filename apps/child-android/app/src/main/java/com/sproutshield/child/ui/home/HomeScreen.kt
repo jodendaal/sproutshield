@@ -66,6 +66,7 @@ import com.sproutshield.child.ml.SelectableTextRiskAnalyzer
 import com.sproutshield.child.service.AlertReporter
 import com.sproutshield.child.service.AppUpdater
 import com.sproutshield.child.service.LocationTracker
+import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutWorker
@@ -83,6 +84,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomeScreen(
     blockedPackage: String? = null,
+    feedbackId: String? = null,
+    onFeedbackOpened: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -120,6 +123,10 @@ fun HomeScreen(
     var testMessage by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(feedbackId) {
+        if (feedbackId != null && !parentUnlocked) showUnlockDialog = true
+    }
 
     fun refreshUsage(days: Int = rangeDays) {
         scope.launch {
@@ -224,6 +231,7 @@ fun HomeScreen(
                 )
             ).onSuccess {
                 syncStatus = "Test alert sent"
+                InteractiveFeedback.capture(context, "manual_test", "low", alertId = it.id)
             }.onFailure {
                 syncStatus = "Alert failed: ${it.localizedMessage}"
             }
@@ -236,7 +244,8 @@ fun HomeScreen(
             riskStatus = "Model not loaded. Run scripts/fetch-keeper.sh and rebuild."
             return
         }
-        if (testMessage.isBlank()) {
+        val input = testMessage
+        if (input.isBlank()) {
             riskStatus = "Enter a message to analyse"
             return
         }
@@ -249,7 +258,7 @@ fun HomeScreen(
                     currentAnalyzer.selectProfile(ml.mlModel)
                 }
                 currentAnalyzer.minRisk = ml.riskThreshold
-                currentAnalyzer.analyze(testMessage)
+                currentAnalyzer.analyze(input)
             }
             isAnalyzing = false
             riskStatus = if (result != null) {
@@ -259,7 +268,8 @@ fun HomeScreen(
                         severity = result.severity,
                         summary = "${result.category.replaceFirstChar { it.uppercase() }} detected via manual test",
                         details = "Confidence: ${"%.1f".format(result.confidence * 100)}%, inference: ${result.ms}ms",
-                        confidence = result.confidence
+                        confidence = result.confidence,
+                        feedbackText = input
                     )
                 }
                 "${result.category} — ${result.severity} (${"%.1f".format(result.confidence * 100)}%) in ${result.ms}ms"
@@ -608,6 +618,7 @@ fun HomeScreen(
                         }
                     }
 
+                    FeedbackSettings(storage, feedbackId, onFeedbackOpened)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Row(

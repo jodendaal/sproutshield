@@ -160,6 +160,10 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     ) {
                         maybeShowScamWarningNotification(fingerprint)
                     }
+                    if (triage.alertCreated) {
+                        InteractiveFeedback.capture(context, triage.category ?: result.category,
+                            triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
+                    }
                     return@launch
                 }
             }
@@ -178,7 +182,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     if (domain != null) append(", domain: $domain")
                     append(", fingerprint: $fingerprint")
                 },
-                confidence = result.confidence
+                confidence = result.confidence,
+                feedbackText = windowResult.windowText
             )
 
             if (settings.showScamWarningBanner &&

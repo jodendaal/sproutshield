@@ -24,6 +24,7 @@ public partial class App : Application
     private const string ShowSettingsEventName = @"Local\SproutShield.ChildWindows.Tray.ShowSettings";
 
     private NotifyIcon? _notifyIcon;
+    private FeedbackPromptWindow? _feedbackPrompt;
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _showSettingsEvent;
     private CancellationTokenSource? _signalCts;
@@ -214,6 +215,7 @@ public partial class App : Application
         _showSettingsEvent?.Dispose();
         if (Services is not null)
         {
+            Services.GetRequiredService<DebugLogService>().AlertForReview -= ShowFeedbackPrompt;
             Services.GetRequiredService<AppUsageTracker>().Dispose();
             Services.GetRequiredService<TrayScreenTextWorker>().Dispose();
         }
@@ -271,11 +273,47 @@ public partial class App : Application
 
         contextMenu.Items.Add(debugWindowItem);
         contextMenu.Items.Add(debugModeItem);
+        var interactiveItem = new ToolStripMenuItem("Interactive debug: rate alerts");
+        interactiveItem.Click += (_, _) =>
+        {
+            if (!VerifyParentPinIfSet("change interactive debug mode"))
+                return;
+            var log = Services.GetRequiredService<DebugLogService>();
+            if (!interactiveItem.Checked)
+            {
+                if (System.Windows.MessageBox.Show(
+                    "Show a review prompt for each new screen-text alert until the tray app exits? Saving a rating stores the captured text on this PC. This does not enable full debug logging.",
+                    "Interactive debug", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+                    return;
+                log.AlertForReview += ShowFeedbackPrompt;
+                interactiveItem.Checked = true;
+            }
+            else
+            {
+                log.AlertForReview -= ShowFeedbackPrompt;
+                interactiveItem.Checked = false;
+                _feedbackPrompt?.Close();
+            }
+        };
+        contextMenu.Items.Add(interactiveItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(exitItem);
 
         _notifyIcon.ContextMenuStrip = contextMenu;
         _notifyIcon.DoubleClick += (_, _) => ShowUsageWindow();
+    }
+
+    private void ShowFeedbackPrompt(DebugLogEntry entry)
+    {
+        if (_feedbackPrompt is null)
+        {
+            _feedbackPrompt = new FeedbackPromptWindow(Services.GetRequiredService<DebugLogService>());
+            _feedbackPrompt.Closed += (_, _) => _feedbackPrompt = null;
+            _feedbackPrompt.Enqueue(entry);
+            _feedbackPrompt.Show();
+            return;
+        }
+        _feedbackPrompt.Enqueue(entry);
     }
 
     private static Icon LoadTrayIcon()

@@ -38,6 +38,12 @@ The base URL is configurable in `appsettings.json`.
 - **Offline queue**: Failed alerts are stored in SQLite and retried when the network returns.
 - **Mock backend**: Set `UseMockBackend: true` to run without a real server.
 
+### Rate live alerts during a test session
+
+Right-click the SproutShield tray icon and enable **Interactive debug: rate alerts** (parent PIN if configured). This is off by default, resets when the tray app exits, and does not enable the full debug log. A small prompt appears for reported screen-text alerts, including LLM-created alerts, but not for suppressed detections. **Review alert** opens that alert's debug rating form; **Skip** discards it. While one is open, up to 200 alerts are held in memory. Closing the prompt or turning the mode off discards pending prompts.
+
+Saving a rating writes the captured text and label to the current user's local feedback file. Open **Open Debug Log > Export Training JSONL** to export saved ratings, including after a restart. Treat the export as private. No training feedback is uploaded automatically.
+
 ## Prerequisites
 
 - Windows 10/11 (for WPF and Windows Service)

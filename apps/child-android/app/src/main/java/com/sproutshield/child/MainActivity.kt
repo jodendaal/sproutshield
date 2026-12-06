@@ -1,6 +1,7 @@
 package com.sproutshield.child
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.sproutshield.child.data.local.SecureStorage
+import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.SproutAccessibilityService
 import com.sproutshield.child.service.SproutWorker
 import com.sproutshield.child.ui.home.HomeScreen
@@ -30,6 +32,15 @@ class MainActivity : ComponentActivity() {
 
     private val secureStorage by lazy { SecureStorage.getInstance(this) }
     private val pairingViewModel: PairingViewModel by viewModels()
+    private var feedbackId by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == InteractiveFeedback.ACTION) {
+            setIntent(intent)
+            feedbackId = intent.data?.schemeSpecificPart
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -46,6 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
+        if (intent.action == InteractiveFeedback.ACTION) feedbackId = intent.data?.schemeSpecificPart
 
         setContent {
             SproutShieldTheme {
@@ -55,12 +67,18 @@ class MainActivity : ComponentActivity() {
                 ) {
                     SproutShieldApp(
                         blockedPackage = blockedPackage,
+                        feedbackId = feedbackId,
+                        onFeedbackOpened = {
+                            feedbackId = null
+                            intent.action = null
+                        },
                         startPaired = secureStorage.isPaired,
                         onPaired = {
                             requestLocationPermission()
                             SproutWorker.schedule(this)
                         },
                         onSignOut = {
+                            InteractiveFeedback.setEnabled(this, false)
                             secureStorage.clear()
                             recreate()
                         },
@@ -98,6 +116,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SproutShieldApp(
     blockedPackage: String?,
+    feedbackId: String?,
+    onFeedbackOpened: () -> Unit,
     startPaired: Boolean,
     onPaired: () -> Unit,
     onSignOut: () -> Unit,
@@ -108,6 +128,8 @@ private fun SproutShieldApp(
     if (showHome) {
         HomeScreen(
             blockedPackage = blockedPackage,
+            feedbackId = feedbackId,
+            onFeedbackOpened = onFeedbackOpened,
             onSignOut = {
                 onSignOut()
                 showHome = false

@@ -7,14 +7,15 @@ namespace SproutShield.ChildWindows.Tray;
 
 public partial class DebugEntryDetailWindow : Window
 {
-    private static readonly (string Value, string Label)[] TagOptions =
+    private sealed record TagOption(string Value, string Label);
+    private static readonly TagOption[] TagOptions =
     {
-        (string.Empty, "(none)"),
-        ("false_positive", "false_positive — Benign text wrongly flagged"),
-        ("ui_noise", "ui_noise — UI chrome / menus sanitizer should strip"),
-        ("true_positive", "true_positive — Confirmed real safety risk"),
-        ("missed_threat", "missed_threat — Real risk missed / scored too low"),
-        ("wrong_category", "wrong_category — Real risk, wrong category"),
+        new(string.Empty, "(none)"),
+        new("false_positive", "false_positive — Benign text wrongly flagged"),
+        new("ui_noise", "ui_noise — UI chrome / menus sanitizer should strip"),
+        new("true_positive", "true_positive — Confirmed real safety risk"),
+        new("missed_threat", "missed_threat — Real risk missed / scored too low"),
+        new("wrong_category", "wrong_category — Real risk, wrong category"),
     };
 
     private readonly DebugLogService _debugLog;
@@ -38,8 +39,8 @@ public partial class DebugEntryDetailWindow : Window
         FullTextBox.Text = string.IsNullOrEmpty(entry.FullText) ? entry.TextPreview : entry.FullText;
 
         TagComboBox.ItemsSource = TagOptions;
-        TagComboBox.DisplayMemberPath = "Item2";
-        TagComboBox.SelectedValuePath = "Item1";
+        TagComboBox.DisplayMemberPath = nameof(TagOption.Label);
+        TagComboBox.SelectedValuePath = nameof(TagOption.Value);
         TagComboBox.SelectedValue = preselectTag ?? entry.FeedbackTag ?? string.Empty;
 
         var categories = new List<string> { "(unspecified)", "none" };
@@ -67,6 +68,11 @@ public partial class DebugEntryDetailWindow : Window
     private void SaveTagButton_Click(object sender, RoutedEventArgs e)
     {
         var tag = TagComboBox.SelectedValue as string;
+        if (string.IsNullOrWhiteSpace(tag) && string.IsNullOrWhiteSpace(_entry.FeedbackTag))
+        {
+            System.Windows.MessageBox.Show(this, "Select a feedback tag or close without rating.", "Training feedback");
+            return;
+        }
         var expected = ExpectedCategoryComboBox.SelectedItem as string;
         if (string.Equals(expected, "(unspecified)", StringComparison.Ordinal))
             expected = null;
@@ -76,8 +82,13 @@ public partial class DebugEntryDetailWindow : Window
             expected ??= "none";
         }
 
-        _debugLog.SetFeedback(_entry, tag, expected, NoteTextBox.Text);
-        Close();
+        if (tag is "wrong_category" or "missed_threat" && (expected is null or "none"))
+        {
+            System.Windows.MessageBox.Show(this, "Select the expected risk category for this rating.", "Training feedback");
+            return;
+        }
+        if (_debugLog.TrySetFeedback(_entry, tag, expected, NoteTextBox.Text))
+            Close();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();

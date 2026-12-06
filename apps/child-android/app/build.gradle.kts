@@ -13,6 +13,7 @@ android {
         applicationId = "com.sproutshield.child"
         minSdk = 28
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as String?)
             ?: rootProject.file("../../VERSION").readText().trim()

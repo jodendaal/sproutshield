@@ -117,6 +117,45 @@ Manual checks work even when automatic updates are off or restricted to required
 updates; they do not change that policy. Checks use the configured server's
 release cache, so a newly published release may take up to 30 minutes to appear.
 
+## Interactive debug feedback (opt-in)
+
+On a paired **test device**, open **Parent Settings** (unlock the Parent PIN if
+configured), tap **Interactive debug feedback: Off**, read the text-retention
+notice and tap **Enable**. Allow SproutShield notifications in Android Settings
+to receive prompts. No overlay or background activity launch is used.
+
+For a no-server check, pair using **Use mock backend** and a six-character
+test code. In **Parent Settings → Diagnostics & Testing → Show**, tap **Send
+test alert**. For a trainable sample, enter synthetic text in **Sample text to
+test local model** and tap **Analyse message** to produce a review/high alert,
+or trigger a screen-text alert. One generic, silent notification is
+requested per sent, offline-queued, or triage-created alert; suppressed results
+and queue retries do not prompt. No source text, category, or app name is put in
+the notification. The debug channel requests secret lock-screen visibility.
+
+Tap the notification, unlock Parent Settings if prompted, choose a rating and
+tap **Save rating**. Use **Review feedback** to reopen entries, including when
+notifications are denied, dismissed, or grouped by Android. Supported tags:
+`true_positive`, `false_positive`, `ui_noise`, `wrong_category`, and
+`missed_threat` (for an underestimated risk on an existing alert). Select an
+expected Lighthouse category for the last two.
+
+Feedback starts off. While enabled, encrypted app-private storage retains the
+newest 100 pending and 100 rated entries, each with up to 512 characters of the
+analyzed input. **Export rated feedback (includes text)** writes UTF-8
+`feedback.jsonl` to the destination you choose. This copy is **plaintext**;
+choose a trusted local location and transfer it yourself. It uses the Windows
+feedback importer’s `FeedbackTag`, `ExpectedCategory`, `Category`, `Severity`,
+and `TextPreview` fields. Non-text alerts (policy blocks, tamper, the test
+button) are rateable but have no training text and the importer skips them.
+Feedback is not uploaded automatically and does not alter the normal alert or
+triage policy.
+
+Turn feedback off to stop capture, dismiss its notifications and discard
+unrated entries. Rated entries remain available for review/export. **Delete
+local feedback** removes both lists; signing out clears them too. Neither
+operation deletes exported copies.
+
 ## Required permissions
 
 The app requests runtime permissions where possible; some must be granted in system settings:
@@ -145,9 +184,19 @@ The app requests runtime permissions where possible; some must be granted in sys
 Unit tests cover:
 - Retrofit API contract against a MockWebServer (`SproutApiTest`)
 - Policy parser (`PolicyTest`)
+- Feedback labels, alert identity, bounded retention and importer JSONL (`AlertFeedbackTest`)
 
 ```bash
 ./gradlew :app:testDebugUnitTest
+```
+
+Without a wrapper, use Gradle 8.9, JDK 17 and Android SDK 35: run
+`gradle :app:assembleDebug :app:testDebugUnitTest` from this directory. The APK
+is `app/build/outputs/apk/debug/app-debug.apk`. For the feedback storage and
+notification instrumentation test, start a fresh test emulator and run:
+
+```bash
+gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.sproutshield.child.service.InteractiveFeedbackTest
 ```
 
 ## Roadmap / beyond MVP

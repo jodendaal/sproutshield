@@ -70,7 +70,7 @@ public partial class DebugWindow : Window
             "true_positive" => entry.Category,
             _ => null,
         };
-        _debugLog.SetFeedback(entry, tag, expectedCategory, entry.FeedbackNote);
+        _debugLog.TrySetFeedback(entry, tag, expectedCategory, entry.FeedbackNote);
     }
 
     private void OpenDetailWindow(DebugLogEntry entry, string? preselectTag = null)
@@ -111,7 +111,7 @@ public partial class DebugWindow : Window
             foreach (var item in labeled)
                 sb.AppendLine(JsonSerializer.Serialize(item));
 
-            File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
+            File.WriteAllText(dialog.FileName, sb.ToString());
             System.Windows.MessageBox.Show(
                 $"Exported {labeled.Count} tagged entries to:\n{dialog.FileName}",
                 "Export Training JSONL",

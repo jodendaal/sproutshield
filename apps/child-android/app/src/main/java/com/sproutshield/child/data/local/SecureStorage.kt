@@ -71,6 +71,16 @@ class SecureStorage(context: Context) {
     val hasParentPin: Boolean
         get() = !prefs.getString(KEY_PARENT_PIN_HASH, null).isNullOrEmpty()
 
+    internal var feedbackEnabled: Boolean
+        get() = prefs.getBoolean("interactive_feedback", false)
+        set(value) = prefs.edit().putBoolean("interactive_feedback", value).apply()
+
+    internal var feedbackEntries: List<AlertFeedback>
+        get() = prefs.getString("alert_feedback", null)?.let {
+            AlertFeedback.gson.fromJson(it, Array<AlertFeedback>::class.java).toList()
+        } ?: emptyList()
+        set(value) = prefs.edit().putString("alert_feedback", AlertFeedback.gson.toJson(value)).apply()
+
     fun setParentPin(pin: String) {
         prefs.edit().putString(KEY_PARENT_PIN_HASH, hashPin(pin)).apply()
     }

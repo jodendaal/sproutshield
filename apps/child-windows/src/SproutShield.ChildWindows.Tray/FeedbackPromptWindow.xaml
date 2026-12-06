@@ -1,0 +1,15 @@
+<Window x:Class="SproutShield.ChildWindows.Tray.FeedbackPromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SproutShield - Interactive debug" Width="350" SizeToContent="Height"
+        ResizeMode="NoResize" ShowActivated="False" Topmost="True"
+        Icon="pack://application:,,,/Assets/sproutshield.ico">
+    <StackPanel Margin="14">
+        <TextBlock Text="An alert is ready to rate." FontSize="16" FontWeight="SemiBold"/>
+        <TextBlock x:Name="PendingText" Margin="0,6" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Skip" Click="Skip_Click"/>
+            <Button Content="Review alert" Click="Review_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

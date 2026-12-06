@@ -39,14 +39,16 @@ class AlertReporter(context: Context) {
         severity: String,
         summary: String,
         details: String? = null,
-        confidence: Float? = null
+        confidence: Float? = null,
+        feedbackText: String? = null
     ) {
         scope.launch {
-            if (isOnline()) {
-                val result = repository.sendAlert(AlertRequest(category, severity, summary, details, confidence))
-                if (result.isSuccess) return@launch
+            val sent = if (isOnline()) repository.sendAlert(
+                AlertRequest(category, severity, summary, details, confidence)
+            ).getOrNull() else null
+            if (sent != null || queueAlert(category, severity, summary, details, confidence)) {
+                InteractiveFeedback.capture(appContext, category, severity, feedbackText, sent?.id)
             }
-            queueAlert(category, severity, summary, details, confidence)
         }
     }
 
@@ -84,7 +86,7 @@ class AlertReporter(context: Context) {
         summary: String,
         details: String?,
         confidence: Float?
-    ) {
+    ): Boolean =
         try {
             database.pendingAlertDao().insert(
                 PendingAlert(
@@ -96,10 +98,11 @@ class AlertReporter(context: Context) {
                 )
             )
             Log.i(TAG, "Alert queued for later delivery: $summary")
+            true
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to queue alert: $summary", e)
+            false
         }
-    }
 
     private fun isOnline(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
