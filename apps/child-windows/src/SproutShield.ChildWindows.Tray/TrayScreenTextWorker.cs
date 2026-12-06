@@ -37,6 +37,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     private volatile bool _isSessionLocked;
     private volatile bool _isSuspended;
     private DateTimeOffset _lastScamWarningShownAt = DateTimeOffset.MinValue;
+    private string? _lastScamWarningFingerprint;
 
     public TrayScreenTextWorker(
         ITextRiskAnalyzer? analyzer,
@@ -184,7 +185,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                     string.Equals(result.Category, "scams", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(result.Severity, "high", StringComparison.OrdinalIgnoreCase))
                 {
-                    MaybeShowScamWarning();
+                    MaybeShowScamWarning(snapshot.Source, fingerprint);
                 }
 
                 _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}", activeProfile);
@@ -200,32 +201,19 @@ public sealed class TrayScreenTextWorker : IDisposable
         }
     }
 
-    private void MaybeShowScamWarning()
+    private void MaybeShowScamWarning(string? sourceApp, string fingerprint)
     {
         var now = DateTimeOffset.UtcNow;
-        if (now - _lastScamWarningShownAt < TimeSpan.FromMinutes(2))
+        var sameContent = string.Equals(_lastScamWarningFingerprint, fingerprint, StringComparison.Ordinal);
+        var cooldown = sameContent ? TimeSpan.FromMinutes(15) : TimeSpan.FromMinutes(2);
+        if (now - _lastScamWarningShownAt < cooldown)
             return;
 
-        _lastScamWarningShownAt = now;
-        _ = Task.Run(() =>
+        if (ScamWarningWindow.ShowIfNotOpen(sourceApp))
         {
-            try
-            {
-                System.Windows.MessageBox.Show(
-                    "SproutShield detected a message or page that looks like a common scam.\n\n" +
-                    "Please do NOT send money, share bank details, or install remote-access apps (like AnyDesk or TeamViewer). " +
-                    "Check with a trusted family member first.",
-                    "SproutShield Scam Warning",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Warning,
-                    System.Windows.MessageBoxResult.OK,
-                    System.Windows.MessageBoxOptions.DefaultDesktopOnly);
-            }
-            catch
-            {
-                // Ignore if desktop UI is unavailable.
-            }
-        });
+            _lastScamWarningShownAt = now;
+            _lastScamWarningFingerprint = fingerprint;
+        }
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
@@ -379,7 +367,19 @@ public sealed class TrayScreenTextWorker : IDisposable
             });
 
         if (triage is null || !triage.Triaged)
+        {
+            _debugLog.Log(
+                snapshot.Source,
+                windowText,
+                localResult.Category,
+                localResult.Severity,
+                localResult.Confidence,
+                localResult.Ms,
+                false,
+                $"LLM triage unavailable/timed out — falling back to local ML; fingerprint={fingerprint}",
+                activeProfile);
             return false;
+        }
 
         _lastTriageAt[snapshot.Source] = now;
 
@@ -389,7 +389,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                 string.Equals(triage.Category, "scams", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(triage.Severity, "high", StringComparison.OrdinalIgnoreCase))
             {
-                MaybeShowScamWarning();
+                MaybeShowScamWarning(snapshot.Source, fingerprint);
             }
 
             _debugLog.Log(

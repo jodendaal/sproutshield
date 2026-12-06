@@ -174,7 +174,7 @@ async def triage_screen_content(
     context_lines.append(text)
     context_lines.append("--- END UNTRUSTED SCREEN TEXT ---")
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with httpx.AsyncClient(timeout=35.0) as client:
         headers = {"Content-Type": "application/json"}
         if settings.llm_api_key:
             headers["Authorization"] = f"Bearer {settings.llm_api_key}"
