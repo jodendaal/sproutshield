@@ -113,6 +113,20 @@ If an update is available, tap **Download & Install**, allow installs from this
 source if prompted, and confirm Android's installer. The APK is verified using
 its SHA-256 checksum before the installer opens.
 
+Android also checks that an update has the same signing certificate as the
+installed app. Main CI uses the repository secret `ANDROID_DEBUG_KEYSTORE_BASE64`
+(the persistent keystore, alias `androiddebugkey`, standard Android debug
+passwords) and verifies the finished APK against that certificate before
+uploading a distributable artifact. Back up the keystore securely. If the
+secret must be restored, use the **same key**, not a newly generated one.
+Pull-request and local debug APKs are not distribution builds.
+
+The published v0.1.76 and v0.1.77 APKs had different signers. The fix cannot
+change either installed certificate: an existing install can update in place
+only if its signer matches the distribution key. If it does not, export any
+rated feedback outside the app before uninstalling; reinstalling requires
+pairing the device again and granting permissions.
+
 Manual checks work even when automatic updates are off or restricted to required
 updates; they do not change that policy. Checks use the configured server's
 release cache, so a newly published release may take up to 30 minutes to appear.

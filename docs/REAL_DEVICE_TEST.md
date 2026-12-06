@@ -60,7 +60,9 @@ The GitHub Actions build produces a debug APK on every push to `main`.
 1. Go to the repo's **Actions** tab.
 2. Click the latest **Android CI** run.
 3. Scroll down to **Artifacts**.
-4. Download `sproutshield-child-android-debug`.
+4. Download `sproutshield-child-android-verified` from a successful **main**
+   push build. Pull requests produce `sproutshield-child-android-debug` for
+   testing only; do not install that over a distribution build.
 5. Unzip it and transfer `app-debug.apk` to your Android device.
 
 Or build locally if you have Android Studio.
