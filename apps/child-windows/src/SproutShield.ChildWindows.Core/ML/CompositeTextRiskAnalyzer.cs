@@ -31,6 +31,8 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     }
 
     private const int MaxIndividualLinesToScore = 10;
+    private const int MaxSlidingPairsToScore = 6;
+    private const int TailContextChars = 900;
     private const int MinLineChars = 20;
     private const int MinLineWords = 4;
 
@@ -66,32 +68,87 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     }
 
     /// <summary>
-    /// Scores the full cleaned window (for multi-turn context) plus the most recent
-    /// non-trivial individual lines so a single risky message isn't diluted by
-    /// mean-pooling over surrounding benign lines or chat chrome.
+    /// Scores the cleaned window, a bounded recent tail window (so newest turns are never
+    /// dropped past 256-token head truncation), individual non-trivial lines, and recent
+    /// consecutive line pairs (catching short dangerous replies with conversational context).
     /// </summary>
     internal static IReadOnlyList<string> BuildCandidateChunks(string cleaned)
     {
         var chunks = new List<string> { cleaned };
-        var lines = cleaned.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var seen = new HashSet<string>(StringComparer.Ordinal) { cleaned };
+
+        var lines = cleaned.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .ToArray();
         if (lines.Length <= 1)
             return chunks;
 
-        int added = 0;
-        for (int i = lines.Length - 1; i >= 0 && added < MaxIndividualLinesToScore; i--)
+        // Preserve recent conversation turns if the full buffer exceeds the 256-token window.
+        if (cleaned.Length > TailContextChars)
         {
-            var line = lines[i].Trim();
+            var tailChunk = BuildTailChunk(lines, TailContextChars);
+            if (!string.IsNullOrEmpty(tailChunk) && seen.Add(tailChunk))
+                chunks.Add(tailChunk);
+        }
+
+        int addedLines = 0;
+        for (int i = lines.Length - 1; i >= 0 && addedLines < MaxIndividualLinesToScore; i--)
+        {
+            var line = lines[i];
             if (line.Length < MinLineChars)
                 continue;
-            if (line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < MinLineWords)
+            if (CountWords(line) < MinLineWords)
                 continue;
 
-            chunks.Add(line);
-            added++;
+            if (seen.Add(line))
+                chunks.Add(line);
+            addedLines++;
+        }
+
+        // Score consecutive 2-line turn pairs from newest to oldest so short threats
+        // (e.g. "send nudes", "kys", "wttp s2r") are covered without scoring bare UI labels.
+        int addedPairs = 0;
+        for (int i = lines.Length - 1; i >= 1 && addedPairs < MaxSlidingPairsToScore; i--)
+        {
+            var pair = lines[i - 1] + "\n" + lines[i];
+            if (pair.Length < MinLineChars || CountWords(pair) < MinLineWords)
+                continue;
+
+            if (seen.Add(pair))
+            {
+                chunks.Add(pair);
+                addedPairs++;
+            }
         }
 
         return chunks;
     }
+
+    private static string BuildTailChunk(string[] lines, int maxChars)
+    {
+        var selected = new List<string>();
+        int total = 0;
+        for (int i = lines.Length - 1; i >= 0; i--)
+        {
+            var line = lines[i];
+            var addedLen = selected.Count == 0 ? line.Length : line.Length + 1;
+            if (selected.Count > 0 && total + addedLen > maxChars)
+                break;
+
+            selected.Add(line);
+            total += addedLen;
+            if (total >= maxChars)
+                break;
+        }
+
+        selected.Reverse();
+        var combined = string.Join('\n', selected);
+        return combined.Length > maxChars ? combined[^maxChars..] : combined;
+    }
+
+    private static int CountWords(string text) =>
+        text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
 
     private static bool IsHigherPriority(RiskResult candidate, RiskResult current)
     {

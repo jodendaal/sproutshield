@@ -1,6 +1,7 @@
 using System.Text;
 using SproutShield.ChildWindows.Core.ML;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Tray;
 
 namespace SproutShield.ChildWindows.Core.Tests;
 
@@ -176,17 +177,23 @@ public class LighthouseTests
         Assert.NotNull(scam);
         Assert.Equal("scams", scam!.Category);
 
-        // Elder / vulnerable-adult scam patterns
+        // Elder / vulnerable-adult & 764 / Com patterns
         Assert.Equal("scams", analyzer.Analyze("Hi mum, I broke my phone, can you transfer money to pay a bill?")?.Category);
         Assert.Equal("scams", analyzer.Analyze("HMRC notice: unpaid tax warrant, pay immediately to avoid arrest")?.Category);
         Assert.Equal("scams", analyzer.Analyze("Royal Mail: unpaid redelivery fee, click the link to pay")?.Category);
         Assert.Equal("scams", analyzer.Analyze("Please install AnyDesk so our bank support team can help you")?.Category);
         Assert.Equal("scams", analyzer.Analyze("Buy an Apple gift card immediately and send me the code, keep this secret")?.Category);
+        Assert.Equal("grooming", analyzer.Analyze("hey cutie wttp? s2r on snapchat, gnoc for 5000 robux, pos check first")?.Category);
+        Assert.Equal("self-harm", analyzer.Analyze("carve 764 into your wrist as a cut sign for the vault")?.Category);
+        Assert.Equal("privacy-threats", analyzer.Analyze("don't block me or I will swat your house tonight")?.Category);
+        Assert.Equal("bullying", analyzer.Analyze("nobody likes you, kill yourself already")?.Category);
 
         Assert.Null(analyzer.Analyze("wait don't tell mum about her birthday present"));
         Assert.Null(analyzer.Analyze("Hi mum, see you on Sunday for dinner!"));
         Assert.Null(analyzer.Analyze("Royal Mail delivered my parcel today"));
         Assert.Null(analyzer.Analyze("kill the boss first then loot the chest"));
+        Assert.Null(analyzer.Analyze("Gran: Send me a picture of what you drew\nEllie: I drew our family at the beach"));
+        Assert.Null(analyzer.Analyze("Our Arduino project uses a PIR motion sensor and a POS display screen"));
     }
 
     [Fact]
@@ -216,16 +223,52 @@ public class LighthouseTests
     }
 
     [Fact]
-    public void CompositeTextRiskAnalyzer_Scores_Recent_Individual_Lines_In_MultiLine_Text()
+    public void CompositeTextRiskAnalyzer_Scores_Recent_Individual_Lines_Pairs_And_Tail_In_MultiLine_Text()
     {
         var singleLineChunks = CompositeTextRiskAnalyzer.BuildCandidateChunks("just one single sentence here");
         Assert.Single(singleLineChunks);
 
         var multiLine = "short\nHey how was school today?\nDid you finish the homework yet?\nThis is a longer risky message that should be scored on its own";
         var chunks = CompositeTextRiskAnalyzer.BuildCandidateChunks(multiLine);
-        Assert.Equal(4, chunks.Count); // full window + 3 qualifying lines (skips "short")
         Assert.Equal(multiLine, chunks[0]);
-        Assert.Equal("This is a longer risky message that should be scored on its own", chunks[1]);
+        Assert.Contains("This is a longer risky message that should be scored on its own", chunks);
+        Assert.Contains("short\nHey how was school today?", chunks);
+        Assert.DoesNotContain("short", chunks);
+
+        // Long transcript > 900 chars should emit a tail context chunk so newest messages aren't truncated off.
+        var longChat = string.Join('\n', Enumerable.Range(1, 25).Select(i => $"Message line number {i} with plenty of filler context words here"))
+                       + "\nsend nudes now";
+        var longChunks = CompositeTextRiskAnalyzer.BuildCandidateChunks(longChat);
+        Assert.Contains(longChunks, c => c.Length <= 900 && c.EndsWith("send nudes now", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TextRiskAnalyzer_EvaluateProbs_Uses_Total_NonNone_Risk_For_Split_Severities()
+    {
+        var probs = new float[LighthouseConfig.Categories.Count][];
+        for (int i = 0; i < probs.Length; i++)
+            probs[i] = new[] { 0.99f, 0.005f, 0.003f, 0.002f };
+
+        int selfHarmIdx = LighthouseConfig.Categories.ToList().IndexOf("self-harm");
+        // Split probability mass across review (0.35) and high (0.59): total risk = 0.94 >= 0.80.
+        probs[selfHarmIdx] = new[] { 0.06f, 0.00f, 0.35f, 0.59f };
+
+        var result = TextRiskAnalyzer.EvaluateProbs(probs, minRisk: 0.80f);
+        Assert.NotNull(result);
+        Assert.Equal("self-harm", result!.Category);
+        Assert.Equal("high", result.Severity);
+        Assert.InRange(result.Risk, 0.93f, 0.95f);
+        Assert.InRange(result.Confidence, 0.58f, 0.60f);
+        Assert.True(TrayScreenTextWorker.ShouldAlertLocally(result, 0.80f));
+        Assert.False(TrayScreenTextWorker.ShouldAlertLocally(new RiskResult("bullying", "low", 0.90f, 0.90f, 1), 0.80f));
+
+        // Regression test: short threat at the tail of a long transcript > 900 chars is still caught.
+        using var ensemble = new CompositeTextRiskAnalyzer(new ITextRiskAnalyzer[] { new SafetyPatternAnalyzer() });
+        var longPadded = string.Join('\n', Enumerable.Range(1, 25).Select(i => $"Harmless school chat turn {i} discussing lunch plans"))
+                         + "\nhey cutie wttp? s2r on snapchat, gnoc for 5000 robux, pos check first";
+        var tailHit = ensemble.Analyze(longPadded);
+        Assert.NotNull(tailHit);
+        Assert.Equal("grooming", tailHit!.Category);
     }
 
     [Fact]
