@@ -3,6 +3,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.security import create_access_token
 from app.crud import authenticate_user, create_user, get_user_by_email
 from app.schemas import ParentCreate, ParentOut, Token
@@ -10,8 +11,18 @@ from app.schemas import ParentCreate, ParentOut, Token
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+@router.get("/registration-status")
+def registration_status():
+    return {"allow_registration": settings.allow_registration}
+
+
 @router.post("/register", response_model=ParentOut, status_code=status.HTTP_201_CREATED)
 def register_parent(payload: ParentCreate, db: Session = Depends(get_db)):
+    if not settings.allow_registration:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Registration is disabled",
+        )
     if get_user_by_email(db, payload.email):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

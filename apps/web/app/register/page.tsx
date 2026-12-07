@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { allowRegistration } from "@/lib/feature-flags";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -35,16 +36,22 @@ export default function RegisterPage() {
         <h1 style={{ marginTop: 0 }}>Create account</h1>
         <p style={{ color: "var(--muted)" }}>Start protecting your family online.</p>
 
+        {!allowRegistration && (
+          <div className="error" style={{ marginBottom: "1rem" }}>
+            Registration is disabled on this instance.
+          </div>
+        )}
+
         {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="name">Your name</label>
-            <input id="name" type="text" required value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="name" type="text" required value={name} onChange={(e) => setName(e.target.value)} disabled={!allowRegistration} />
           </div>
           <div className="form-group">
             <label htmlFor="email">Email</label>
-            <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={!allowRegistration} />
           </div>
           <div className="form-group">
             <label htmlFor="password">Password</label>
@@ -55,9 +62,10 @@ export default function RegisterPage() {
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              disabled={!allowRegistration}
             />
           </div>
-          <button type="submit" disabled={loading} style={{ width: "100%" }}>
+          <button type="submit" disabled={loading || !allowRegistration} style={{ width: "100%" }}>
             {loading ? "Creating account…" : "Create account"}
           </button>
         </form>

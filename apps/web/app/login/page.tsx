@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { allowRegistration } from "@/lib/feature-flags";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -62,7 +63,13 @@ export default function LoginPage() {
         </form>
 
         <p style={{ marginTop: "1rem", textAlign: "center" }}>
-          No account? <Link href="/register">Create one</Link>
+          {allowRegistration ? (
+            <>
+              No account? <Link href="/register">Create one</Link>
+            </>
+          ) : (
+            <span style={{ color: "var(--muted)" }}>Registration is disabled on this instance.</span>
+          )}
         </p>
       </div>
     </div>

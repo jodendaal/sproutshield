@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { allowRegistration } from "@/lib/feature-flags";
 
 export default function Home() {
   return (
@@ -11,9 +12,11 @@ export default function Home() {
         <Link href="/login" className="button">
           Sign in
         </Link>
-        <Link href="/register" className="button secondary">
-          Create account
-        </Link>
+        {allowRegistration && (
+          <Link href="/register" className="button secondary">
+            Create account
+          </Link>
+        )}
       </div>
     </main>
   );

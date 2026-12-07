@@ -14,6 +14,7 @@ def _load_version() -> str:
 
 class Settings(BaseSettings):
     database_url: str = "sqlite:///./sproutshield.db"
+    allow_registration: bool = True
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expiration_hours: int = 168  # 1 week (parent web sessions)
