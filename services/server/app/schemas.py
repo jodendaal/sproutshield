@@ -90,13 +90,40 @@ class MlSettings(BaseModel):
 
 
 class WebFilteringSettings(BaseModel):
-    enabled: bool = True
-    dns_profile: Literal["off", "malware", "family", "clean"] = "family"
-    blocked_categories: list[str] = Field(default_factory=lambda: ["adult", "malware_phishing", "gambling"])
-    safesearch_enabled: bool = True
-    youtube_restricted_mode: Literal["off", "moderate", "strict"] = "off"
-    block_doh_bypass: bool = True
-    friendly_block_alerts: bool = True
+    """On-device DNS filtering and encrypted Cloudflare DoH upstream settings."""
+
+    enabled: bool = Field(True, description="Enable on-device Web Shield DNS filtering.")
+    dns_profile: Literal["off", "malware", "family", "clean"] = Field(
+        "family",
+        description=(
+            "Upstream Cloudflare DNS-over-HTTPS profile: 'family' (1.1.1.3 adult+malware), "
+            "'malware' (1.1.1.2 malware/phishing), 'clean' (1.1.1.1 encrypted only), or "
+            "'off' (defer upstream to OS/home router DNS)."
+        ),
+    )
+    blocked_categories: list[str] = Field(
+        default_factory=lambda: ["adult", "malware_phishing", "gambling"],
+        description="Local category filter packs enforced before forwarding upstream.",
+    )
+    safesearch_enabled: bool = Field(
+        True,
+        description="Rewrite supported search engines (Google, Bing, DuckDuckGo) to SafeSearch endpoints.",
+    )
+    youtube_restricted_mode: Literal["off", "moderate", "strict"] = Field(
+        "off",
+        description="YouTube Restricted Mode DNS enforcement level.",
+    )
+    block_doh_bypass: bool = Field(
+        True,
+        description=(
+            "Lock built-in browser DoH off so Edge/Chrome/Firefox cannot bypass Web Shield; "
+            "allowed traffic still leaves the device encrypted via Cloudflare DoH."
+        ),
+    )
+    friendly_block_alerts: bool = Field(
+        True,
+        description="Show on-device block popups and report category/custom domain blocks.",
+    )
 
 
 class ProtectionStatus(BaseModel):

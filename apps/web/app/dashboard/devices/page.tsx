@@ -23,11 +23,24 @@ function renderProtectionBadges(platform: string, isPaired?: boolean, ps?: Prote
           Private DNS conflict
         </span>
       ) : ps.web_shield === "active" ? (
-        <span className="badge badge-green">Web Shield</span>
+        <span
+          className="badge badge-green"
+          title={
+            ps.browser_doh_locked
+              ? "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH (browser DoH bypass locked off)"
+              : "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH"
+          }
+        >
+          Web Shield
+        </span>
       ) : ps.web_shield === "error" ? (
-        <span className="badge badge-red">Web Shield error</span>
+        <span className="badge badge-red" title="Web Shield local DNS filter or VPN reported an error">
+          Web Shield error
+        </span>
       ) : (
-        <span className="badge badge-amber">Web Shield off</span>
+        <span className="badge badge-amber" title="Web Shield DNS filtering is currently paused by policy">
+          Web Shield off
+        </span>
       )}
       {platform.toLowerCase() === "android" && ps.accessibility === "off" && (
         <span className="badge badge-amber">Accessibility off</span>
@@ -568,7 +581,7 @@ export default function DevicesPage() {
                 </div>
 
                 <p style={{ marginBottom: 0, marginTop: "0.6rem", fontSize: "0.82rem" }}>
-                  Expires in 24 hours. Role-based Web Shield protection is activated automatically on pairing.
+                  Expires in 24 hours. Pairing automatically enables Web Shield using encrypted Cloudflare protective DNS (Cloudflare Family for child profiles, Security shield for adult/elderly profiles).
                 </p>
               </div>
             )}

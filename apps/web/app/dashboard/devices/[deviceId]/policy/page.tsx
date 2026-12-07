@@ -27,6 +27,17 @@ const webCategories = [
   { id: "ai_companions", label: "AI Companions" },
 ];
 
+const dnsProfileDescriptions: Record<WebFilteringSettings["dns_profile"], string> = {
+  family:
+    "Routes allowed lookups over encrypted Cloudflare Family DNS-over-HTTPS (1.1.1.3 / 1.0.0.3), blocking adult sites, malware, and phishing automatically — even on 5G or away from home.",
+  malware:
+    "Routes allowed lookups over encrypted Cloudflare Security DNS-over-HTTPS (1.1.1.2 / 1.0.0.2), blocking malware and phishing without restricting general content.",
+  clean:
+    "Routes allowed lookups over un-filtered encrypted Cloudflare DoH (1.1.1.1 / 1.0.0.1); only your SproutShield categories and custom domain rules block websites.",
+  off:
+    "Forwards allowed lookups through the device's normal OS or router DNS (e.g. your home Cloudflare Gateway or Pi-hole) while still enforcing SproutShield custom rules locally.",
+};
+
 const webPresets: { id: string; label: string; description: string; settings: WebFilteringSettings }[] = [
   {
     id: "strict_child",
@@ -409,7 +420,7 @@ export default function PolicyPage() {
           </span>
         </div>
         <p style={{ color: "var(--muted)", fontSize: "0.9rem", marginTop: "0.35rem" }}>
-          Zero-config protective DNS, SafeSearch, content categories, and custom site rules. Works automatically on setup.
+          Checks every domain lookup on-device (using Windows local DNS filtering or Android&apos;s built-in local VPN — traffic is not routed through external VPN servers) and resolves allowed sites upstream via encrypted <strong>Cloudflare DNS-over-HTTPS (DoH)</strong>.
         </p>
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
@@ -434,7 +445,7 @@ export default function PolicyPage() {
             onChange={(e) => updateWebFiltering({ enabled: e.target.checked })}
             style={{ width: "auto" }}
           />
-          <span><strong>Enable Web Shield</strong> (local DNS filter + encrypted Cloudflare upstream)</span>
+          <span><strong>Enable Web Shield</strong> (on-device DNS filter + encrypted Cloudflare upstream)</span>
         </label>
 
         <div style={{ opacity: webFiltering.enabled ? 1 : 0.6 }}>
@@ -453,8 +464,11 @@ export default function PolicyPage() {
                 <option value="family">Cloudflare Family (blocks adult, malware &amp; phishing)</option>
                 <option value="malware">Cloudflare Security (blocks malware &amp; phishing only)</option>
                 <option value="clean">Cloudflare Encrypted (custom rules &amp; categories only)</option>
-                <option value="off">System DNS (custom rules only)</option>
+                <option value="off">System / Home DNS (custom rules only)</option>
               </select>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.35rem 0 0" }}>
+                {dnsProfileDescriptions[webFiltering.dns_profile] || dnsProfileDescriptions.family}
+              </p>
             </div>
 
             <div>
@@ -472,39 +486,57 @@ export default function PolicyPage() {
                 <option value="moderate">Moderate (blocks mature videos)</option>
                 <option value="strict">Strict (curated child-safe only)</option>
               </select>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.35rem 0 0" }}>
+                Applies YouTube&apos;s SafeSearch DNS mapping (<code>restrict.youtube.com</code> / <code>restrictmoderate.youtube.com</code>).
+              </p>
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={webFiltering.safesearch_enabled}
-                onChange={(e) => updateWebFiltering({ safesearch_enabled: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Enforce SafeSearch (Google, Bing, DuckDuckGo)</span>
-            </label>
+          <div style={{ display: "grid", gap: "0.65rem", marginBottom: "1rem" }}>
+            <div>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={webFiltering.safesearch_enabled}
+                  onChange={(e) => updateWebFiltering({ safesearch_enabled: e.target.checked })}
+                  style={{ width: "auto" }}
+                />
+                <span><strong>Enforce SafeSearch</strong> (Google, Bing, DuckDuckGo)</span>
+              </label>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                Forces SafeSearch at the DNS layer for supported search engines.
+              </p>
+            </div>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={webFiltering.block_doh_bypass}
-                onChange={(e) => updateWebFiltering({ block_doh_bypass: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Prevent browser Secure DNS (DoH) bypass</span>
-            </label>
+            <div>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={webFiltering.block_doh_bypass}
+                  onChange={(e) => updateWebFiltering({ block_doh_bypass: e.target.checked })}
+                  style={{ width: "auto" }}
+                />
+                <span><strong>Prevent browser Secure DNS (DoH) bypass</strong></span>
+              </label>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                Locks built-in browser Secure DNS off in Edge, Chrome, and Firefox so websites cannot bypass Web Shield or your home router DNS. Off-device DNS still leaves encrypted through Cloudflare DoH — uncheck if you want browsers to use their own Secure DNS directly (which bypasses browser filtering).
+              </p>
+            </div>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={webFiltering.friendly_block_alerts}
-                onChange={(e) => updateWebFiltering({ friendly_block_alerts: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Notify on blocked sites</span>
-            </label>
+            <div>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={webFiltering.friendly_block_alerts}
+                  onChange={(e) => updateWebFiltering({ friendly_block_alerts: e.target.checked })}
+                  style={{ width: "auto" }}
+                />
+                <span><strong>Notify on blocked sites</strong></span>
+              </label>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                Displays an on-screen popup on Windows/Android when a website is blocked and sends an alert for category or custom-rule blocks.
+              </p>
+            </div>
           </div>
 
           <div style={{ marginBottom: "1rem" }}>
