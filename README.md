@@ -46,7 +46,7 @@ See [docs/REAL_DEVICE_TEST.md](./docs/REAL_DEVICE_TEST.md) for a step-by-step gu
 
 Every successful build on `main` is published as a rolling **latest** release:
 
-- **Android debug APK** — install directly on a phone/tablet for testing.
+- **Android release APK** (`sproutshield-android.apk`) — install directly on a phone/tablet (plus `sproutshield-android.aab` for Google Play).
 - **Windows agent** — run on a child's Windows PC.
 
 Get them from the [Releases](https://github.com/sproutshield/sproutshield/releases) page. Tagged releases (`v*.*.*`) are marked stable; `latest` is a prerelease snapshot.

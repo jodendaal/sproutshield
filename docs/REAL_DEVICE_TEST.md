@@ -55,7 +55,7 @@ For the rest of this guide, replace `YOUR_LAN_IP` with that address.
 
 ## Step 3: Get the Android APK
 
-The GitHub Actions build produces a debug APK on every push to `main`.
+The GitHub Actions build produces a release-signed APK (`sproutshield-android.apk`) and Play Store bundle (`sproutshield-android.aab`) on every push to `main`.
 
 1. Go to the repo's **Actions** tab.
 2. Click the latest **Android CI** run.
@@ -63,7 +63,7 @@ The GitHub Actions build produces a debug APK on every push to `main`.
 4. Download `sproutshield-child-android-verified` from a successful **main**
    push build. Pull requests produce `sproutshield-child-android-debug` for
    testing only; do not install that over a distribution build.
-5. Unzip it and transfer `app-debug.apk` to your Android device.
+5. Unzip it and transfer `sproutshield-android.apk` to your Android device.
 
 Or build locally if you have Android Studio.
 

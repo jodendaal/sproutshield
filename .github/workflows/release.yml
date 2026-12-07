@@ -138,10 +138,11 @@ jobs:
           path: ./artifacts/windows-installer
           if_no_artifact_found: fail
 
-      - name: Package Windows artifacts
+      - name: Package release artifacts
         run: |
           mkdir -p ./release
-          cp ./artifacts/android/app-debug.apk ./release/
+          cp ./artifacts/android/sproutshield-android.apk ./release/
+          cp ./artifacts/android/sproutshield-android.aab ./release/
           cd ./artifacts/windows
           zip -r ../../release/sproutshield-child-windows-release.zip .
           cp ../windows-installer/*.exe ../../release/
@@ -157,12 +158,13 @@ jobs:
             Automated release for SproutShield.
 
             ## Downloads
-            - **Android debug APK**: `app-debug.apk`
+            - **Android release APK**: `sproutshield-android.apk` — release-signed APK for direct Android installation and in-app updates.
+            - **Android App Bundle (Play Store)**: `sproutshield-android.aab` — release-signed bundle for Google Play Console.
             - **Windows installer**: `sproutshield-child-agent-X.Y.Z-setup.exe` — download, run, and the service is installed automatically.
             - **Windows standalone files**: `sproutshield-child-windows-release.zip`
 
             ## Notes
-            - The Android APK is a debug build for local testing.
+            - Devices previously running older `app-debug.apk` builds must uninstall once and install `sproutshield-android.apk` so future updates match the release signing certificate.
             - The Windows installer requires Administrator rights and installs the SproutShield Child Agent as a Windows Service.
             - The standalone zip is useful if you prefer to install the service manually.
             - See [docs/REAL_DEVICE_TEST.md](https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md) for setup instructions.

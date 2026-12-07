@@ -1,6 +1,7 @@
 name: Android CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -38,57 +39,88 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Restore distribution keystore
-        if: github.event_name == 'push'
+      - name: Restore release keystore
+        if: github.event_name != 'pull_request'
         env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
         run: |
-          : "${ANDROID_DEBUG_KEYSTORE_BASE64:?Distribution keystore is required on main}"
+          : "${ANDROID_RELEASE_KEYSTORE_BASE64:?Release keystore is required on main/manual builds}"
           umask 077
-          printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/distribution.keystore"
-          keytool -exportcert -alias androiddebugkey -storepass android \
-            -keystore "$RUNNER_TEMP/distribution.keystore" > "$RUNNER_TEMP/distribution.der"
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          keytool -exportcert -alias "$ANDROID_RELEASE_KEY_ALIAS" \
+            -storepass "$ANDROID_RELEASE_KEYSTORE_PASSWORD" \
+            -keystore "$RUNNER_TEMP/release.keystore" > "$RUNNER_TEMP/release.der"
 
       - name: Download Lighthouse Keeper model
         run: bash ../../scripts/fetch-keeper.sh
 
-      - name: Build debug APK
+      - name: Build release APK and Play AAB
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
           APP_VER=$(tr -d '[:space:]' < ../../VERSION)
           IFS='.' read -r MAJ MIN PAT <<< "$APP_VER"
           VER_CODE=$(( ${MAJ:-0} * 10000 + ${MIN:-1} * 100 + ${PAT:-0} ))
-          signing=()
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            signing+=("-PdistributionKeystore=$RUNNER_TEMP/distribution.keystore")
-          fi
-          gradle assembleDebug -PversionName="$APP_VER" -PversionCode="$VER_CODE" "${signing[@]}"
+          gradle assembleRelease bundleRelease -PversionName="$APP_VER" -PversionCode="$VER_CODE"
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/sproutshield-android.apk
+          cp app/build/outputs/bundle/release/app-release.aab app/build/outputs/bundle/release/sproutshield-android.aab
 
-      - name: Verify distribution APK signer
-        if: github.event_name == 'push'
+      - name: Build debug APK (pull requests)
+        if: github.event_name == 'pull_request'
         run: |
-          expected=$(sha256sum "$RUNNER_TEMP/distribution.der" | cut -d' ' -f1)
-          if [[ "$expected" != f483c2af3f965920efa98cab36ac4bd2cffc1efc6747b5dc3b7d0b3ce7299261 ]]; then
-            echo "::error::Distribution certificate has changed; existing installations would not update."
+          APP_VER=$(tr -d '[:space:]' < ../../VERSION)
+          IFS='.' read -r MAJ MIN PAT <<< "$APP_VER"
+          VER_CODE=$(( ${MAJ:-0} * 10000 + ${MIN:-1} * 100 + ${PAT:-0} ))
+          gradle assembleDebug -PversionName="$APP_VER" -PversionCode="$VER_CODE"
+
+      - name: Verify release APK and AAB signers
+        if: github.event_name != 'pull_request'
+        run: |
+          expected=$(sha256sum "$RUNNER_TEMP/release.der" | cut -d' ' -f1)
+          if [[ "$expected" != 11cc005c9edaa08461dd0474a929d678ca76fc759f7c6c541bc87d42d5a45757 ]]; then
+            echo "::error::Release certificate has changed; existing installations would not update."
             exit 1
           fi
-          report=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk)
+          report=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/sproutshield-android.apk)
           actual=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: //p' <<< "$report")
           if [[ "$actual" != "$expected" ]]; then
-            echo "::error::APK signer ($actual) does not match the distribution certificate ($expected)"
+            echo "::error::APK signer ($actual) does not match the release certificate ($expected)"
             exit 1
           fi
-          echo "Verified distribution certificate SHA-256: $expected"
+          if "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging app/build/outputs/apk/release/sproutshield-android.apk | grep -q "application-debuggable"; then
+            echo "::error::Release APK must not be debuggable"
+            exit 1
+          fi
+          jarsigner -verify -strict app/build/outputs/bundle/release/sproutshield-android.aab
+          echo "Verified release certificate SHA-256: $expected"
 
       - name: Remove temporary signing files
-        if: always() && github.event_name == 'push'
-        run: rm -f "$RUNNER_TEMP/distribution.keystore" "$RUNNER_TEMP/distribution.der"
+        if: always() && github.event_name != 'pull_request'
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/release.der"
 
       - name: Run unit tests
         run: gradle testDebugUnitTest
 
-      - name: Upload debug APK
+      - name: Upload release APK and Play AAB
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.event_name == 'push' && 'sproutshield-child-android-verified' || 'sproutshield-child-android-debug' }}
+          name: sproutshield-child-android-verified
+          path: |
+            apps/child-android/app/build/outputs/apk/release/sproutshield-android.apk
+            apps/child-android/app/build/outputs/bundle/release/sproutshield-android.aab
+          if-no-files-found: error
+
+      - name: Upload debug APK (pull requests)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sproutshield-child-android-debug
           path: apps/child-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error

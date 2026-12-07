@@ -51,8 +51,8 @@ def test_updates_latest_manifest_parses_release_and_checksums(client, monkeypatc
                 "browser_download_url": "https://example.com/setup.exe",
             },
             {
-                "name": "app-debug.apk",
-                "browser_download_url": "https://example.com/app-debug.apk",
+                "name": "sproutshield-android.apk",
+                "browser_download_url": "https://example.com/sproutshield-android.apk",
             },
             {
                 "name": "SHA256SUMS.txt",
