@@ -297,6 +297,12 @@ def test_local_dns_server_profile_device_override_and_validation(client):
         platform="windows",
         child_user_id=child["user_id"],
     )
+    assign_res = client.put(
+        f"/api/v1/devices/{pair['device_id']}/profile",
+        json={"policy_profile_id": kids_profile["id"]},
+        headers=headers,
+    )
+    assert assign_res.status_code == 200
 
     # Set Pi-hole IP on the shared Kids profile
     prof_res = client.put(
