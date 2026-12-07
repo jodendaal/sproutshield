@@ -1,12 +1,24 @@
 package com.sproutshield.child.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.sproutshield.child.MainActivity
+import com.sproutshield.child.data.local.SecureStorage
+import com.sproutshield.child.data.repository.ChildRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Detects foreground apps for app blocking and reads browser URLs for web filtering.
@@ -19,20 +31,33 @@ import com.sproutshield.child.MainActivity
 class SproutAccessibilityService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
+    private var lastBlockedAt: Long = 0L
     private var lastBlockedDomain: String? = null
     private var lastBlockedDomainAt: Long = 0L
     private lateinit var screenTextAnalyzer: ScreenTextAnalyzer
+    private lateinit var screenTimeTracker: ScreenTimeTracker
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    private var cachedTodayUsage: Map<String, Int> = emptyMap()
+    @Volatile
+    private var lastUsageRefreshAt: Long = 0L
+    @Volatile
+    private var lastPolicySyncAt: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         PolicyCache.ensureLoaded(this)
         SproutVpnService.startIfEnabledAndPrepared(this)
         screenTextAnalyzer = ScreenTextAnalyzer(this)
+        screenTimeTracker = ScreenTimeTracker(this)
         getSharedPreferences(TAMPER_PREFS, MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ACCESSIBILITY_WAS_ENABLED, true)
             .putBoolean(KEY_ACCESSIBILITY_DISABLED_ALERTED, false)
             .apply()
+
+        startEnforcementTicker()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -50,6 +75,7 @@ class SproutAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         if (::screenTextAnalyzer.isInitialized) {
             screenTextAnalyzer.destroy()
         }
@@ -65,11 +91,7 @@ class SproutAccessibilityService : AccessibilityService() {
 
     private fun handleWindowStateChange(event: AccessibilityEvent) {
         val packageName = event.packageName?.toString() ?: return
-        if (packageName == selfPackageName || packageName == "com.android.systemui") return
-
-        val policy = PolicyCache.current()
-        if (packageName in policy.blockedPackages()) {
-            blockApp(packageName)
+        if (evaluateAndBlockIfNeeded(packageName)) {
             return
         }
 
@@ -77,6 +99,70 @@ class SproutAccessibilityService : AccessibilityService() {
             val root = rootInActiveWindow ?: return
             checkBlockedWebsite(root, packageName)
         }
+    }
+
+    private fun startEnforcementTicker() {
+        serviceScope.launch {
+            while (isActive) {
+                delay(5_000L)
+                val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val isInteractive = powerManager?.isInteractive != false
+                val isLocked = keyguardManager?.isKeyguardLocked == true
+                if (!isInteractive || isLocked) continue
+
+                val now = System.currentTimeMillis()
+                if (now - lastUsageRefreshAt >= 15_000L && ::screenTimeTracker.isInitialized) {
+                    lastUsageRefreshAt = now
+                    cachedTodayUsage = runCatching {
+                        screenTimeTracker.getTodayUsageSummary(limit = 50)
+                            .associate { it.packageName to it.totalSeconds }
+                    }.getOrDefault(cachedTodayUsage)
+                }
+
+                if (now - lastPolicySyncAt >= 60_000L && SecureStorage.getInstance(this@SproutAccessibilityService).isPaired) {
+                    lastPolicySyncAt = now
+                    launch(Dispatchers.IO) {
+                        ChildRepository.getInstance(this@SproutAccessibilityService).syncPolicy().onSuccess { response ->
+                            PolicyCache.persistAndUpdate(this@SproutAccessibilityService, response)
+                            SproutVpnService.startIfEnabledAndPrepared(this@SproutAccessibilityService)
+                        }
+                    }
+                }
+
+                val activePkg = rootInActiveWindow?.packageName?.toString()
+                if (!activePkg.isNullOrBlank()) {
+                    evaluateAndBlockIfNeeded(activePkg)
+                }
+            }
+        }
+    }
+
+    private fun evaluateAndBlockIfNeeded(packageName: String): Boolean {
+        val policy = PolicyCache.current()
+        val decision = ScreenTimeEvaluator.evaluateApp(
+            policy = policy,
+            packageName = packageName,
+            selfPackageName = selfPackageName,
+            todayUsageSecondsByPackage = cachedTodayUsage,
+            dynamicExemptPackages = resolveDynamicExemptPackages()
+        )
+        if (decision.shouldBlock) {
+            blockApp(packageName, decision.reasonCode, decision.userMessage)
+            return true
+        }
+        return false
+    }
+
+    private fun resolveDynamicExemptPackages(): Set<String> {
+        val exempt = mutableSetOf<String>()
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName?.let { exempt.add(it) }
+        val ime = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        if (!ime.isNullOrBlank()) {
+            exempt.add(ime.substringBefore("/"))
+        }
+        return exempt
     }
 
     private fun handleWindowContentChanged(event: AccessibilityEvent) {
@@ -130,22 +216,30 @@ class SproutAccessibilityService : AccessibilityService() {
         // Accessibility service temporarily interrupted; resume on next event.
     }
 
-    private fun blockApp(packageName: String) {
+    private fun blockApp(packageName: String, reasonCode: String? = null, userMessage: String? = null) {
         // Avoid spamming alerts if the user keeps trying to open the same app.
-        if (lastBlockedPackage == packageName) return
+        val now = System.currentTimeMillis()
+        if (lastBlockedPackage == packageName && (now - lastBlockedAt) < 10_000L) return
         lastBlockedPackage = packageName
+        lastBlockedAt = now
 
+        val category = if (reasonCode?.startsWith("schedule:") == true || reasonCode?.startsWith("daily_") == true) {
+            "screen_time"
+        } else {
+            "app_blocked"
+        }
         AlertReporter.getInstance(this).report(
-            category = "app_blocked",
+            category = category,
             severity = "medium",
-            summary = "Blocked app launch: $packageName",
-            details = "Action taken by SproutShield accessibility service"
+            summary = userMessage ?: "Blocked app launch: $packageName",
+            details = "Reason: ${reasonCode ?: "policy"} (SproutShield accessibility service)"
         )
 
         // Return the user to the SproutShield launcher so the blocked app cannot be used.
         val launcherIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_BLOCKED_PACKAGE, packageName)
+            if (userMessage != null) putExtra(EXTRA_BLOCKED_REASON, userMessage)
         }
         try {
             startActivity(launcherIntent)
@@ -167,6 +261,7 @@ class SproutAccessibilityService : AccessibilityService() {
 
     companion object {
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
+        const val EXTRA_BLOCKED_REASON = "blocked_reason"
         const val TAMPER_PREFS = "sproutshield_tamper_prefs"
         const val KEY_ACCESSIBILITY_WAS_ENABLED = "accessibility_was_enabled"
         const val KEY_ACCESSIBILITY_DISABLED_ALERTED = "accessibility_disabled_alerted"

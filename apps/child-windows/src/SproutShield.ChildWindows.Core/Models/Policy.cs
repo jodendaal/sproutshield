@@ -31,6 +31,12 @@ public sealed class Policy
     [JsonPropertyName("web_filtering")]
     public WebFilteringSettings WebFiltering { get; set; } = new();
 
+    [JsonPropertyName("screen_time")]
+    public ScreenTimeSettings ScreenTime { get; set; } = new();
+
+    public bool ShouldRunWebShield(DateTimeOffset? utcNow = null) =>
+        WebFiltering.Enabled || Enforcement.ScreenTimeEvaluator.HasDnsEnforcement(ScreenTime, utcNow ?? DateTimeOffset.UtcNow);
+
     /// <summary>
     /// True if screen-text analysis is enabled for the given process name or window class.
     /// </summary>

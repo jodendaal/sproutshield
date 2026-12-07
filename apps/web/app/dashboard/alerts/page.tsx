@@ -6,6 +6,7 @@ import { AgGridReact } from "ag-grid-react";
 import type { ColDef, SelectionChangedEvent, SortChangedEvent } from "ag-grid-community";
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
+import ParentGuidanceCard from "@/components/ParentGuidanceCard";
 import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
 import { formatCategory, formatRelative } from "@/lib/format";
 
@@ -860,7 +861,7 @@ export default function AlertsPage() {
                 <strong>
                   {selectedGroup.llmTriaged
                     ? "AI triaged"
-                    : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test"].includes(
+                    : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test", "geofence", "check_in", "screen_time"].includes(
                         selectedGroup.category.toLowerCase()
                       )
                     ? "System event"
@@ -890,6 +891,8 @@ export default function AlertsPage() {
                 </button>
               )}
             </div>
+
+            <ParentGuidanceCard category={selectedGroup.category} />
 
             <h3 style={{ fontSize: "0.9rem", color: "var(--muted)", marginTop: "1rem" }}>Individual alerts</h3>
             <ul className="list" style={{ flex: 1 }}>

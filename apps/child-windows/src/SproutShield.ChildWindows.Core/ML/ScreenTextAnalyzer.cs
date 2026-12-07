@@ -50,8 +50,22 @@ public sealed class ScreenTextAnalyzer : IDisposable
         if (_analyzer is not null)
         {
             if (_analyzer is SelectableTextRiskAnalyzer selectable)
+            {
                 selectable.SelectProfile(policy.MlSettings.MlModel);
-            _analyzer.MinRisk = policy.MlSettings.RiskThreshold;
+                selectable.AlertThreshold = policy.MlSettings.RiskThreshold;
+                selectable.CategorySettings = policy.MlSettings.CategorySettings;
+            }
+            else if (_analyzer is CompositeTextRiskAnalyzer comp)
+            {
+                comp.AlertThreshold = policy.MlSettings.RiskThreshold;
+                comp.CategorySettings = policy.MlSettings.CategorySettings;
+            }
+            else if (_analyzer is TextRiskAnalyzer tra)
+            {
+                tra.DefaultThreshold = policy.MlSettings.RiskThreshold;
+                tra.CategorySettings = policy.MlSettings.CategorySettings;
+            }
+            _analyzer.MinRisk = policy.MlSettings.GetMinPreScreenThreshold();
         }
     }
 
@@ -101,6 +115,10 @@ public sealed class ScreenTextAnalyzer : IDisposable
                 return;
 
             if (result.Severity is not ("high" or "review"))
+                return;
+
+            if (!policy.MlSettings.IsCategoryEnabled(result.Category) ||
+                result.Risk < policy.MlSettings.GetEffectiveThreshold(result.Category))
                 return;
 
             await _alertReporter.ReportAsync(new AlertPayload

@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Edit2,
   Globe,
   Plus,
@@ -22,10 +23,13 @@ import {
   Policy,
   PolicyProfile,
   PolicyRule,
+  ScreenTimeSettings,
   SharedWebRule,
   WebFilteringSettings,
 } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import CategoryRiskEditor from "@/components/CategoryRiskEditor";
+import ScreenTimeEditor, { defaultScreenTime } from "@/components/ScreenTimeEditor";
 import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
 import WebSafetyEditor from "@/components/WebSafetyEditor";
 import { formatPlatform } from "@/lib/format";
@@ -37,7 +41,7 @@ import {
   webCategories,
 } from "@/lib/webFilteringPresets";
 
-type PolicyTab = "web" | "apps" | "risk" | "updates";
+type PolicyTab = "web" | "screen_time" | "apps" | "risk" | "updates";
 
 const defaultMlSettings: Policy["ml_settings"] = {
   screen_text_analysis_enabled: true,
@@ -48,6 +52,7 @@ const defaultMlSettings: Policy["ml_settings"] = {
   pause_on_low_battery: true,
   pause_when_screen_off: true,
   risk_threshold: 0.8,
+  category_settings: {},
   show_scam_warning_banner: false,
   llm_analysis_enabled: false,
   llm_mode: "escalate",
@@ -74,12 +79,14 @@ function buildPolicySnapshot(
   rules: PolicyRule[],
   mlSettings: Policy["ml_settings"],
   webFiltering: WebFilteringSettings,
+  screenTime: ScreenTimeSettings,
   overrideSharedWebFiltering: boolean
 ): string {
   return JSON.stringify({
     rules,
     mlSettings,
     webFiltering,
+    screenTime,
     overrideSharedWebFiltering,
   });
 }
@@ -99,6 +106,9 @@ export default function PolicyPage() {
   const [rules, setRules] = useState<PolicyRule[]>([]);
   const [mlSettings, setMlSettings] = useState<Policy["ml_settings"]>(defaultMlSettings);
   const [webFiltering, setWebFiltering] = useState<WebFilteringSettings>(defaultWebFiltering);
+  const [screenTime, setScreenTime] = useState<ScreenTimeSettings>(defaultScreenTime);
+  const [locationRules, setLocationRules] = useState<Record<string, unknown>[]>([]);
+  const [pausingInternet, setPausingInternet] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   const [packageName, setPackageName] = useState("");
@@ -133,16 +143,19 @@ export default function PolicyPage() {
       ml_model: "keeper_v1" as const,
     };
     const loadedWf = { ...defaultWebFiltering, ...(policy.web_filtering || {}) };
+    const loadedSt = { ...defaultScreenTime, ...(policy.screen_time || {}) };
     const loadedOverride = Boolean(policy.override_shared_web_filtering);
 
     setRules(loadedRules);
     setMlSettings(loadedMl);
     setWebFiltering(loadedWf);
+    setScreenTime(loadedSt);
+    setLocationRules(policy.location_rules || []);
     setPolicyProfileId(policy.policy_profile_id ?? null);
     setPolicyProfile(policy.policy_profile ?? null);
     setOverrideSharedWebFiltering(loadedOverride);
     setLlmStatus(status);
-    setSavedSnapshot(buildPolicySnapshot(loadedRules, loadedMl, loadedWf, loadedOverride));
+    setSavedSnapshot(buildPolicySnapshot(loadedRules, loadedMl, loadedWf, loadedSt, loadedOverride));
   }, [deviceId]);
 
   useEffect(() => {
@@ -196,8 +209,8 @@ export default function PolicyPage() {
   }, [deviceId, loadPolicyState]);
 
   const currentSnapshot = useMemo(
-    () => buildPolicySnapshot(rules, mlSettings, webFiltering, overrideSharedWebFiltering),
-    [rules, mlSettings, webFiltering, overrideSharedWebFiltering]
+    () => buildPolicySnapshot(rules, mlSettings, webFiltering, screenTime, overrideSharedWebFiltering),
+    [rules, mlSettings, webFiltering, screenTime, overrideSharedWebFiltering]
   );
   const isDirty = savedSnapshot !== null && currentSnapshot !== savedSnapshot;
 
@@ -275,6 +288,40 @@ export default function PolicyPage() {
     setSavedMessage("");
   }
 
+  async function handleQuickPause(paused: boolean, durationMinutes?: number | null) {
+    setPausingInternet(true);
+    setError("");
+    setSavedMessage("");
+    try {
+      const res = await api.pauseDeviceInternet(deviceId, paused, durationMinutes);
+      const nextSt: ScreenTimeSettings = {
+        ...screenTime,
+        internet_paused: res.internet_paused,
+        pause_until: res.pause_until,
+      };
+      setScreenTime(nextSt);
+      // Update savedSnapshot's screenTime pause fields without discarding other unsaved edits
+      if (savedSnapshot) {
+        try {
+          const parsed = JSON.parse(savedSnapshot);
+          parsed.screenTime = {
+            ...(parsed.screenTime || defaultScreenTime),
+            internet_paused: res.internet_paused,
+            pause_until: res.pause_until,
+          };
+          setSavedSnapshot(JSON.stringify(parsed));
+        } catch {
+          /* ignore */
+        }
+      }
+      setSavedMessage(res.internet_paused ? "Internet paused on this device." : "Internet resumed on this device.");
+    } catch (err: any) {
+      setError(err.message || "Failed to update internet pause");
+    } finally {
+      setPausingInternet(false);
+    }
+  }
+
   async function savePolicy() {
     setSaving(true);
     setError("");
@@ -287,12 +334,13 @@ export default function PolicyPage() {
         app_rules: [],
         web_rules: [],
         time_rules: [],
-        location_rules: [],
+        location_rules: locationRules,
         ml_settings: nextMl,
         web_filtering: webFiltering,
+        screen_time: screenTime,
         override_shared_web_filtering: overrideSharedWebFiltering,
       });
-      setSavedSnapshot(buildPolicySnapshot(rules, nextMl, webFiltering, overrideSharedWebFiltering));
+      setSavedSnapshot(buildPolicySnapshot(rules, nextMl, webFiltering, screenTime, overrideSharedWebFiltering));
       setSavedMessage("Device policy saved.");
     } catch (err: any) {
       setError(err.message);
@@ -330,8 +378,15 @@ export default function PolicyPage() {
 
   const showLlmControls = Boolean(llmStatus?.enabled || mlSettings.llm_analysis_enabled);
 
+  const screenTimeCount =
+    screenTime.schedules.filter((s) => s.enabled).length +
+    screenTime.app_limits.length +
+    (screenTime.daily_limit_minutes ? 1 : 0) +
+    (screenTime.internet_paused ? 1 : 0);
+
   const tabs: { id: PolicyTab; label: string; count?: number; icon: React.ReactNode }[] = [
     { id: "web", label: "Web Safety", count: totalWebRulesCount || undefined, icon: <Globe size={15} /> },
+    { id: "screen_time", label: "Screen Time", count: screenTimeCount || undefined, icon: <Clock size={15} /> },
     { id: "apps", label: "Apps", count: appRulesList.length || undefined, icon: <Shield size={15} /> },
     { id: "risk", label: "Scam & Risk Shield", icon: <Sparkles size={15} /> },
     { id: "updates", label: "Device Updates", icon: <Settings size={15} /> },
@@ -660,7 +715,22 @@ export default function PolicyPage() {
         </div>
       )}
 
-      {/* TAB 2: APPS */}
+      {/* TAB 2: SCREEN TIME & SCHEDULES */}
+      {activeTab === "screen_time" && (
+        <ScreenTimeEditor
+          deviceName={deviceName}
+          screenTime={screenTime}
+          recentApps={recentApps}
+          pausingInternet={pausingInternet}
+          onQuickPause={handleQuickPause}
+          onChange={(next) => {
+            setScreenTime(next);
+            setSavedMessage("");
+          }}
+        />
+      )}
+
+      {/* TAB 3: APPS */}
       {activeTab === "apps" && (
         <div className="card">
           <h2 style={{ marginTop: 0 }}>App blocking</h2>
@@ -977,6 +1047,12 @@ export default function PolicyPage() {
                 )}
               </div>
             </details>
+
+            <CategoryRiskEditor
+              categorySettings={mlSettings.category_settings || {}}
+              defaultThreshold={mlSettings.risk_threshold}
+              onChange={(next) => updateMlSettings({ category_settings: next })}
+            />
           </div>
         </div>
       )}

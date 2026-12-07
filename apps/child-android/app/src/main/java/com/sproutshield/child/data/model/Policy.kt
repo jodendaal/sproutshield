@@ -2,6 +2,11 @@ package com.sproutshield.child.data.model
 
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.PolicyRuleDto
+import com.sproutshield.child.service.ScreenTimeEvaluator
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 /**
  * Normalised on-device policy cache.
@@ -17,8 +22,11 @@ data class Policy(
     val timeRules: List<TimeRule> = emptyList(),
     val locationRules: List<LocationRule> = emptyList(),
     val mlSettings: MlSettings = MlSettings(),
-    val webFiltering: WebFilteringSettings = WebFilteringSettings()
+    val webFiltering: WebFilteringSettings = WebFilteringSettings(),
+    val screenTime: ScreenTimeSettings = ScreenTimeSettings()
 ) {
+    fun shouldRunWebShield(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
+        webFiltering.enabled || ScreenTimeEvaluator.hasDnsEnforcement(screenTime, nowEpochMs)
     /** All package names that should be blocked right now. */
     fun blockedPackages(): Set<String> = appRules
         .filter { it.action.equals("block", ignoreCase = true) }
@@ -114,6 +122,38 @@ data class WebFilteringSettings(
     val localDnsServer: String? = null
 )
 
+data class ScheduleRoutine(
+    val id: String,
+    val name: String,
+    val enabled: Boolean = true,
+    val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5),
+    val startTime: String = "21:00",
+    val endTime: String = "07:00",
+    val mode: String = "block_selected",
+    val blockedApps: Set<String> = emptySet(),
+    val allowedApps: Set<String> = emptySet(),
+    val blockedCategories: Set<String> = emptySet(),
+    val blockedDomains: Set<String> = emptySet()
+)
+
+data class AppDailyLimit(
+    val target: String,
+    val dailyMinutes: Int
+)
+
+data class ScreenTimeSettings(
+    val internetPaused: Boolean = false,
+    val pauseUntilEpochMs: Long? = null,
+    val dailyLimitMinutes: Int? = null,
+    val appLimits: List<AppDailyLimit> = emptyList(),
+    val schedules: List<ScheduleRoutine> = emptyList()
+)
+
+data class CategoryRiskSetting(
+    val enabled: Boolean = true,
+    val threshold: Float? = null
+)
+
 /**
  * On-device ML / screen-text analysis settings.
  *
@@ -129,6 +169,7 @@ data class MlSettings(
     val pauseOnLowBattery: Boolean = true,
     val pauseWhenScreenOff: Boolean = true,
     val riskThreshold: Float = 0.8f,
+    val categorySettings: Map<String, CategoryRiskSetting> = emptyMap(),
     val showScamWarningBanner: Boolean = false,
     val llmAnalysisEnabled: Boolean = false,
     val llmMode: String = "escalate",
@@ -138,7 +179,39 @@ data class MlSettings(
     val llmCooldownSeconds: Int = 30,
     val autoUpdateMode: String = "all",
     val mlModel: String = "keeper_v1"
-)
+) {
+    fun isCategoryEnabled(category: String?): Boolean {
+        val key = normalizeCategoryKey(category)
+        if (key.isEmpty()) return true
+        return categorySettings[key]?.enabled ?: true
+    }
+
+    fun effectiveThreshold(category: String?): Float {
+        val key = normalizeCategoryKey(category)
+        if (key.isNotEmpty()) {
+            categorySettings[key]?.threshold?.let { return it.coerceIn(0f, 1f) }
+        }
+        return riskThreshold.coerceIn(0f, 1f)
+    }
+
+    fun minPreScreenThreshold(): Float {
+        var min = riskThreshold.coerceIn(0f, 1f)
+        if (llmAnalysisEnabled) {
+            min = minOf(min, llmPreThreshold.coerceIn(0f, 1f))
+        }
+        for (setting in categorySettings.values) {
+            if (setting.enabled && setting.threshold != null) {
+                min = minOf(min, setting.threshold.coerceIn(0f, 1f))
+            }
+        }
+        return min
+    }
+
+    companion object {
+        fun normalizeCategoryKey(category: String?): String =
+            category?.trim()?.lowercase()?.replace('_', '-') ?: ""
+    }
+}
 
 /**
  * Convert the backend policy DTO into the normalised local model.
@@ -244,6 +317,12 @@ fun PolicyResponse.toPolicy(): Policy {
             pauseOnLowBattery = dto.pauseOnLowBattery ?: true,
             pauseWhenScreenOff = dto.pauseWhenScreenOff ?: true,
             riskThreshold = (dto.riskThreshold ?: 0.8f).coerceIn(0f, 1f),
+            categorySettings = dto.categorySettings.orEmpty().entries.associate { (k, v) ->
+                MlSettings.normalizeCategoryKey(k) to CategoryRiskSetting(
+                    enabled = v.enabled ?: true,
+                    threshold = v.threshold?.coerceIn(0f, 1f)
+                )
+            }.filterKeys { it.isNotEmpty() },
             showScamWarningBanner = dto.showScamWarningBanner ?: false,
             llmAnalysisEnabled = dto.llmAnalysisEnabled ?: false,
             llmMode = dto.llmMode?.lowercase() ?: "escalate",
@@ -270,6 +349,38 @@ fun PolicyResponse.toPolicy(): Policy {
         )
     } ?: WebFilteringSettings()
 
+    val parsedScreenTime = screenTime?.let { dto ->
+        ScreenTimeSettings(
+            internetPaused = dto.internetPaused ?: false,
+            pauseUntilEpochMs = parseIsoToEpochMs(dto.pauseUntil),
+            dailyLimitMinutes = dto.dailyLimitMinutes?.takeIf { it > 0 },
+            appLimits = dto.appLimits.orEmpty().mapNotNull { lim ->
+                val target = lim.target?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val mins = lim.dailyMinutes?.takeIf { it > 0 } ?: return@mapNotNull null
+                AppDailyLimit(target = target, dailyMinutes = mins)
+            },
+            schedules = dto.schedules.orEmpty().mapNotNull { s ->
+                val name = s.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val start = s.startTime?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val end = s.endTime?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                ScheduleRoutine(
+                    id = s.id?.trim()?.takeIf { it.isNotEmpty() } ?: name,
+                    name = name,
+                    enabled = s.enabled ?: true,
+                    daysOfWeek = s.daysOfWeek?.filter { it in 1..7 }?.toSet()?.ifEmpty { setOf(1, 2, 3, 4, 5) }
+                        ?: setOf(1, 2, 3, 4, 5),
+                    startTime = start,
+                    endTime = end,
+                    mode = s.mode?.lowercase() ?: "block_selected",
+                    blockedApps = s.blockedApps.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                    allowedApps = s.allowedApps.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+                    blockedCategories = s.blockedCategories.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
+                    blockedDomains = s.blockedDomains.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+                )
+            }
+        )
+    } ?: ScreenTimeSettings()
+
     return Policy(
         version = version,
         appRules = parsedAppRules,
@@ -277,8 +388,17 @@ fun PolicyResponse.toPolicy(): Policy {
         timeRules = parsedTimeRules,
         locationRules = parsedLocationRules,
         mlSettings = parsedMlSettings,
-        webFiltering = parsedWebFiltering
+        webFiltering = parsedWebFiltering,
+        screenTime = parsedScreenTime
     )
+}
+
+private fun parseIsoToEpochMs(raw: String?): Long? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return runCatching { Instant.parse(trimmed).toEpochMilli() }
+        .recoverCatching { OffsetDateTime.parse(trimmed).toInstant().toEpochMilli() }
+        .recoverCatching { LocalDateTime.parse(trimmed).toInstant(ZoneOffset.UTC).toEpochMilli() }
+        .getOrNull()
 }
 
 /**

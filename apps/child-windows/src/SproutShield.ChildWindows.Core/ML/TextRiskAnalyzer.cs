@@ -20,6 +20,7 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private readonly KeeperTokenizer _tokenizer;
     private readonly string _name;
     private float _minRisk;
+    private IReadOnlyDictionary<string, CategoryRiskSetting>? _categorySettings;
     private readonly ILogger<TextRiskAnalyzer>? _logger;
 
     private TextRiskAnalyzer(InferenceSession session, KeeperTokenizer tokenizer, float minRisk, string name, ILogger<TextRiskAnalyzer>? logger)
@@ -39,6 +40,14 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         set => _minRisk = Math.Clamp(value, 0f, 1f);
     }
 
+    public IReadOnlyDictionary<string, CategoryRiskSetting>? CategorySettings
+    {
+        get => _categorySettings;
+        set => _categorySettings = value;
+    }
+
+    public float? DefaultThreshold { get; set; }
+
     public RiskResult? Analyze(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -48,10 +57,18 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         var probs = Run(text);
         sw.Stop();
 
-        return EvaluateProbs(probs, _minRisk, sw.ElapsedMilliseconds);
+        return EvaluateProbs(probs, _minRisk, sw.ElapsedMilliseconds, _categorySettings, DefaultThreshold);
     }
 
-    internal static RiskResult? EvaluateProbs(float[][]? probs, float minRisk, long elapsedMs = 0)
+    internal static RiskResult? EvaluateProbs(float[][]? probs, float minRisk, long elapsedMs = 0) =>
+        EvaluateProbs(probs, minRisk, elapsedMs, null, null);
+
+    internal static RiskResult? EvaluateProbs(
+        float[][]? probs,
+        float minRisk,
+        long elapsedMs,
+        IReadOnlyDictionary<string, CategoryRiskSetting>? categorySettings,
+        float? defaultThreshold)
     {
         if (probs is null)
             return null;
@@ -63,6 +80,10 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
 
         for (int c = 0; c < probs.Length; c++)
         {
+            var catName = LighthouseConfig.Categories[c];
+            if (!IsCategoryEnabled(catName, categorySettings))
+                continue;
+
             var p = probs[c];
             int level = 0;
             for (int k = 1; k <= 3; k++)
@@ -72,9 +93,11 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             // Align with Android & official Keeper logic: gate on total non-'none' risk (1 - p[0])
             // so severity probability splits between 'review' and 'high' aren't silently dropped.
             var risk = 1f - p[0];
-            if (risk < minRisk) continue;
+            var catThreshold = GetCategoryThreshold(catName, categorySettings, defaultThreshold ?? minRisk);
+            var gate = Math.Min(minRisk, catThreshold);
+            if (risk < gate) continue;
 
-            var bonus = 0.06f * (1f - LighthouseConfig.TieBreakOrder.ToList().IndexOf(LighthouseConfig.Categories[c]) / (float)LighthouseConfig.Categories.Count);
+            var bonus = 0.06f * (1f - LighthouseConfig.TieBreakOrder.ToList().IndexOf(catName) / (float)LighthouseConfig.Categories.Count);
             var score = p[level] + bonus;
             if (level > bestLevel || (level == bestLevel && score > bestScore))
             {
@@ -94,6 +117,40 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             bestConfidence,
             1f - probs[bestCategory][0],
             elapsedMs);
+    }
+
+    private static bool IsCategoryEnabled(string category, IReadOnlyDictionary<string, CategoryRiskSetting>? settings)
+    {
+        if (settings is null || settings.Count == 0)
+            return true;
+
+        var key = MlSettings.NormalizeCategoryKey(category);
+        foreach (var (k, setting) in settings)
+        {
+            if (string.Equals(MlSettings.NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase))
+                return setting?.Enabled ?? true;
+        }
+        return true;
+    }
+
+    private static float GetCategoryThreshold(
+        string category,
+        IReadOnlyDictionary<string, CategoryRiskSetting>? settings,
+        float fallback)
+    {
+        if (settings is not null && settings.Count > 0)
+        {
+            var key = MlSettings.NormalizeCategoryKey(category);
+            foreach (var (k, setting) in settings)
+            {
+                if (string.Equals(MlSettings.NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase) &&
+                    setting?.Threshold is { } custom)
+                {
+                    return Math.Clamp(custom, 0f, 1f);
+                }
+            }
+        }
+        return Math.Clamp(fallback, 0f, 1f);
     }
 
     private float[][]? Run(string text)

@@ -7,6 +7,8 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.LocationCheckInRequest
+import com.sproutshield.child.data.remote.model.LocationCheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -94,6 +96,23 @@ class MockSproutApi : SproutApi {
         request: LocationRequest
     ): Response<CheckInResponse> {
         return Response.success(CheckInResponse(received = true))
+    }
+
+    override suspend fun postLocationCheckIn(
+        deviceId: String,
+        authHeader: String,
+        request: LocationCheckInRequest
+    ): Response<LocationCheckInResponse> {
+        val note = request.note?.trim()?.takeIf { it.isNotEmpty() }
+        val summary = if (note != null) "Mock Device checked in: $note" else "Mock Device sent a location check-in"
+        return Response.success(
+            LocationCheckInResponse(
+                received = true,
+                alertId = "mock-checkin-${alertCounter.incrementAndGet()}",
+                matchedPlace = null,
+                summary = summary
+            )
+        )
     }
 
     override suspend fun checkIn(

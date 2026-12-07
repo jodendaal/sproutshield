@@ -123,6 +123,34 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return true;
     }
 
+    public async Task<ChildCheckInResponse?> PostLocationCheckInAsync(
+        string deviceId,
+        double? latitude,
+        double? longitude,
+        string? note = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new ChildCheckInRequest
+        {
+            Latitude = latitude,
+            Longitude = longitude,
+            Note = note,
+        };
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/location/check-in",
+            payload,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Location check-in failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+            return null;
+        }
+
+        return await response.Content.ReadFromJsonAsync<ChildCheckInResponse>(JsonOptions, cancellationToken: cancellationToken);
+    }
+
     public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>
         CheckInAsync(deviceId, null, cancellationToken);
 

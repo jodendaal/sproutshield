@@ -90,6 +90,7 @@ import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ProtectionMonitor
+import com.sproutshield.child.service.ScreenTimeEvaluator
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.dns.BlockedSiteEntry
@@ -125,6 +126,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomeScreen(
     blockedPackage: String? = null,
+    blockedReason: String? = null,
     feedbackId: String? = null,
     justPaired: Boolean = false,
     onSetupAcknowledge: () -> Unit = {},
@@ -210,6 +212,8 @@ fun HomeScreen(
 
     var syncStatus by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
+    var isCheckingIn by remember { mutableStateOf(false) }
+    var checkInStatus by remember { mutableStateOf<String?>(null) }
     var testMessage by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
@@ -315,7 +319,7 @@ fun HomeScreen(
             val results = mutableListOf<String>()
             repository.syncPolicy().onSuccess { response ->
                 val policy = PolicyCache.persistAndUpdate(context, response)
-                if (policy.webFiltering.enabled) {
+                if (policy.shouldRunWebShield()) {
                     SproutVpnService.startIfEnabledAndPrepared(context)
                 } else {
                     SproutVpnService.stop(context)
@@ -360,6 +364,28 @@ fun HomeScreen(
             refreshProtectionState()
             syncStatus = results.joinToString(" · ")
             isSyncing = false
+        }
+    }
+
+    fun sendFamilyCheckIn(note: String?) {
+        isCheckingIn = true
+        checkInStatus = null
+        scope.launch {
+            val loc = if (locationTracker.hasPermission()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { locationTracker.getLastLocation() }.getOrNull()
+                }
+            } else {
+                null
+            }
+            repository.postLocationCheckIn(loc?.first, loc?.second, note)
+                .onSuccess { res ->
+                    checkInStatus = res.summary ?: "Check-in sent to your family!"
+                }
+                .onFailure { err ->
+                    checkInStatus = "Check-in failed: ${err.localizedMessage}"
+                }
+            isCheckingIn = false
         }
     }
 
@@ -496,8 +522,13 @@ fun HomeScreen(
         } else {
             ChildActivityHome(
                 blockedPackage = blockedPackage,
+                blockedReason = blockedReason,
+                internetPaused = ScreenTimeEvaluator.isInternetPaused(activePolicy.screenTime),
+                isCheckingIn = isCheckingIn,
+                checkInStatus = checkInStatus,
+                onSendCheckIn = ::sendFamilyCheckIn,
                 updateManifest = updateManifest,
-                webFilteringEnabled = activePolicy.webFiltering.enabled,
+                webFilteringEnabled = activePolicy.shouldRunWebShield(),
                 isVpnActive = isVpnActive,
                 hasAccessibility = hasAccessibility,
                 hasUsagePerm = hasUsagePerm,
@@ -678,6 +709,11 @@ fun HomeScreen(
 @Composable
 private fun ChildActivityHome(
     blockedPackage: String?,
+    blockedReason: String? = null,
+    internetPaused: Boolean = false,
+    isCheckingIn: Boolean = false,
+    checkInStatus: String? = null,
+    onSendCheckIn: (String?) -> Unit = {},
     updateManifest: UpdateManifestDto?,
     webFilteringEnabled: Boolean,
     isVpnActive: Boolean,
@@ -783,6 +819,30 @@ private fun ChildActivityHome(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (internetPaused) {
+                SproutSectionCard(
+                    containerColor = SproutErrorBg,
+                    borderColor = Color(0xFFFCA5A5),
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alert_triangle),
+                            contentDescription = null,
+                            tint = SproutErrorFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Internet access is currently paused by your family.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SproutErrorFg
+                        )
+                    }
+                }
+            }
+
             blockedPackage?.let { pkg ->
                 SproutSectionCard(
                     containerColor = SproutErrorBg,
@@ -799,7 +859,7 @@ private fun ChildActivityHome(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "$pkg is blocked by your family policy.",
+                            text = blockedReason ?: "$pkg is blocked by your family policy.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = SproutErrorFg
                         )
@@ -899,6 +959,62 @@ private fun ChildActivityHome(
                 onEnableWebShield = onEnableWebShield,
                 onSetPin = onSetPin
             )
+
+            SproutSectionCard(
+                contentPadding = PaddingValues(14.dp),
+                modifier = Modifier.padding(bottom = 16.dp)
+            ) {
+                var selectedCheckInNote by remember { mutableStateOf("I'm safe") }
+                Text(
+                    text = "Family Check-In",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Let your family know where you are with one tap.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("I'm safe", "At school", "Home").forEach { preset ->
+                        val selected = selectedCheckInNote == preset
+                        OutlinedButton(
+                            onClick = { selectedCheckInNote = preset },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (selected) SproutPrimary else SproutBorder),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Text(
+                                text = preset,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = { onSendCheckIn(selectedCheckInNote) },
+                    enabled = !isCheckingIn,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isCheckingIn) "Sending…" else "Check In: \"$selectedCheckInNote\"")
+                }
+                checkInStatus?.let { statusMsg ->
+                    Text(
+                        text = statusMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SproutPrimary,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
 
             // Screen Time section header + segmented toggle
             Row(

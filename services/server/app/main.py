@@ -95,6 +95,8 @@ def _ensure_alert_columns() -> None:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN app_version VARCHAR"))
             if "protection_status" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN protection_status JSON"))
+            if "geofence_state" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN geofence_state JSON"))
             if "policy_profile_id" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN policy_profile_id VARCHAR"))
             if "public_key" not in existing:
@@ -118,6 +120,8 @@ def _ensure_alert_columns() -> None:
         with engine.begin() as conn:
             if "web_filtering" not in existing:
                 conn.execute(text("ALTER TABLE policies ADD COLUMN web_filtering JSON"))
+            if "screen_time" not in existing:
+                conn.execute(text("ALTER TABLE policies ADD COLUMN screen_time JSON"))
             if "override_shared_web_filtering" not in existing:
                 conn.execute(
                     text("ALTER TABLE policies ADD COLUMN override_shared_web_filtering BOOLEAN NOT NULL DEFAULT 0")

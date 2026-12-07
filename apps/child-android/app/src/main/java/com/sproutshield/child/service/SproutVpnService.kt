@@ -71,7 +71,7 @@ class SproutVpnService : VpnService() {
         policyObserverJob = serviceScope.launch {
             PolicyCache.policy.collect { policy ->
                 evaluator = DnsPolicyEvaluator.compile(policy)
-                if (!policy.webFiltering.enabled && isRunning) {
+                if (!policy.shouldRunWebShield() && isRunning) {
                     Log.i(TAG, "Web filtering disabled by policy; stopping Web Shield VPN")
                     stopVpn()
                     stopSelf()
@@ -93,7 +93,7 @@ class SproutVpnService : VpnService() {
         val policy = PolicyCache.current()
         evaluator = DnsPolicyEvaluator.compile(policy)
 
-        if (!SecureStorage.getInstance(this).isPaired || !policy.webFiltering.enabled) {
+        if (!SecureStorage.getInstance(this).isPaired || !policy.shouldRunWebShield()) {
             stopVpn()
             stopSelf()
             return START_NOT_STICKY
@@ -359,7 +359,7 @@ class SproutVpnService : VpnService() {
         fun startIfEnabledAndPrepared(context: Context) {
             val storage = SecureStorage.getInstance(context)
             val policy = PolicyCache.ensureLoaded(context)
-            if (!storage.isPaired || !policy.webFiltering.enabled) return
+            if (!storage.isPaired || !policy.shouldRunWebShield()) return
             if (!isPrepared(context) || isRunning) return
             try {
                 start(context)

@@ -12,6 +12,12 @@ public interface ISproutShieldApiClient
     Task<PairingResult> PairAsync(string pairingCode, string deviceName, CancellationToken cancellationToken = default);
     Task<Policy> GetPolicyAsync(string deviceId, CancellationToken cancellationToken = default);
     Task<bool> PostLocationAsync(string deviceId, LocationUpdate location, CancellationToken cancellationToken = default);
+    Task<ChildCheckInResponse?> PostLocationCheckInAsync(
+        string deviceId,
+        double? latitude,
+        double? longitude,
+        string? note = null,
+        CancellationToken cancellationToken = default) => Task.FromResult<ChildCheckInResponse?>(null);
     Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default);
     Task<bool> CheckInAsync(string deviceId, ProtectionStatus? protectionStatus, CancellationToken cancellationToken = default) =>
         CheckInAsync(deviceId, cancellationToken);

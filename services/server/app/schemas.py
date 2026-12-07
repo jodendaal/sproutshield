@@ -48,6 +48,8 @@ class DeviceOut(BaseModel):
     is_paired: bool = False
     last_check_in: datetime | None = None
     protection_status: dict[str, Any] | None = None
+    internet_paused: bool = False
+    pause_until: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -70,6 +72,11 @@ class PolicyRule(BaseModel):
     details: dict[str, Any] = {}
 
 
+class CategoryRiskSetting(BaseModel):
+    enabled: bool = True
+    threshold: float | None = Field(None, ge=0.0, le=1.0)
+
+
 class MlSettings(BaseModel):
     screen_text_analysis_enabled: bool = True
     scan_mode: str = "all"
@@ -79,6 +86,7 @@ class MlSettings(BaseModel):
     pause_on_low_battery: bool = True
     pause_when_screen_off: bool = True
     risk_threshold: float = Field(0.8, ge=0.0, le=1.0)
+    category_settings: dict[str, CategoryRiskSetting] = Field(default_factory=dict)
     show_scam_warning_banner: bool = False
     llm_analysis_enabled: bool = False
     llm_mode: Literal["escalate", "periodic"] = "escalate"
@@ -88,6 +96,33 @@ class MlSettings(BaseModel):
     llm_cooldown_seconds: int = Field(30, ge=5, le=300)
     auto_update_mode: Literal["all", "required_only", "off"] = "all"
     ml_model: Literal["standard", "keeper_v1"] = "keeper_v1"
+
+    @field_validator("category_settings", mode="before")
+    @classmethod
+    def normalize_category_keys(cls, value: Any) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            return {}
+        return {
+            str(k).strip().lower().replace("_", "-"): v
+            for k, v in value.items()
+            if str(k).strip()
+        }
+
+    def is_category_enabled(self, category: str | None) -> bool:
+        if not category:
+            return True
+        key = category.strip().lower().replace("_", "-")
+        setting = self.category_settings.get(key)
+        return True if setting is None else setting.enabled
+
+    def effective_threshold(self, category: str | None) -> float:
+        if not category:
+            return self.risk_threshold
+        key = category.strip().lower().replace("_", "-")
+        setting = self.category_settings.get(key)
+        if setting is not None and setting.threshold is not None:
+            return setting.threshold
+        return self.risk_threshold
 
 
 class WebFilteringSettings(BaseModel):
@@ -191,6 +226,58 @@ class DeviceTriageResponse(BaseModel):
     confidence: float | None = None
 
 
+class ScheduleRoutine(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=80)
+    enabled: bool = True
+    days_of_week: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5])
+    start_time: str = Field("21:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str = Field("07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    mode: Literal["pause_internet", "block_selected", "allow_only"] = "block_selected"
+    blocked_apps: list[str] = Field(default_factory=list)
+    allowed_apps: list[str] = Field(default_factory=list)
+    blocked_categories: list[str] = Field(default_factory=list)
+    blocked_domains: list[str] = Field(default_factory=list)
+
+    @field_validator("days_of_week")
+    @classmethod
+    def validate_days_of_week(cls, value: list[int]) -> list[int]:
+        if not value:
+            raise ValueError("days_of_week must contain at least one weekday (1-7)")
+        deduped: list[int] = []
+        for day in value:
+            if not isinstance(day, int) or day < 1 or day > 7:
+                raise ValueError("days_of_week values must be integers between 1 (Mon) and 7 (Sun)")
+            if day not in deduped:
+                deduped.append(day)
+        return deduped
+
+
+class AppDailyLimit(BaseModel):
+    target: str = Field(..., min_length=1, max_length=200)
+    daily_minutes: int = Field(..., ge=1, le=1440)
+
+
+class ScreenTimeSettings(BaseModel):
+    internet_paused: bool = False
+    pause_until: datetime | None = None
+    daily_limit_minutes: int | None = Field(None, ge=5, le=1440)
+    app_limits: list[AppDailyLimit] = Field(default_factory=list)
+    schedules: list[ScheduleRoutine] = Field(default_factory=list)
+
+
+class DevicePauseRequest(BaseModel):
+    paused: bool
+    duration_minutes: int | None = Field(None, ge=1, le=1440)
+
+
+class DevicePauseResponse(BaseModel):
+    device_id: str
+    internet_paused: bool
+    pause_until: datetime | None = None
+    policy_version: int
+
+
 class Policy(BaseModel):
     version: int = 1
     rules: list[PolicyRule] = []
@@ -200,6 +287,7 @@ class Policy(BaseModel):
     location_rules: list[dict[str, Any]] = []
     ml_settings: MlSettings = MlSettings()
     web_filtering: WebFilteringSettings = WebFilteringSettings()
+    screen_time: ScreenTimeSettings = Field(default_factory=ScreenTimeSettings)
 
 
 class PolicyProfileCreate(BaseModel):
@@ -235,8 +323,37 @@ class PolicyParentOut(Policy):
     policy_profile: PolicyProfileOut | None = None
 
 
+class SavedPlace(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=80)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    radius_meters: float = Field(150.0, ge=100.0, le=5000.0)
+    notify_on_enter: bool = True
+    notify_on_exit: bool = True
+
+
+class DeviceGeofencesUpdate(BaseModel):
+    places: list[SavedPlace] = Field(default_factory=list)
+
+
+class ChildCheckInRequest(BaseModel):
+    latitude: float | None = Field(None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(None, ge=-180.0, le=180.0)
+    note: str | None = Field(None, max_length=160)
+
+
+class ChildCheckInResponse(BaseModel):
+    received: bool = True
+    alert_id: str
+    matched_place: str | None = None
+    summary: str
+
+
 class PolicyUpdatePayload(Policy):
     override_shared_web_filtering: bool = False
+    screen_time: ScreenTimeSettings | None = None
+    location_rules: list[dict[str, Any]] | None = None
 
 
 class AlertPayload(BaseModel):

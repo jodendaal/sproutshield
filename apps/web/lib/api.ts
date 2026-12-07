@@ -127,7 +127,22 @@ export const api = {
   getDevicePolicy: (id: string) => fetchJson(`/api/v1/devices/${id}/policy/parent`),
   updateDevicePolicy: (id: string, policy: Policy) =>
     fetchJson(`/api/v1/devices/${id}/policy`, { method: "PUT", body: JSON.stringify(policy) }),
+  pauseDeviceInternet: (id: string, paused: boolean, durationMinutes?: number | null) =>
+    fetchJson(`/api/v1/devices/${id}/pause`, {
+      method: "POST",
+      body: JSON.stringify({
+        paused,
+        duration_minutes: durationMinutes ?? null,
+      }),
+    }) as Promise<DevicePauseResponse>,
   getDeviceLocation: (id: string) => fetchJson(`/api/v1/devices/${id}/location`),
+  getDeviceGeofences: (id: string) =>
+    fetchJson(`/api/v1/devices/${id}/geofences`) as Promise<SavedPlace[]>,
+  updateDeviceGeofences: (id: string, places: SavedPlace[]) =>
+    fetchJson(`/api/v1/devices/${id}/geofences`, {
+      method: "PUT",
+      body: JSON.stringify({ places }),
+    }) as Promise<SavedPlace[]>,
   revokeDevice: (id: string) =>
     fetchJson(`/api/v1/devices/${id}/revoke`, { method: "POST" }),
   deleteDevice: (id: string) => fetchJson(`/api/v1/devices/${id}`, { method: "DELETE" }),
@@ -314,6 +329,11 @@ export interface PolicyRule {
   details?: Record<string, unknown>;
 }
 
+export interface CategoryRiskSetting {
+  enabled: boolean;
+  threshold: number | null;
+}
+
 export interface MlSettings {
   screen_text_analysis_enabled: boolean;
   scan_mode: string;
@@ -323,6 +343,7 @@ export interface MlSettings {
   pause_on_low_battery: boolean;
   pause_when_screen_off: boolean;
   risk_threshold: number;
+  category_settings?: Record<string, CategoryRiskSetting>;
   show_scam_warning_banner?: boolean;
   llm_analysis_enabled?: boolean;
   llm_mode?: "escalate" | "periodic";
@@ -332,6 +353,23 @@ export interface MlSettings {
   llm_cooldown_seconds?: number;
   auto_update_mode?: "all" | "required_only" | "off";
   ml_model?: "standard" | "keeper_v1";
+}
+
+export interface SavedPlace {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  radius_meters: number;
+  notify_on_enter: boolean;
+  notify_on_exit: boolean;
+}
+
+export interface ChildCheckInResponse {
+  received: boolean;
+  alert_id: string;
+  matched_place?: string | null;
+  summary: string;
 }
 
 export interface WebFilteringSettings {
@@ -375,15 +413,50 @@ export interface PolicyProfile {
   updated_at?: string | null;
 }
 
+export interface ScheduleRoutine {
+  id: string;
+  name: string;
+  enabled: boolean;
+  days_of_week: number[];
+  start_time: string;
+  end_time: string;
+  mode: "pause_internet" | "block_selected" | "allow_only";
+  blocked_apps: string[];
+  allowed_apps: string[];
+  blocked_categories: string[];
+  blocked_domains: string[];
+}
+
+export interface AppDailyLimit {
+  target: string;
+  daily_minutes: number;
+}
+
+export interface ScreenTimeSettings {
+  internet_paused: boolean;
+  pause_until: string | null;
+  daily_limit_minutes: number | null;
+  app_limits: AppDailyLimit[];
+  schedules: ScheduleRoutine[];
+}
+
+export interface DevicePauseResponse {
+  device_id: string;
+  internet_paused: boolean;
+  pause_until: string | null;
+  policy_version: number;
+}
+
 export interface Policy {
   version: number;
   rules: PolicyRule[];
   app_rules: Record<string, unknown>[];
   web_rules: Record<string, unknown>[];
   time_rules: Record<string, unknown>[];
-  location_rules: Record<string, unknown>[];
+  location_rules?: Record<string, unknown>[];
   ml_settings: MlSettings;
   web_filtering?: WebFilteringSettings;
+  screen_time?: ScreenTimeSettings;
   policy_profile_id?: string | null;
   override_shared_web_filtering?: boolean;
   policy_profile?: PolicyProfile | null;
@@ -404,6 +477,8 @@ export interface Family {
     is_paired?: boolean;
     last_check_in?: string;
     protection_status?: ProtectionStatus | null;
+    internet_paused?: boolean;
+    pause_until?: string | null;
     last_location?: { latitude: number; longitude: number; updated_at: string };
   }[];
 }

@@ -1,6 +1,8 @@
 package com.sproutshield.child.ml
 
 import android.content.Context
+import com.sproutshield.child.data.model.CategoryRiskSetting
+import com.sproutshield.child.data.model.MlSettings
 
 /**
  * Ensemble analyzer that cleans captured screen text once, runs all enabled local
@@ -27,6 +29,13 @@ class CompositeTextRiskAnalyzer(
     var alertThreshold: Float? = null
         set(value) {
             field = value?.coerceIn(0f, 1f)
+            analyzers.filterIsInstance<TextRiskAnalyzer>().forEach { it.defaultThreshold = field }
+        }
+
+    var categorySettings: Map<String, CategoryRiskSetting> = emptyMap()
+        set(value) {
+            field = value
+            analyzers.filterIsInstance<TextRiskAnalyzer>().forEach { it.categorySettings = value }
         }
 
     override fun analyze(text: String): RiskResult? {
@@ -43,6 +52,8 @@ class CompositeTextRiskAnalyzer(
         for (chunk in chunks) {
             for (analyzer in analyzers) {
                 val result = analyzer.analyze(chunk) ?: continue
+                val key = MlSettings.normalizeCategoryKey(result.category)
+                if (categorySettings[key]?.enabled == false) continue
                 totalMs += result.ms
                 if (best == null || isHigherPriority(result, best)) {
                     best = result
@@ -112,10 +123,15 @@ class CompositeTextRiskAnalyzer(
     private fun countWords(text: String): Int =
         text.split(Regex("\\s+")).count { it.isNotBlank() }
 
+    private fun actionableThresholdFor(category: String): Float {
+        val key = MlSettings.normalizeCategoryKey(category)
+        categorySettings[key]?.threshold?.let { return it.coerceIn(0f, 1f) }
+        return maxOf(minRisk, alertThreshold ?: minRisk)
+    }
+
     private fun isHigherPriority(candidate: RiskResult, current: RiskResult): Boolean {
-        val actionable = maxOf(minRisk, alertThreshold ?: minRisk)
-        val candActionable = candidate.risk >= actionable
-        val currActionable = current.risk >= actionable
+        val candActionable = candidate.risk >= actionableThresholdFor(candidate.category)
+        val currActionable = current.risk >= actionableThresholdFor(current.category)
         if (candActionable != currActionable) return candActionable
 
         val candLevel = severityRank(candidate.severity)

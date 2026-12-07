@@ -13,3 +13,30 @@ public sealed class LocationUpdate
     [JsonPropertyName("longitude")]
     public double Longitude { get; set; }
 }
+
+public sealed class ChildCheckInRequest
+{
+    [JsonPropertyName("latitude")]
+    public double? Latitude { get; set; }
+
+    [JsonPropertyName("longitude")]
+    public double? Longitude { get; set; }
+
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+}
+
+public sealed class ChildCheckInResponse
+{
+    [JsonPropertyName("received")]
+    public bool Received { get; set; }
+
+    [JsonPropertyName("alert_id")]
+    public string AlertId { get; set; } = string.Empty;
+
+    [JsonPropertyName("matched_place")]
+    public string? MatchedPlace { get; set; }
+
+    [JsonPropertyName("summary")]
+    public string Summary { get; set; } = string.Empty;
+}

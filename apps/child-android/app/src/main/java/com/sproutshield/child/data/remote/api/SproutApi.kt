@@ -7,6 +7,8 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.LocationCheckInRequest
+import com.sproutshield.child.data.remote.model.LocationCheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -50,6 +52,13 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: LocationRequest
     ): Response<CheckInResponse>
+
+    @POST("devices/{device_id}/location/check-in")
+    suspend fun postLocationCheckIn(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Body request: LocationCheckInRequest
+    ): Response<LocationCheckInResponse>
 
     @POST("devices/{device_id}/check-in")
     suspend fun checkIn(

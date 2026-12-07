@@ -16,6 +16,8 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.LocationCheckInRequest
+import com.sproutshield.child.data.remote.model.LocationCheckInResponse
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -163,6 +165,30 @@ class ChildRepository private constructor(context: Context) {
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
                 Log.e(TAG, "postLocation failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Send a manual 1-tap family check-in with optional GPS coordinates and note. */
+    suspend fun postLocationCheckIn(
+        latitude: Double?,
+        longitude: Double?,
+        note: String?
+    ): Result<LocationCheckInResponse> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = executeWithRefresh {
+                    api.postLocationCheckIn(
+                        deviceId,
+                        authHeader(),
+                        LocationCheckInRequest(latitude = latitude, longitude = longitude, note = note)
+                    )
+                }
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "postLocationCheckIn failed", e)
                 Result.failure(e)
             }
         }

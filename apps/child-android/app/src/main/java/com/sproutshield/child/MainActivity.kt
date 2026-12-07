@@ -37,14 +37,19 @@ class MainActivity : ComponentActivity() {
     private val pairingViewModel: PairingViewModel by viewModels()
     private var feedbackId by mutableStateOf<String?>(null)
     private var pairingUri by mutableStateOf<String?>(null)
+    private var blockedPackage by mutableStateOf<String?>(null)
+    private var blockedReason by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)?.let { pkg ->
+            blockedPackage = pkg
+            blockedReason = intent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
+        }
         if (intent.action == InteractiveFeedback.ACTION) {
-            setIntent(intent)
             feedbackId = intent.data?.schemeSpecificPart
         } else if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
-            setIntent(intent)
             pairingUri = intent.dataString
         }
     }
@@ -63,7 +68,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
+        blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
+        blockedReason = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
         if (intent.action == InteractiveFeedback.ACTION) feedbackId = intent.data?.schemeSpecificPart
         if (intent.action == Intent.ACTION_VIEW && intent.data != null) pairingUri = intent.dataString
         if (secureStorage.isPaired) {
@@ -80,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     SproutShieldApp(
                         blockedPackage = blockedPackage,
+                        blockedReason = blockedReason,
                         feedbackId = feedbackId,
                         pendingPairUri = pairingUri,
                         onPairingUriConsumed = { pairingUri = null },
@@ -135,6 +142,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SproutShieldApp(
     blockedPackage: String?,
+    blockedReason: String?,
     feedbackId: String?,
     pendingPairUri: String?,
     onPairingUriConsumed: () -> Unit,
@@ -150,6 +158,7 @@ private fun SproutShieldApp(
     if (showHome) {
         HomeScreen(
             blockedPackage = blockedPackage,
+            blockedReason = blockedReason,
             feedbackId = feedbackId,
             justPaired = justPaired,
             onSetupAcknowledge = { justPaired = false },

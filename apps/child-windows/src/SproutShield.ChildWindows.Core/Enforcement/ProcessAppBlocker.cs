@@ -1,7 +1,7 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Reporting;
 
 namespace SproutShield.ChildWindows.Core.Enforcement;
 
@@ -74,6 +74,78 @@ public sealed class ProcessAppBlocker : IAppBlocker
             finally
             {
                 candidate.Process.Dispose();
+            }
+        }
+
+        return result;
+    }
+
+    public EnforcementResult EnforcePolicy(
+        Policy policy,
+        DailyUsageSnapshot? dailyUsage = null,
+        DateTimeOffset? utcNow = null,
+        DateTime? localNow = null)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (!IsAvailable)
+            throw new PlatformNotSupportedException("Process blocking is only implemented on Windows.");
+
+        var nowUtc = utcNow ?? DateTimeOffset.UtcNow;
+        var nowLocal = localNow ?? DateTime.Now;
+        var result = new EnforcementResult
+        {
+            RulesEvaluated = policy.AppRules.Count + (policy.ScreenTime?.Schedules.Count ?? 0) + (policy.ScreenTime?.AppLimits.Count ?? 0),
+        };
+
+        foreach (var process in Process.GetProcesses())
+        {
+            try
+            {
+                if (process.SessionId == 0)
+                    continue;
+
+                var procName = SafeGetProcessName(process);
+                if (string.IsNullOrWhiteSpace(procName))
+                    continue;
+
+                bool isInteractiveWindow = false;
+                try
+                {
+                    isInteractiveWindow = process.MainWindowHandle != IntPtr.Zero;
+                }
+                catch
+                {
+                    isInteractiveWindow = false;
+                }
+
+                var decision = ScreenTimeEvaluator.EvaluateApp(
+                    policy,
+                    procName,
+                    isInteractiveWindow,
+                    dailyUsage,
+                    nowUtc,
+                    nowLocal);
+
+                if (!decision.ShouldBlock)
+                    continue;
+
+                _logger.LogInformation(
+                    "Terminating process {ProcessName} ({ProcessId}) due to {Reason}",
+                    procName,
+                    process.Id,
+                    decision.Reason ?? "policy");
+
+                process.Kill(entireProcessTree: true);
+                result.ActionsTaken++;
+                result.Messages.Add($"Terminated {procName} ({decision.Reason})");
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Failed to inspect or terminate process {ProcessId}", process.Id);
+            }
+            finally
+            {
+                process.Dispose();
             }
         }
 

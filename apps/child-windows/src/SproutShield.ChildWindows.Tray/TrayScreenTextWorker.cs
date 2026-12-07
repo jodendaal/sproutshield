@@ -170,7 +170,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                         fallbackReason = "LLM unavailable/timed out";
                 }
 
-                if (!ShouldAlertLocally(result, ml.RiskThreshold))
+                if (!ShouldAlertLocally(result, ml))
                 {
                     var detail = fallbackReason is null
                         ? "Below local alert threshold"
@@ -328,13 +328,17 @@ public sealed class TrayScreenTextWorker : IDisposable
                     }
                 }
 
-                _analyzer.MinRisk = policy.MlSettings.LlmAnalysisEnabled
-                    ? Math.Min(policy.MlSettings.RiskThreshold, policy.MlSettings.LlmPreThreshold)
-                    : policy.MlSettings.RiskThreshold;
+                _analyzer.MinRisk = policy.MlSettings.GetMinPreScreenThreshold();
                 if (_analyzer is SelectableTextRiskAnalyzer selThresh)
+                {
                     selThresh.AlertThreshold = policy.MlSettings.RiskThreshold;
+                    selThresh.CategorySettings = policy.MlSettings.CategorySettings;
+                }
                 else if (_analyzer is CompositeTextRiskAnalyzer compThresh)
+                {
                     compThresh.AlertThreshold = policy.MlSettings.RiskThreshold;
+                    compThresh.CategorySettings = policy.MlSettings.CategorySettings;
+                }
             }
         }
         catch (Exception ex)
@@ -345,6 +349,11 @@ public sealed class TrayScreenTextWorker : IDisposable
 
     public static bool ShouldAlertLocally(RiskResult result, float riskThreshold) =>
         result.Severity is "high" or "review" && result.Risk >= riskThreshold;
+
+    public static bool ShouldAlertLocally(RiskResult result, MlSettings ml) =>
+        result.Severity is "high" or "review" &&
+        ml.IsCategoryEnabled(result.Category) &&
+        result.Risk >= ml.GetEffectiveThreshold(result.Category);
 
     private enum LlmOutcome
     {
@@ -363,7 +372,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         var cooldown = TimeSpan.FromSeconds(Math.Clamp(ml.LlmCooldownSeconds, 5, 300));
-        var decision = _triageGate.Evaluate(snapshot.Source, fingerprint, localResult.Risk, ml.RiskThreshold, cooldown, now);
+        var decision = _triageGate.Evaluate(snapshot.Source, fingerprint, localResult.Risk, ml.GetEffectiveThreshold(localResult.Category), cooldown, now);
         if (decision == TriageGateDecision.SkipCachedSuppressed)
         {
             _debugLog.Log(snapshot.Source, windowText, localResult.Category, "low", localResult.Confidence, localResult.Ms, false, $"Suppressed by cached LLM triage; fingerprint={fingerprint}", activeProfile);

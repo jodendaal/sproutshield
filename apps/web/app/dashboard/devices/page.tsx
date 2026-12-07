@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw, MoreHorizontal } from "lucide-react";
+import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw, MoreHorizontal, PauseCircle, PlayCircle } from "lucide-react";
 import { api, Family, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
@@ -13,7 +13,9 @@ function renderDeviceStatus(
   platform: string,
   isPaired?: boolean,
   ps?: ProtectionStatus | null,
-  policyProfileName?: string | null
+  policyProfileName?: string | null,
+  internetPaused?: boolean,
+  pauseUntil?: string | null
 ) {
   let badgeClass = "badge-amber";
   let label = "Waiting to pair";
@@ -21,7 +23,19 @@ function renderDeviceStatus(
 
   const pinText = ps?.parent_pin_set ? "PIN lock on" : "No parent PIN";
 
-  if (!isPaired && !ps) {
+  if (internetPaused) {
+    badgeClass = "badge-red";
+    label = "Internet paused";
+    if (pauseUntil) {
+      const dt = new Date(pauseUntil);
+      const timeText = Number.isNaN(dt.getTime())
+        ? "scheduled"
+        : dt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      title = `Internet is paused until ${timeText} · ${pinText}`;
+    } else {
+      title = `Internet is paused until resumed · ${pinText}`;
+    }
+  } else if (!isPaired && !ps) {
     badgeClass = "badge-amber";
     label = "Waiting to pair";
   } else if (!ps) {
@@ -283,6 +297,17 @@ export default function DevicesPage() {
     }
   }
 
+  async function togglePauseInternet(deviceId: string, paused: boolean, durationMinutes?: number | null) {
+    if (!family) return;
+    setError("");
+    try {
+      await api.pauseDeviceInternet(deviceId, paused, durationMinutes);
+      await refreshFamilyAndProfiles(family.id);
+    } catch (err: any) {
+      setError(err.message || "Failed to update internet pause");
+    }
+  }
+
   async function assignDevice(deviceId: string, newChildUserId: string) {
     if (!family) return;
     setError("");
@@ -430,7 +455,9 @@ export default function DevicesPage() {
                             device.platform,
                             device.is_paired,
                             device.protection_status,
-                            device.policy_profile_name
+                            device.policy_profile_name,
+                            device.internet_paused,
+                            device.pause_until
                           )}
                         </td>
                         <td style={{ whiteSpace: "nowrap", color: "var(--muted)", fontSize: "0.86rem" }}>
@@ -520,7 +547,9 @@ export default function DevicesPage() {
                       device.platform,
                       device.is_paired,
                       device.protection_status,
-                      device.policy_profile_name
+                      device.policy_profile_name,
+                      device.internet_paused,
+                      device.pause_until
                     )}
                     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                       <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
@@ -685,6 +714,48 @@ export default function DevicesPage() {
               <BarChart3 size={15} />
               Screen time &amp; usage
             </Link>
+            <div className="dropdown-divider" />
+            {activeMenuDevice.internet_paused ? (
+              <button
+                type="button"
+                className="dropdown-item"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenu(null);
+                  togglePauseInternet(activeMenuDevice.id, false);
+                }}
+              >
+                <PlayCircle size={15} />
+                Resume internet
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    togglePauseInternet(activeMenuDevice.id, true, 60);
+                  }}
+                >
+                  <PauseCircle size={15} />
+                  Pause internet (1h)
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    togglePauseInternet(activeMenuDevice.id, true, null);
+                  }}
+                >
+                  <PauseCircle size={15} />
+                  Pause internet
+                </button>
+              </>
+            )}
             <div className="dropdown-divider" />
             <button
               type="button"

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Reporting;
 using SproutShield.ChildWindows.Core.Security;
 
 namespace SproutShield.ChildWindows.Tray;
@@ -30,6 +31,9 @@ public sealed class AppUsageTracker : IDisposable
     private DateTime _currentSessionStart;
     private double _currentSessionDurationSeconds;
     private DateTime _lastSample;
+    private double _unpersistedDailySeconds;
+    private string _unpersistedDailyProcess = string.Empty;
+    private DateTime _lastDailySnapshotWriteUtc = DateTime.MinValue;
     private volatile bool _isPaused;
     private bool _isIdle;
 
@@ -156,6 +160,12 @@ public sealed class AppUsageTracker : IDisposable
             if (!string.IsNullOrWhiteSpace(_currentProcessName) && sampleDuration > 0)
             {
                 _currentSessionDurationSeconds += sampleDuration;
+                _unpersistedDailyProcess = _currentProcessName;
+                _unpersistedDailySeconds += sampleDuration;
+                if (now - _lastDailySnapshotWriteUtc >= TimeSpan.FromSeconds(15))
+                {
+                    FlushDailySnapshot(now);
+                }
             }
 
             if (processName == _currentProcessName)
@@ -174,8 +184,23 @@ public sealed class AppUsageTracker : IDisposable
         }
     }
 
+    private void FlushDailySnapshot(DateTime utcNow)
+    {
+        var whole = (int)Math.Floor(_unpersistedDailySeconds);
+        if (whole <= 0 || string.IsNullOrWhiteSpace(_unpersistedDailyProcess))
+            return;
+
+        _unpersistedDailySeconds -= whole;
+        _lastDailySnapshotWriteUtc = utcNow;
+        DailyUsageSnapshotStore.RecordDelta(DateTime.Now, _unpersistedDailyProcess, whole);
+    }
+
     private void FinalizeCurrentSession()
     {
+        FlushDailySnapshot(DateTime.UtcNow);
+        _unpersistedDailySeconds = 0;
+        _unpersistedDailyProcess = string.Empty;
+
         var roundedSeconds = (int)Math.Round(_currentSessionDurationSeconds);
         if (!string.IsNullOrWhiteSpace(_currentProcessName) && roundedSeconds > 0)
         {

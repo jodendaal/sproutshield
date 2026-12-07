@@ -1,6 +1,6 @@
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -27,15 +27,24 @@ from app.schemas import (
     AppUsageDaily,
     AppUsageDailyApp,
     AppUsagePayload,
+    CategoryRiskSetting,
     CheckInPayload,
+    ChildCheckInRequest,
+    ChildCheckInResponse,
+    DeviceGeofencesUpdate,
+    DevicePauseRequest,
+    DevicePauseResponse,
     DeviceTriageRequest,
     DeviceTriageResponse,
     MlSettings,
     Policy,
     PolicyParentOut,
     PolicyUpdatePayload,
+    SavedPlace,
+    ScreenTimeSettings,
     WebFilteringSettings,
 )
+from app.services.geofencing import evaluate_geofences, find_matching_place, parse_saved_places
 from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
 from app.services.policy_profiles import (
     ensure_device_policy_row,
@@ -112,7 +121,13 @@ def default_settings_for_role(role: str | None) -> tuple[WebFilteringSettings, M
                 block_doh_bypass=True,
                 friendly_block_alerts=True,
             ),
-            MlSettings(show_scam_warning_banner=True),
+            MlSettings(
+                show_scam_warning_banner=True,
+                category_settings={
+                    "scams": CategoryRiskSetting(enabled=True, threshold=0.65),
+                    "privacy-threats": CategoryRiskSetting(enabled=True, threshold=0.7),
+                },
+            ),
         )
     return (
         WebFilteringSettings(
@@ -139,6 +154,30 @@ def _member_role_for_device(db: Session, device: Device) -> str | None:
     return member.role if member else None
 
 
+def normalize_screen_time(raw: dict | ScreenTimeSettings | None) -> ScreenTimeSettings:
+    """Parse ScreenTimeSettings and auto-clear an expired pause_until."""
+    if raw is None:
+        return ScreenTimeSettings()
+    st = raw if isinstance(raw, ScreenTimeSettings) else ScreenTimeSettings(**raw)
+    pause_until = st.pause_until
+    if pause_until is not None and pause_until.tzinfo is not None:
+        pause_until = pause_until.astimezone(UTC).replace(tzinfo=None)
+    if st.internet_paused and pause_until is not None and pause_until <= utc_now():
+        return st.model_copy(update={"internet_paused": False, "pause_until": None})
+    if pause_until != st.pause_until:
+        return st.model_copy(update={"pause_until": pause_until})
+    return st
+
+
+def dump_screen_time_json(st: ScreenTimeSettings) -> dict:
+    """Serialize ScreenTimeSettings for SQLite JSON storage with explicit UTC 'Z' suffix."""
+    normalized = normalize_screen_time(st)
+    data = normalized.model_dump(mode="json")
+    if normalized.pause_until is not None:
+        data["pause_until"] = normalized.pause_until.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return data
+
+
 def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
     role = _member_role_for_device(db, device)
     wf_defaults, ml_defaults = default_settings_for_role(role)
@@ -154,6 +193,7 @@ def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
             location_rules=[],
             ml_settings=ml_defaults.model_dump(),
             web_filtering=wf_defaults.model_dump(),
+            screen_time=dump_screen_time_json(ScreenTimeSettings()),
         )
         db.add(policy)
         db.flush()
@@ -199,6 +239,7 @@ def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
         location_rules=(policy.location_rules or []) if policy else [],
         ml_settings=MlSettings(**(policy.ml_settings or ml_defaults.model_dump())) if policy else ml_defaults,
         web_filtering=WebFilteringSettings(**effective_wf_dict),
+        screen_time=normalize_screen_time(policy.screen_time if policy else None),
     )
 
 
@@ -219,6 +260,7 @@ def _serialize_parent_policy(device: Device, db: Session | None = None) -> Polic
             "location_rules": policy.location_rules or [],
             "ml_settings": MlSettings(**(policy.ml_settings or ml_defaults.model_dump())),
             "web_filtering": WebFilteringSettings(**(policy.web_filtering or wf_defaults.model_dump())),
+            "screen_time": normalize_screen_time(policy.screen_time),
             "override_shared_web_filtering": bool(policy.override_shared_web_filtering),
         }
     else:
@@ -231,6 +273,7 @@ def _serialize_parent_policy(device: Device, db: Session | None = None) -> Polic
             "location_rules": [],
             "ml_settings": ml_defaults,
             "web_filtering": wf_defaults,
+            "screen_time": ScreenTimeSettings(),
             "override_shared_web_filtering": False,
         }
 
@@ -559,12 +602,13 @@ def update_location(
     device_id: str,
     payload: LocationUpdate,
     request: Request,
+    background_tasks: BackgroundTasks,
     device: Device = Depends(get_current_device),
     db: Session = Depends(get_db),
 ):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    from app.db.models import Location
+    from app.db.models import Alert, Location
 
     if payload.latitude == 0.0 and payload.longitude == 0.0:
         if not geoip_service.should_lookup_for_device(device.id):
@@ -579,10 +623,169 @@ def update_location(
         db.commit()
         return {"received": True, "source": ip_loc.source}
 
+    now = utc_now()
     location = Location(device_id=device.id, latitude=payload.latitude, longitude=payload.longitude)
     db.add(location)
+
+    next_state, transitions = evaluate_geofences(device, payload.latitude, payload.longitude, now)
+    device.geofence_state = dict(next_state)
+
+    created_alerts: list[Alert] = []
+    for tr in transitions:
+        alert = Alert(
+            family_id=device.family_id,
+            device_id=device.id,
+            category="geofence",
+            severity=tr["severity"],
+            summary=tr["summary"],
+            details=tr["details"],
+        )
+        db.add(alert)
+        created_alerts.append(alert)
+
     db.commit()
+    for alert in created_alerts:
+        db.refresh(alert)
+        background_tasks.add_task(
+            notification_service.notify_alert,
+            AlertNotification(
+                alert_id=alert.id,
+                device_id=device.id,
+                device_name=device.name,
+                category=alert.category,
+                severity=alert.severity,
+                summary=alert.summary,
+                confidence=alert.confidence,
+            ),
+        )
     return {"received": True, "source": "device"}
+
+
+@router.get("/{device_id}/geofences", response_model=list[SavedPlace])
+def get_device_geofences(
+    device_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    if current_user.id not in {m.user_id for m in family.members}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    return parse_saved_places(device.policy.location_rules if device.policy else None)
+
+
+@router.put("/{device_id}/geofences", response_model=list[SavedPlace])
+def update_device_geofences(
+    device_id: str,
+    payload: DeviceGeofencesUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    if current_user.id not in {m.user_id for m in family.members}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    policy = _ensure_role_default_policy(db, device)
+    policy.location_rules = [p.model_dump() for p in payload.places]
+    policy.version += 1
+
+    valid_ids = {p.id for p in payload.places}
+    device.geofence_state = {
+        k: v for k, v in (device.geofence_state or {}).items() if k in valid_ids
+    }
+    db.commit()
+    return payload.places
+
+
+@router.post("/{device_id}/location/check-in", response_model=ChildCheckInResponse)
+def child_location_check_in(
+    device_id: str,
+    payload: ChildCheckInRequest,
+    background_tasks: BackgroundTasks,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    from app.db.models import Alert, Location
+
+    now = utc_now()
+    has_coords = (
+        payload.latitude is not None
+        and payload.longitude is not None
+        and (payload.latitude != 0.0 or payload.longitude != 0.0)
+    )
+    matched_place_name: str | None = None
+    if has_coords:
+        lat = float(payload.latitude)
+        lon = float(payload.longitude)
+        db.add(Location(device_id=device.id, latitude=lat, longitude=lon, timestamp=now))
+        places = parse_saved_places(device.policy.location_rules if device.policy else None)
+        matched = find_matching_place(lat, lon, places)
+        matched_place_name = matched.name if matched else None
+        next_state, _ = evaluate_geofences(device, lat, lon, now)
+        device.geofence_state = dict(next_state)
+
+    note = (payload.note or "").strip() or None
+    if matched_place_name and note:
+        summary = f"{device.name} checked in at {matched_place_name}: {note}"
+    elif matched_place_name:
+        summary = f"{device.name} checked in at {matched_place_name}"
+    elif note:
+        summary = f"{device.name} checked in: {note}"
+    else:
+        summary = f"{device.name} sent a location check-in"
+
+    detail_parts: list[str] = []
+    if has_coords:
+        detail_parts.append(f"Coordinates: {payload.latitude:.5f}, {payload.longitude:.5f}")
+    if matched_place_name:
+        detail_parts.append(f"Place: {matched_place_name}")
+    if note:
+        detail_parts.append(f"Note: {note}")
+
+    alert = Alert(
+        family_id=device.family_id,
+        device_id=device.id,
+        category="check_in",
+        severity="low",
+        summary=summary,
+        details=", ".join(detail_parts) if detail_parts else None,
+    )
+    device.last_check_in = now
+    db.add(alert)
+    db.commit()
+    db.refresh(alert)
+
+    background_tasks.add_task(
+        notification_service.notify_alert,
+        AlertNotification(
+            alert_id=alert.id,
+            device_id=device.id,
+            device_name=device.name,
+            category=alert.category,
+            severity=alert.severity,
+            summary=alert.summary,
+            confidence=None,
+        ),
+    )
+
+    return ChildCheckInResponse(
+        received=True,
+        alert_id=alert.id,
+        matched_place=matched_place_name,
+        summary=summary,
+    )
 
 
 @router.get("/{device_id}/policy", response_model=Policy)
@@ -645,13 +848,56 @@ def update_policy(
     policy.app_rules = merged_app_rules
     policy.web_rules = merged_web_rules
     policy.time_rules = payload.time_rules or []
-    policy.location_rules = payload.location_rules or []
+    if payload.location_rules is not None:
+        policy.location_rules = payload.location_rules
     policy.ml_settings = payload.ml_settings.model_dump() if payload.ml_settings else {}
     policy.web_filtering = payload.web_filtering.model_dump() if payload.web_filtering else {}
+    if payload.screen_time is not None:
+        policy.screen_time = dump_screen_time_json(payload.screen_time)
     policy.override_shared_web_filtering = bool(payload.override_shared_web_filtering)
 
     db.commit()
     return {"version": policy.version}
+
+
+@router.post("/{device_id}/pause", response_model=DevicePauseResponse)
+def pause_device_internet(
+    device_id: str,
+    payload: DevicePauseRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    policy = _ensure_role_default_policy(db, device)
+    current_st = normalize_screen_time(policy.screen_time)
+    pause_until = (
+        utc_now() + timedelta(minutes=payload.duration_minutes)
+        if (payload.paused and payload.duration_minutes)
+        else None
+    )
+    next_st = current_st.model_copy(
+        update={"internet_paused": payload.paused, "pause_until": pause_until}
+    )
+    policy.version += 1
+    policy.screen_time = dump_screen_time_json(next_st)
+    db.commit()
+
+    return DevicePauseResponse(
+        device_id=device.id,
+        internet_paused=next_st.internet_paused,
+        pause_until=next_st.pause_until,
+        policy_version=policy.version,
+    )
 
 
 @router.post("/{device_id}/alerts", status_code=status.HTTP_201_CREATED)
@@ -744,10 +990,13 @@ async def triage_device_content(
     from app.db.models import Alert
 
     should_create = verdict["should_alert"] and verdict["severity"] in {"review", "high"}
-    if not should_create and not policy_ml.llm_suppress_false_positives:
+    if should_create and not policy_ml.is_category_enabled(verdict.get("category")):
+        should_create = False
+    elif not should_create and not policy_ml.llm_suppress_false_positives:
         if (
             payload.local_severity in {"review", "high"}
-            and (payload.local_confidence or 0.0) >= policy_ml.risk_threshold
+            and policy_ml.is_category_enabled(payload.local_category)
+            and (payload.local_confidence or 0.0) >= policy_ml.effective_threshold(payload.local_category)
         ):
             should_create = True
             verdict["category"] = payload.local_category or verdict["category"]

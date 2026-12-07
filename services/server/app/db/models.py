@@ -90,6 +90,7 @@ class Device(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
     last_check_in = Column(DateTime, nullable=True)
     protection_status = Column(JSON, nullable=True, default=None)
+    geofence_state = Column(JSON, nullable=True, default=dict)
     policy_profile_id = Column(String, ForeignKey("policy_profiles.id", ondelete="SET NULL"), nullable=True)
 
     family = relationship("Family", back_populates="devices")
@@ -113,6 +114,7 @@ class Policy(Base):
     location_rules = Column(JSON, default=list, nullable=False)
     ml_settings = Column(JSON, default=dict, nullable=False)
     web_filtering = Column(JSON, nullable=True, default=dict)
+    screen_time = Column(JSON, nullable=True, default=dict)
     override_shared_web_filtering = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 

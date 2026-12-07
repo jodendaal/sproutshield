@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.util.Log
+import com.sproutshield.child.data.model.CategoryRiskSetting
+import com.sproutshield.child.data.model.MlSettings
 import org.json.JSONObject
 import java.nio.LongBuffer
 
@@ -23,13 +25,19 @@ class TextRiskAnalyzer private constructor(
     override val name: String = LighthouseConfig.NAME
 ) : ITextRiskAnalyzer {
 
+    @Volatile
+    var categorySettings: Map<String, CategoryRiskSetting> = emptyMap()
+
+    @Volatile
+    var defaultThreshold: Float? = null
+
     override fun analyze(text: String): RiskResult? {
         if (text.isBlank()) return null
         val t0 = System.nanoTime()
         val probs = run(text)
         val ms = (System.nanoTime() - t0) / 1_000_000
 
-        return evaluateProbs(probs, minRisk, ms)
+        return evaluateProbs(probs, minRisk, ms, categorySettings, defaultThreshold)
     }
 
     private fun run(text: String): Array<FloatArray>? {
@@ -47,7 +55,16 @@ class TextRiskAnalyzer private constructor(
     companion object {
         private const val TAG = "TextRiskAnalyzer"
 
-        internal fun evaluateProbs(probs: Array<FloatArray>?, minRisk: Float, elapsedMs: Long = 0L): RiskResult? {
+        internal fun evaluateProbs(probs: Array<FloatArray>?, minRisk: Float, elapsedMs: Long = 0L): RiskResult? =
+            evaluateProbs(probs, minRisk, elapsedMs, emptyMap(), null)
+
+        internal fun evaluateProbs(
+            probs: Array<FloatArray>?,
+            minRisk: Float,
+            elapsedMs: Long,
+            categorySettings: Map<String, CategoryRiskSetting>,
+            defaultThreshold: Float?
+        ): RiskResult? {
             if (probs == null) return null
 
             var bestCategory = -1
@@ -56,15 +73,23 @@ class TextRiskAnalyzer private constructor(
             var bestScore = 0f
 
             for (c in probs.indices) {
+                val catName = LighthouseConfig.CATEGORIES[c]
+                val key = MlSettings.normalizeCategoryKey(catName)
+                val catSetting = categorySettings[key]
+                if (catSetting != null && !catSetting.enabled) continue
+
                 val p = probs[c]
                 var level = 0
                 for (k in 1..3) {
                     if (p[k] > p[level]) level = k
                 }
                 if (level == 0) continue
-                if (1f - p[0] < minRisk) continue
 
-                val bonus = 0.06f * (1f - LighthouseConfig.TIE_BREAK_ORDER.indexOf(LighthouseConfig.CATEGORIES[c]).toFloat() / LighthouseConfig.CATEGORIES.size)
+                val catThreshold = (catSetting?.threshold ?: defaultThreshold ?: minRisk).coerceIn(0f, 1f)
+                val gate = minOf(minRisk, catThreshold)
+                if (1f - p[0] < gate) continue
+
+                val bonus = 0.06f * (1f - LighthouseConfig.TIE_BREAK_ORDER.indexOf(catName).toFloat() / LighthouseConfig.CATEGORIES.size)
                 val score = p[level] + bonus
                 if (level > bestLevel || (level == bestLevel && score > bestScore)) {
                     bestCategory = c

@@ -32,6 +32,7 @@ public static class SharedStoragePaths
     public static string AlertsDatabasePath => Path.Combine(BaseDirectory, "alerts.db");
     public static string SettingsFilePath => Path.Combine(BaseDirectory, "settings.json");
     public static string BlockedSitesFilePath => Path.Combine(BaseDirectory, "blocked-sites.json");
+    public static string DailyUsageFilePath => Path.Combine(BaseDirectory, "daily-usage.json");
 
     /// <summary>
     /// Migrates a file from the legacy per-user LocalApplicationData location to

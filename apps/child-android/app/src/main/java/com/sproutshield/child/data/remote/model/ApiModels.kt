@@ -40,7 +40,35 @@ data class PolicyResponse(
     @SerializedName("time_rules") val timeRules: List<Map<String, Any>>? = null,
     @SerializedName("location_rules") val locationRules: List<Map<String, Any>>? = null,
     @SerializedName("ml_settings") val mlSettings: MlSettingsDto? = null,
-    @SerializedName("web_filtering") val webFiltering: WebFilteringSettingsDto? = null
+    @SerializedName("web_filtering") val webFiltering: WebFilteringSettingsDto? = null,
+    @SerializedName("screen_time") val screenTime: ScreenTimeSettingsDto? = null
+)
+
+data class ScheduleRoutineDto(
+    val id: String? = null,
+    val name: String? = null,
+    val enabled: Boolean? = null,
+    @SerializedName("days_of_week") val daysOfWeek: List<Int>? = null,
+    @SerializedName("start_time") val startTime: String? = null,
+    @SerializedName("end_time") val endTime: String? = null,
+    val mode: String? = null,
+    @SerializedName("blocked_apps") val blockedApps: List<String>? = null,
+    @SerializedName("allowed_apps") val allowedApps: List<String>? = null,
+    @SerializedName("blocked_categories") val blockedCategories: List<String>? = null,
+    @SerializedName("blocked_domains") val blockedDomains: List<String>? = null
+)
+
+data class AppDailyLimitDto(
+    val target: String? = null,
+    @SerializedName("daily_minutes") val dailyMinutes: Int? = null
+)
+
+data class ScreenTimeSettingsDto(
+    @SerializedName("internet_paused") val internetPaused: Boolean? = null,
+    @SerializedName("pause_until") val pauseUntil: String? = null,
+    @SerializedName("daily_limit_minutes") val dailyLimitMinutes: Int? = null,
+    @SerializedName("app_limits") val appLimits: List<AppDailyLimitDto>? = null,
+    val schedules: List<ScheduleRoutineDto>? = null
 )
 
 data class WebFilteringSettingsDto(
@@ -54,6 +82,11 @@ data class WebFilteringSettingsDto(
     @SerializedName("local_dns_server") val localDnsServer: String? = null
 )
 
+data class CategoryRiskSettingDto(
+    val enabled: Boolean? = null,
+    val threshold: Float? = null
+)
+
 data class MlSettingsDto(
     @SerializedName("screen_text_analysis_enabled") val screenTextAnalysisEnabled: Boolean? = null,
     @SerializedName("scan_mode") val scanMode: String? = null,
@@ -63,6 +96,7 @@ data class MlSettingsDto(
     @SerializedName("pause_on_low_battery") val pauseOnLowBattery: Boolean? = null,
     @SerializedName("pause_when_screen_off") val pauseWhenScreenOff: Boolean? = null,
     @SerializedName("risk_threshold") val riskThreshold: Float? = null,
+    @SerializedName("category_settings") val categorySettings: Map<String, CategoryRiskSettingDto>? = null,
     @SerializedName("show_scam_warning_banner") val showScamWarningBanner: Boolean? = null,
     @SerializedName("llm_analysis_enabled") val llmAnalysisEnabled: Boolean? = null,
     @SerializedName("llm_mode") val llmMode: String? = null,
@@ -117,6 +151,19 @@ data class DeviceTriageResponse(
 data class LocationRequest(
     val latitude: Double,
     val longitude: Double
+)
+
+data class LocationCheckInRequest(
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val note: String? = null
+)
+
+data class LocationCheckInResponse(
+    val received: Boolean = true,
+    @SerializedName("alert_id") val alertId: String = "",
+    @SerializedName("matched_place") val matchedPlace: String? = null,
+    val summary: String? = null
 )
 
 data class CheckInResponse(

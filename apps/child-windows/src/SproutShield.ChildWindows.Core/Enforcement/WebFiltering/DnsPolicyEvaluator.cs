@@ -24,31 +24,50 @@ public readonly record struct DnsDecision(
 /// </summary>
 public sealed class DnsPolicyEvaluator
 {
+    private sealed record CompiledScheduleDns(ScheduleRoutine Routine, DomainTrie BlockedTrie);
+
     private readonly DomainTrie _allowTrie;
     private readonly DomainTrie _blockTrie;
+    private readonly DomainTrie _controlPlaneTrie;
     private readonly Dictionary<string, DomainTrie> _categoryTries;
+    private readonly List<CompiledScheduleDns> _scheduleRules;
     private readonly WebFilteringSettings _settings;
+    private readonly ScreenTimeSettings _screenTime;
 
     private DnsPolicyEvaluator(
         DomainTrie allowTrie,
         DomainTrie blockTrie,
+        DomainTrie controlPlaneTrie,
         Dictionary<string, DomainTrie> categoryTries,
-        WebFilteringSettings settings)
+        List<CompiledScheduleDns> scheduleRules,
+        WebFilteringSettings settings,
+        ScreenTimeSettings screenTime)
     {
         _allowTrie = allowTrie;
         _blockTrie = blockTrie;
+        _controlPlaneTrie = controlPlaneTrie;
         _categoryTries = categoryTries;
+        _scheduleRules = scheduleRules;
         _settings = settings;
+        _screenTime = screenTime;
     }
 
     public WebFilteringSettings Settings => _settings;
 
-    public static DnsPolicyEvaluator Compile(Policy policy)
+    public static DnsPolicyEvaluator Compile(Policy policy, string? controlPlaneHost = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
 
         var allowTrie = new DomainTrie();
         var blockTrie = new DomainTrie();
+        var controlPlaneTrie = new DomainTrie();
+
+        if (!string.IsNullOrWhiteSpace(controlPlaneHost))
+        {
+            var host = controlPlaneHost.Trim().ToLowerInvariant();
+            if (host != "localhost" && !System.Net.IPAddress.TryParse(host, out _))
+                controlPlaneTrie.Add(host, stripWww: false);
+        }
 
         foreach (var rule in policy.WebRules)
         {
@@ -86,16 +105,68 @@ public sealed class DnsPolicyEvaluator
             }
         }
 
-        return new DnsPolicyEvaluator(allowTrie, blockTrie, categoryTries, wf);
+        var st = policy.ScreenTime ?? new ScreenTimeSettings();
+        var compiledSchedules = new List<CompiledScheduleDns>();
+        foreach (var routine in st.Schedules)
+        {
+            if (!routine.Enabled)
+                continue;
+
+            var scheduleTrie = new DomainTrie();
+            foreach (var domain in routine.BlockedDomains)
+            {
+                if (!string.IsNullOrWhiteSpace(domain))
+                    scheduleTrie.Add(domain, stripWww: true);
+            }
+            foreach (var cat in routine.BlockedCategories)
+            {
+                if (WebCategoryCatalog.CategoryDomains.TryGetValue(cat, out var domains))
+                {
+                    foreach (var d in domains)
+                        scheduleTrie.Add(d, stripWww: true);
+                }
+            }
+            compiledSchedules.Add(new CompiledScheduleDns(routine, scheduleTrie));
+        }
+
+        return new DnsPolicyEvaluator(allowTrie, blockTrie, controlPlaneTrie, categoryTries, compiledSchedules, wf, st);
     }
 
-    public DnsDecision Evaluate(string qname, ushort qtype)
+    public DnsDecision Evaluate(string qname, ushort qtype) =>
+        Evaluate(qname, qtype, DateTimeOffset.UtcNow, DateTime.Now);
+
+    public DnsDecision Evaluate(string qname, ushort qtype, DateTimeOffset utcNow, DateTime localNow)
     {
         var normalized = DomainTrie.NormalizeDomain(qname, stripWww: false);
 
         // 1. Local / captive-portal domains never go through filtering rules or protective DoH.
         if (WebCategoryCatalog.IsLocalOrCaptivePortal(normalized))
             return new DnsDecision(DnsDecisionKind.BypassUpstream, "local_or_captive", null, "clean", _settings.LocalDnsServer);
+
+        // 2. Always exempt the SproutShield control-plane host so a paused device can still receive unpause policies.
+        if (_controlPlaneTrie.Matches(normalized))
+            return new DnsDecision(DnsDecisionKind.AllowClean, "control_plane", null, "clean", _settings.LocalDnsServer);
+
+        // 3. Instant 1-tap internet pause.
+        if (ScreenTimeEvaluator.IsInternetPaused(_screenTime, utcNow))
+            return new DnsDecision(DnsDecisionKind.BlockNxDomain, "internet_paused");
+
+        // 4. Active recurring screen-time schedules.
+        foreach (var compiled in _scheduleRules)
+        {
+            if (!ScreenTimeEvaluator.IsScheduleActive(compiled.Routine, localNow))
+                continue;
+
+            if (string.Equals(compiled.Routine.Mode, "pause_internet", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!_allowTrie.Matches(normalized))
+                    return new DnsDecision(DnsDecisionKind.BlockNxDomain, $"schedule:{compiled.Routine.Name}");
+            }
+            else if (compiled.BlockedTrie.Matches(normalized) && !_allowTrie.Matches(normalized))
+            {
+                return new DnsDecision(DnsDecisionKind.BlockNxDomain, $"schedule:{compiled.Routine.Name}");
+            }
+        }
 
         if (!_settings.Enabled)
             return new DnsDecision(DnsDecisionKind.BypassUpstream, "filtering_disabled", null, "clean", _settings.LocalDnsServer);

@@ -1,3 +1,5 @@
+using SproutShield.ChildWindows.Core.Models;
+
 namespace SproutShield.ChildWindows.Core.ML;
 
 /// <summary>
@@ -12,6 +14,7 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private readonly IReadOnlyList<ITextRiskAnalyzer> _analyzers;
     private float _minRisk = LighthouseConfig.DefaultMinRisk;
     private float? _alertThreshold;
+    private IReadOnlyDictionary<string, CategoryRiskSetting>? _categorySettings;
 
     public CompositeTextRiskAnalyzer(IEnumerable<ITextRiskAnalyzer> analyzers)
     {
@@ -40,7 +43,29 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     public float? AlertThreshold
     {
         get => _alertThreshold;
-        set => _alertThreshold = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
+        set
+        {
+            _alertThreshold = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
+            foreach (var analyzer in _analyzers)
+            {
+                if (analyzer is TextRiskAnalyzer tra)
+                    tra.DefaultThreshold = _alertThreshold;
+            }
+        }
+    }
+
+    public IReadOnlyDictionary<string, CategoryRiskSetting>? CategorySettings
+    {
+        get => _categorySettings;
+        set
+        {
+            _categorySettings = value;
+            foreach (var analyzer in _analyzers)
+            {
+                if (analyzer is TextRiskAnalyzer tra)
+                    tra.CategorySettings = value;
+            }
+        }
     }
 
     private const int MaxIndividualLinesToScore = 10;
@@ -69,6 +94,9 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             {
                 var result = analyzer.Analyze(chunk);
                 if (result is null)
+                    continue;
+
+                if (!IsCategoryEnabled(result.Category))
                     continue;
 
                 totalMs += result.Ms;
@@ -163,11 +191,42 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private static int CountWords(string text) =>
         text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
 
+    private bool IsCategoryEnabled(string? category)
+    {
+        if (string.IsNullOrWhiteSpace(category) || _categorySettings is null || _categorySettings.Count == 0)
+            return true;
+
+        var key = MlSettings.NormalizeCategoryKey(category);
+        foreach (var (k, setting) in _categorySettings)
+        {
+            if (string.Equals(MlSettings.NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase))
+                return setting?.Enabled ?? true;
+        }
+        return true;
+    }
+
+    private float GetActionableThreshold(string? category)
+    {
+        float baseThreshold = Math.Max(_minRisk, _alertThreshold ?? _minRisk);
+        if (!string.IsNullOrWhiteSpace(category) && _categorySettings is not null && _categorySettings.Count > 0)
+        {
+            var key = MlSettings.NormalizeCategoryKey(category);
+            foreach (var (k, setting) in _categorySettings)
+            {
+                if (string.Equals(MlSettings.NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase) &&
+                    setting?.Threshold is { } custom)
+                {
+                    return Math.Clamp(custom, 0f, 1f);
+                }
+            }
+        }
+        return baseThreshold;
+    }
+
     private bool IsHigherPriority(RiskResult candidate, RiskResult current)
     {
-        float actionable = Math.Max(_minRisk, _alertThreshold ?? _minRisk);
-        bool candActionable = candidate.Risk >= actionable;
-        bool currActionable = current.Risk >= actionable;
+        bool candActionable = candidate.Risk >= GetActionableThreshold(candidate.Category);
+        bool currActionable = current.Risk >= GetActionableThreshold(current.Category);
         if (candActionable != currActionable)
             return candActionable;
 

@@ -2,6 +2,15 @@ using System.Text.Json.Serialization;
 
 namespace SproutShield.ChildWindows.Core.Models;
 
+public sealed class CategoryRiskSetting
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+
+    [JsonPropertyName("threshold")]
+    public float? Threshold { get; set; }
+}
+
 /// <summary>
 /// On-device ML / screen-text analysis settings.
 /// These defaults are conservative to protect battery.
@@ -32,6 +41,9 @@ public sealed class MlSettings
     [JsonPropertyName("risk_threshold")]
     public float RiskThreshold { get; set; } = 0.8f;
 
+    [JsonPropertyName("category_settings")]
+    public Dictionary<string, CategoryRiskSetting> CategorySettings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     [JsonPropertyName("show_scam_warning_banner")]
     public bool ShowScamWarningBanner { get; set; } = false;
 
@@ -58,4 +70,55 @@ public sealed class MlSettings
 
     [JsonPropertyName("ml_model")]
     public string MlModel { get; set; } = "keeper_v1";
+
+    public static string NormalizeCategoryKey(string? category) =>
+        (category ?? string.Empty).Trim().ToLowerInvariant().Replace('_', '-');
+
+    public bool IsCategoryEnabled(string? category)
+    {
+        var key = NormalizeCategoryKey(category);
+        if (string.IsNullOrEmpty(key) || CategorySettings is null)
+            return true;
+
+        foreach (var (k, setting) in CategorySettings)
+        {
+            if (string.Equals(NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase))
+                return setting?.Enabled ?? true;
+        }
+        return true;
+    }
+
+    public float GetEffectiveThreshold(string? category)
+    {
+        var key = NormalizeCategoryKey(category);
+        if (!string.IsNullOrEmpty(key) && CategorySettings is not null)
+        {
+            foreach (var (k, setting) in CategorySettings)
+            {
+                if (string.Equals(NormalizeCategoryKey(k), key, StringComparison.OrdinalIgnoreCase) &&
+                    setting?.Threshold is { } custom)
+                {
+                    return Math.Clamp(custom, 0f, 1f);
+                }
+            }
+        }
+        return Math.Clamp(RiskThreshold, 0f, 1f);
+    }
+
+    public float GetMinPreScreenThreshold()
+    {
+        float min = Math.Clamp(RiskThreshold, 0f, 1f);
+        if (LlmAnalysisEnabled)
+            min = Math.Min(min, Math.Clamp(LlmPreThreshold, 0f, 1f));
+
+        if (CategorySettings is not null)
+        {
+            foreach (var setting in CategorySettings.Values)
+            {
+                if (setting is not null && setting.Enabled && setting.Threshold is { } custom)
+                    min = Math.Min(min, Math.Clamp(custom, 0f, 1f));
+            }
+        }
+        return min;
+    }
 }

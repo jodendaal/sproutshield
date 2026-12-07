@@ -7,7 +7,7 @@ from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
-from app.api.v1.devices import default_settings_for_role
+from app.api.v1.devices import default_settings_for_role, normalize_screen_time
 from app.crud import (
     add_family_member,
     create_child_user,
@@ -103,6 +103,8 @@ def get_family_details(
                 "is_paired": bool(d.access_token_hash),
                 "last_check_in": d.last_check_in.isoformat() if d.last_check_in else None,
                 "protection_status": d.protection_status,
+                "internet_paused": (st := normalize_screen_time(d.policy.screen_time if d.policy else None)).internet_paused,
+                "pause_until": f"{st.pause_until.isoformat()}Z" if st.pause_until else None,
                 "last_location": _last_location(d),
             }
             for d in family.devices

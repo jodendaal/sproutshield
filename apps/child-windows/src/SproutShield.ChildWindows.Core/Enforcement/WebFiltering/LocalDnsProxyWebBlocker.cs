@@ -4,6 +4,8 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
 
@@ -28,6 +30,8 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
     private readonly ConcurrentDictionary<string, DateTime> _recentToastAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lifecycleLock = new();
 
+    private readonly string? _controlPlaneHost;
+
     private volatile DnsPolicyEvaluator _evaluator = DnsPolicyEvaluator.Compile(new Policy());
     private Policy _currentPolicy = new();
     private CancellationTokenSource? _listenerCts;
@@ -43,13 +47,16 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         ILogger<LocalDnsProxyWebBlocker> logger,
         IAlertReporter? alertReporter = null,
         BlockedSiteTracker? blockedSiteTracker = null,
-        Func<string, string, CancellationToken, Task>? toastSender = null)
+        Func<string, string, CancellationToken, Task>? toastSender = null,
+        IOptions<AgentSettings>? agentSettings = null)
     {
         _upstreamResolver = upstreamResolver ?? throw new ArgumentNullException(nameof(upstreamResolver));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _alertReporter = alertReporter;
         _blockedSiteTracker = blockedSiteTracker ?? (OperatingSystem.IsWindows() ? BlockedSiteTracker.Shared : new BlockedSiteTracker());
         _toastSender = toastSender ?? ((domain, reason, ct) => LocalTrayPipe.TrySendBlockToastAsync(domain, reason, _logger, ct));
+        if (Uri.TryCreate(agentSettings?.Value?.BaseUrl, UriKind.Absolute, out var baseUri))
+            _controlPlaneHost = baseUri.Host;
         if (OperatingSystem.IsWindows())
             _hostsCleanup = new HostsFileWebBlocker(Microsoft.Extensions.Logging.Abstractions.NullLogger<HostsFileWebBlocker>.Instance);
     }
@@ -87,7 +94,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         ArgumentNullException.ThrowIfNull(policy);
         var prevPolicy = _currentPolicy;
         var prevEvaluator = _evaluator;
-        var nextEvaluator = DnsPolicyEvaluator.Compile(policy);
+        var nextEvaluator = DnsPolicyEvaluator.Compile(policy, _controlPlaneHost);
 
         _currentPolicy = policy;
         _evaluator = nextEvaluator;
@@ -108,7 +115,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         }
 
         var wf = nextEvaluator.Settings;
-        if (wf.Enabled)
+        if (policy.ShouldRunWebShield())
         {
             EnsureListenerStarted();
             ApplySystemSteering(wf);
@@ -120,6 +127,8 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         }
 
         if (prevEvaluator.Settings.Enabled != wf.Enabled ||
+            prevPolicy.ShouldRunWebShield() != policy.ShouldRunWebShield() ||
+            prevPolicy.ScreenTime.InternetPaused != policy.ScreenTime.InternetPaused ||
             prevEvaluator.Settings.SafesearchEnabled != wf.SafesearchEnabled ||
             !string.Equals(prevEvaluator.Settings.DnsProfile, wf.DnsProfile, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(prevEvaluator.Settings.LocalDnsServer, wf.LocalDnsServer, StringComparison.OrdinalIgnoreCase) ||

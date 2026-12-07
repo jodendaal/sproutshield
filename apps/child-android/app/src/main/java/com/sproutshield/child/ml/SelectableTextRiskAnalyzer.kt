@@ -1,6 +1,7 @@
 package com.sproutshield.child.ml
 
 import android.content.Context
+import com.sproutshield.child.data.model.CategoryRiskSetting
 
 /**
  * Runtime-switchable analyzer that lets devices opt into experimental models
@@ -17,6 +18,7 @@ class SelectableTextRiskAnalyzer(
     private var currentAnalyzer: ITextRiskAnalyzer = standardAnalyzer
     private var currentMinRisk: Float = LighthouseConfig.DEFAULT_MIN_RISK
     private var currentAlertThreshold: Float? = null
+    private var currentCategorySettings: Map<String, CategoryRiskSetting> = emptyMap()
 
     val activeProfile: String
         @Synchronized get() = currentProfile
@@ -38,6 +40,15 @@ class SelectableTextRiskAnalyzer(
             val clamped = value?.coerceIn(0f, 1f)
             currentAlertThreshold = clamped
             (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = clamped
+            (currentAnalyzer as? TextRiskAnalyzer)?.defaultThreshold = clamped
+        }
+
+    var categorySettings: Map<String, CategoryRiskSetting>
+        @Synchronized get() = currentCategorySettings
+        @Synchronized set(value) {
+            currentCategorySettings = value
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.categorySettings = value
+            (currentAnalyzer as? TextRiskAnalyzer)?.categorySettings = value
         }
 
     @Synchronized
@@ -49,7 +60,10 @@ class SelectableTextRiskAnalyzer(
             currentProfile = STANDARD_PROFILE
             currentAnalyzer = standardAnalyzer
             currentAnalyzer.minRisk = currentMinRisk
-            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.let {
+                it.alertThreshold = currentAlertThreshold
+                it.categorySettings = currentCategorySettings
+            }
             return true
         }
 
@@ -65,14 +79,20 @@ class SelectableTextRiskAnalyzer(
             currentProfile = STANDARD_PROFILE
             currentAnalyzer = standardAnalyzer
             currentAnalyzer.minRisk = currentMinRisk
-            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
+            (currentAnalyzer as? CompositeTextRiskAnalyzer)?.let {
+                it.alertThreshold = currentAlertThreshold
+                it.categorySettings = currentCategorySettings
+            }
             return false
         }
 
         currentProfile = normalized
         currentAnalyzer = candidate
         currentAnalyzer.minRisk = currentMinRisk
-        (currentAnalyzer as? CompositeTextRiskAnalyzer)?.alertThreshold = currentAlertThreshold
+        (currentAnalyzer as? CompositeTextRiskAnalyzer)?.let {
+            it.alertThreshold = currentAlertThreshold
+            it.categorySettings = currentCategorySettings
+        }
         return true
     }
 

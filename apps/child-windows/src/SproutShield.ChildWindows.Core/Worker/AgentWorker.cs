@@ -210,7 +210,10 @@ public sealed class AgentWorker : BackgroundService
     {
         try
         {
-            _appBlocker.Enforce(_cachedPolicy.AppRules);
+            var dailyUsage = OperatingSystem.IsWindows()
+                ? DailyUsageSnapshotStore.ReadForDate(DateTime.Now.ToString("yyyy-MM-dd"))
+                : null;
+            _appBlocker.EnforcePolicy(_cachedPolicy, dailyUsage);
             _webBlocker.ApplyPolicy(_cachedPolicy);
         }
         catch (PlatformNotSupportedException ex)

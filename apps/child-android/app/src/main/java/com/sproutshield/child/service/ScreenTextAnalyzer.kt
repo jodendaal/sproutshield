@@ -126,18 +126,16 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
             analyzer.selectProfile(settings.mlModel)
             analyzer.alertThreshold = settings.riskThreshold
-            analyzer.minRisk = if (settings.llmAnalysisEnabled) {
-                minOf(settings.riskThreshold, settings.llmPreThreshold)
-            } else {
-                settings.riskThreshold
-            }
+            analyzer.categorySettings = settings.categorySettings
+            analyzer.minRisk = settings.minPreScreenThreshold()
             val result = analyzer.analyze(windowResult.windowText) ?: return@launch
             if (result.severity !in REPORT_SEVERITIES) return@launch
+            if (!settings.isCategoryEnabled(result.category)) return@launch
 
             if (settings.llmAnalysisEnabled) {
                 val nowMs = System.currentTimeMillis()
                 val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
-                when (triageGate.evaluate(packageName, fingerprint, result.risk, settings.riskThreshold, cooldownMs, nowMs)) {
+                when (triageGate.evaluate(packageName, fingerprint, result.risk, settings.effectiveThreshold(result.category), cooldownMs, nowMs)) {
                     TriageGateDecision.SKIP_CACHED_SUPPRESSED,
                     TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
 
@@ -175,7 +173,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 }
             }
 
-            if (result.risk < settings.riskThreshold) return@launch
+            if (result.risk < settings.effectiveThreshold(result.category)) return@launch
 
             val domainSuffix = if (domain != null) " on $domain" else ""
             alertReporter.report(

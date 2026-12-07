@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SproutShield.ChildWindows.Core.Models;
 
 namespace SproutShield.ChildWindows.Core.ML;
 
@@ -20,6 +21,7 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
     private ITextRiskAnalyzer _activeAnalyzer;
     private float _minRisk = LighthouseConfig.DefaultMinRisk;
     private float? _alertThreshold;
+    private IReadOnlyDictionary<string, CategoryRiskSetting>? _categorySettings;
 
     public SelectableTextRiskAnalyzer(
         ITextRiskAnalyzer standardAnalyzer,
@@ -71,6 +73,24 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 _alertThreshold = clamped;
                 if (_activeAnalyzer is CompositeTextRiskAnalyzer comp)
                     comp.AlertThreshold = clamped;
+                else if (_activeAnalyzer is TextRiskAnalyzer tra)
+                    tra.DefaultThreshold = clamped;
+            }
+        }
+    }
+
+    public IReadOnlyDictionary<string, CategoryRiskSetting>? CategorySettings
+    {
+        get { lock (_lock) return _categorySettings; }
+        set
+        {
+            lock (_lock)
+            {
+                _categorySettings = value;
+                if (_activeAnalyzer is CompositeTextRiskAnalyzer comp)
+                    comp.CategorySettings = value;
+                else if (_activeAnalyzer is TextRiskAnalyzer tra)
+                    tra.CategorySettings = value;
             }
         }
     }
@@ -92,7 +112,10 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 _activeAnalyzer = _fallback;
                 _activeAnalyzer.MinRisk = _minRisk;
                 if (_activeAnalyzer is CompositeTextRiskAnalyzer stdComp)
+                {
                     stdComp.AlertThreshold = _alertThreshold;
+                    stdComp.CategorySettings = _categorySettings;
+                }
                 return true;
             }
 
@@ -108,7 +131,10 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 _activeAnalyzer = _fallback;
                 _activeAnalyzer.MinRisk = _minRisk;
                 if (_activeAnalyzer is CompositeTextRiskAnalyzer fbComp)
+                {
                     fbComp.AlertThreshold = _alertThreshold;
+                    fbComp.CategorySettings = _categorySettings;
+                }
                 return false;
             }
 
@@ -116,7 +142,10 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             _activeAnalyzer = candidate;
             _activeAnalyzer.MinRisk = _minRisk;
             if (_activeAnalyzer is CompositeTextRiskAnalyzer candComp)
+            {
                 candComp.AlertThreshold = _alertThreshold;
+                candComp.CategorySettings = _categorySettings;
+            }
             return true;
         }
     }
