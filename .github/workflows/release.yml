@@ -115,7 +115,6 @@ jobs:
         with:
           workflow: android.yml
           branch: main
-          event: push
           name: sproutshield-child-android-verified
           path: ./artifacts/android
           if_no_artifact_found: fail
