@@ -308,7 +308,7 @@ internal fun ParentSettingsScreen(
                         SproutRowDivider()
                         SproutSettingsRow(
                             title = "Allow Restricted Settings",
-                            subtitle = "Open App Info → ⋮ menu if Accessibility is grayed out",
+                            subtitle = "Open Apps → SproutShield → ⋮ menu if Accessibility is grayed out",
                             iconRes = R.drawable.ic_smartphone,
                             iconTone = StatusTone.Primary,
                             onClick = { ProtectionIntents.openAppDetailsSettings(context) }

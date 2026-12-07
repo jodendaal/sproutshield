@@ -72,11 +72,17 @@ internal object ProtectionIntents {
     }
 
     fun openAppDetailsSettings(context: Context) {
-        context.startActivity(
+        // Android 13+ hides the "Allow restricted settings" overflow menu when App info
+        // is opened directly from within the same app. Opening the Apps list and letting
+        // the user tap SproutShield from there keeps the menu visible.
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(Settings.ACTION_APPLICATION_SETTINGS)
+        } else {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", context.packageName, null)
             }
-        )
+        }
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     fun openDeviceAdminSetup(context: Context) {
@@ -305,7 +311,7 @@ internal fun ProtectionSetupCard(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "Sideloaded APK? If Accessibility is grayed out, tap Open App Info → ⋮ menu (top-right) → Allow restricted settings.",
+                                        text = "Sideloaded APK? If Accessibility is grayed out, open Apps → SproutShield → ⋮ menu (top-right) → Allow restricted settings.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -316,7 +322,7 @@ internal fun ProtectionSetupCard(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp)
                                     ) {
-                                        Text("Open App Info", style = MaterialTheme.typography.labelSmall)
+                                        Text("Open Apps", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
