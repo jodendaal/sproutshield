@@ -182,7 +182,7 @@ public partial class UsageWindow : Window
         SetRangeButtonStyle(Days30Button, _rangeDays == 30);
     }
 
-    private static void SetRangeButtonStyle(Button button, bool active)
+    private static void SetRangeButtonStyle(System.Windows.Controls.Button button, bool active)
     {
         button.Background = active ? ActiveBg : InactiveBg;
         button.Foreground = active ? Brushes.White : Brushes.Black;
