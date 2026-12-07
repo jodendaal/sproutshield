@@ -85,9 +85,17 @@ def _ensure_alert_columns() -> None:
     tables = set(inspector.get_table_names())
     if "alerts" in tables:
         existing = {col["name"] for col in inspector.get_columns("alerts")}
-        if "app_name" not in existing:
-            with engine.begin() as conn:
+        with engine.begin() as conn:
+            if "app_name" not in existing:
                 conn.execute(text("ALTER TABLE alerts ADD COLUMN app_name VARCHAR"))
+            if "context" not in existing:
+                conn.execute(text("ALTER TABLE alerts ADD COLUMN context VARCHAR"))
+            if "details" not in existing:
+                conn.execute(text("ALTER TABLE alerts ADD COLUMN details VARCHAR"))
+            if "confidence" not in existing:
+                conn.execute(text("ALTER TABLE alerts ADD COLUMN confidence FLOAT"))
+            if "acknowledged_at" not in existing:
+                conn.execute(text("ALTER TABLE alerts ADD COLUMN acknowledged_at DATETIME"))
     if "devices" in tables:
         existing = {col["name"] for col in inspector.get_columns("devices")}
         with engine.begin() as conn:
