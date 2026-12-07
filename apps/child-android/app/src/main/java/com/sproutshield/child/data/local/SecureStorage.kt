@@ -56,6 +56,10 @@ class SecureStorage(context: Context) {
         get() = prefs.getString(KEY_ACCESS_TOKEN, null)
         set(value) = prefs.edit().putString(KEY_ACCESS_TOKEN, value).apply()
 
+    var refreshToken: String?
+        get() = prefs.getString(KEY_REFRESH_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_REFRESH_TOKEN, value).apply()
+
     var familyId: String?
         get() = prefs.getString(KEY_FAMILY_ID, null)
         set(value) = prefs.edit().putString(KEY_FAMILY_ID, value).apply()
@@ -110,11 +114,31 @@ class SecureStorage(context: Context) {
     }
 
     /** Store the result of a successful /devices/pair call synchronously. */
-    fun savePairing(deviceId: String, accessToken: String, familyId: String) {
+    fun savePairing(
+        deviceId: String,
+        accessToken: String,
+        familyId: String,
+        refreshToken: String? = null
+    ) {
         prefs.edit()
             .putString(KEY_DEVICE_ID, deviceId)
             .putString(KEY_ACCESS_TOKEN, accessToken)
             .putString(KEY_FAMILY_ID, familyId)
+            .apply {
+                if (refreshToken != null) {
+                    putString(KEY_REFRESH_TOKEN, refreshToken)
+                } else {
+                    remove(KEY_REFRESH_TOKEN)
+                }
+            }
+            .commit()
+    }
+
+    /** Atomically persist rotated access and refresh tokens. */
+    fun updateTokens(accessToken: String, refreshToken: String) {
+        prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putString(KEY_REFRESH_TOKEN, refreshToken)
             .commit()
     }
 
@@ -127,6 +151,7 @@ class SecureStorage(context: Context) {
         private const val PREFS_FILE_NAME = "sprout_secure_prefs"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_FAMILY_ID = "family_id"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_USE_MOCK = "use_mock_backend"

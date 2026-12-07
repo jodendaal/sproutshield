@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Security;
 
 namespace SproutShield.ChildWindows.Core.Tests;
 
@@ -180,5 +181,103 @@ public class ApiClientTests
         Assert.NotNull(dir);
         var expected = File.ReadAllText(Path.Combine(dir.FullName, "VERSION")).Trim();
         Assert.Equal(expected, SproutShieldApiClient.ClientVersion);
+    }
+
+    [Fact]
+    public async Task PairAsync_Sends_PublicKey_And_CheckIn_Attaches_Verifiable_Proof()
+    {
+        string? capturedPairBody = null;
+        string? capturedProof = null;
+        string? capturedPath = null;
+
+        var handler = new TestMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/v1/devices/pair")
+            {
+                capturedPairBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new PairingResult
+                    {
+                        DeviceId = "dev-pop-1",
+                        AccessToken = "access-1",
+                        RefreshToken = "refresh-1",
+                        ExpiresIn = 3600,
+                        FamilyId = "fam-1",
+                    })),
+                };
+            }
+
+            capturedPath = request.RequestUri.AbsolutePath;
+            capturedProof = request.Headers.TryGetValues("X-Device-Proof", out var vals) ? vals.Single() : null;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"received\": true}"),
+            };
+        });
+
+        var client = CreateClient(handler);
+        var pair = await client.PairAsync("ABCDEFGH", "Kid PC");
+
+        Assert.NotNull(capturedPairBody);
+        Assert.Contains("\"public_key\"", capturedPairBody);
+        Assert.False(string.IsNullOrWhiteSpace(pair.PrivateKeyPkcs8));
+        Assert.False(string.IsNullOrWhiteSpace(pair.PublicKeySpki));
+        Assert.Equal("refresh-1", pair.RefreshToken);
+
+        var ok = await client.CheckInAsync("dev-pop-1");
+        Assert.True(ok);
+        Assert.NotNull(capturedProof);
+        Assert.Equal("/api/v1/devices/dev-pop-1/check-in", capturedPath);
+        Assert.True(DeviceKeySigner.VerifyProof(pair.PublicKeySpki, capturedProof!, "POST", capturedPath!, "access-1"));
+    }
+
+    [Fact]
+    public async Task SendAuthorized_Refreshes_Token_On_401_And_Retries_With_Proof()
+    {
+        var keys = DeviceKeySigner.GenerateKeyPair();
+        var calls = new List<string>();
+        string? retryAuth = null;
+        string? refreshProof = null;
+
+        var handler = new TestMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            calls.Add(path);
+
+            if (path.EndsWith("/token/refresh"))
+            {
+                refreshProof = request.Headers.TryGetValues("X-Device-Proof", out var vals) ? vals.Single() : null;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new RefreshTokenResponse
+                    {
+                        AccessToken = "access-2",
+                        RefreshToken = "refresh-2",
+                        ExpiresIn = 3600,
+                    })),
+                };
+            }
+
+            var auth = request.Headers.Authorization?.Parameter;
+            if (auth == "access-1")
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            retryAuth = auth;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new Policy { Version = 7 })),
+            };
+        });
+
+        var client = CreateClient(handler);
+        client.SetCredentials("dev-1", "access-1", "refresh-1", keys.PrivateKeyPkcs8Base64);
+
+        var policy = await client.GetPolicyAsync("dev-1");
+        Assert.Equal(7, policy.Version);
+        Assert.Equal("access-2", retryAuth);
+        Assert.NotNull(refreshProof);
+        Assert.True(DeviceKeySigner.VerifyProof(keys.PublicKeySpkiBase64, refreshProof!, "POST", "/api/v1/devices/dev-1/token/refresh", "refresh-1"));
+        Assert.Equal(new[] { "/api/v1/devices/dev-1/policy", "/api/v1/devices/dev-1/token/refresh", "/api/v1/devices/dev-1/policy" }, calls);
     }
 }

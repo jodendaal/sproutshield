@@ -10,13 +10,26 @@ import com.google.gson.annotations.SerializedName
 
 data class PairRequest(
     @SerializedName("pairing_code") val pairingCode: String,
-    @SerializedName("device_name") val deviceName: String
+    @SerializedName("device_name") val deviceName: String,
+    @SerializedName("public_key") val publicKey: String = ""
 )
 
 data class PairResponse(
     @SerializedName("device_id") val deviceId: String,
     @SerializedName("access_token") val accessToken: String,
+    @SerializedName("refresh_token") val refreshToken: String = "",
+    @SerializedName("expires_in") val expiresIn: Int = 3600,
     @SerializedName("family_id") val familyId: String
+)
+
+data class RefreshTokenRequest(
+    @SerializedName("refresh_token") val refreshToken: String
+)
+
+data class RefreshTokenResponse(
+    @SerializedName("access_token") val accessToken: String,
+    @SerializedName("refresh_token") val refreshToken: String,
+    @SerializedName("expires_in") val expiresIn: Int
 )
 
 data class PolicyResponse(

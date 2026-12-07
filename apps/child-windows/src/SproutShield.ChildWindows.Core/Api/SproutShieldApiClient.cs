@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -5,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Security;
 
 namespace SproutShield.ChildWindows.Core.Api;
 
@@ -21,13 +23,24 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<SproutShieldApiClient> _logger;
+    private readonly ICredentialStore? _credentialStore;
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private string _baseUrl;
+    private string? _deviceId;
     private string? _accessToken;
+    private string? _refreshToken;
+    private string? _privateKeyPkcs8;
+    private string? _publicKeySpki;
 
-    public SproutShieldApiClient(HttpClient httpClient, IOptions<AgentSettings> options, ILogger<SproutShieldApiClient> logger)
+    public SproutShieldApiClient(
+        HttpClient httpClient,
+        IOptions<AgentSettings> options,
+        ILogger<SproutShieldApiClient> logger,
+        ICredentialStore? credentialStore = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _credentialStore = credentialStore;
         _baseUrl = NormalizeBaseUrl(options?.Value.BaseUrl ?? "http://localhost:8000");
 
         _httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
@@ -38,6 +51,14 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         _accessToken = accessToken;
     }
 
+    public void SetCredentials(string deviceId, string accessToken, string refreshToken, string privateKeyPkcs8)
+    {
+        _deviceId = deviceId;
+        _accessToken = accessToken;
+        _refreshToken = refreshToken;
+        _privateKeyPkcs8 = privateKeyPkcs8;
+    }
+
     public void SetBaseUrl(string baseUrl)
     {
         _baseUrl = NormalizeBaseUrl(baseUrl);
@@ -45,10 +66,12 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
 
     public async Task<PairingResult> PairAsync(string pairingCode, string deviceName, CancellationToken cancellationToken = default)
     {
+        var keys = DeviceKeySigner.GenerateKeyPair();
         var request = new PairDeviceRequest
         {
             PairingCode = pairingCode,
             DeviceName = deviceName,
+            PublicKey = keys.PublicKeySpkiBase64,
         };
 
         var response = await _httpClient.PostAsJsonAsync(MakeUri("/api/v1/devices/pair"), request, JsonOptions, cancellationToken);
@@ -57,6 +80,15 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         var result = await response.Content.ReadFromJsonAsync<PairingResult>(JsonOptions, cancellationToken: cancellationToken);
         if (result is null)
             throw new InvalidOperationException("Backend returned an empty pairing response.");
+
+        result.PrivateKeyPkcs8 = keys.PrivateKeyPkcs8Base64;
+        result.PublicKeySpki = keys.PublicKeySpkiBase64;
+
+        _deviceId = result.DeviceId;
+        _accessToken = result.AccessToken;
+        _refreshToken = result.RefreshToken;
+        _privateKeyPkcs8 = keys.PrivateKeyPkcs8Base64;
+        _publicKeySpki = keys.PublicKeySpkiBase64;
 
         return result;
     }
@@ -286,34 +318,186 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return ver is null ? "0.1.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
     }
 
-    private async Task<HttpResponseMessage> SendAuthorizedAsync(
+    private Task<HttpResponseMessage> SendAuthorizedAsync(
         HttpMethod method,
         string relativePath,
-        CancellationToken cancellationToken)
-    {
-        var request = new HttpRequestMessage(method, MakeUri(relativePath));
-        request.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
+        CancellationToken cancellationToken) =>
+        SendAuthorizedCoreAsync(method, relativePath, null, cancellationToken);
 
-        if (!string.IsNullOrEmpty(_accessToken))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-
-        return await _httpClient.SendAsync(request, cancellationToken);
-    }
-
-    private async Task<HttpResponseMessage> SendAuthorizedAsync<T>(
+    private Task<HttpResponseMessage> SendAuthorizedAsync<T>(
         HttpMethod method,
         string relativePath,
         T body,
+        CancellationToken cancellationToken) =>
+        SendAuthorizedCoreAsync(method, relativePath, () => JsonContent.Create(body, options: JsonOptions), cancellationToken);
+
+    private async Task<HttpResponseMessage> SendAuthorizedCoreAsync(
+        HttpMethod method,
+        string relativePath,
+        Func<HttpContent?>? contentFactory,
         CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(method, MakeUri(relativePath));
-        request.Content = JsonContent.Create(body, options: JsonOptions);
-        request.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
+        await EnsureCredentialsHydratedAsync(cancellationToken);
+        var uri = MakeUri(relativePath);
 
-        if (!string.IsNullOrEmpty(_accessToken))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        HttpRequestMessage BuildRequest()
+        {
+            var req = new HttpRequestMessage(method, uri);
+            if (contentFactory is not null)
+                req.Content = contentFactory();
+            req.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
 
-        return await _httpClient.SendAsync(request, cancellationToken);
+            if (!string.IsNullOrEmpty(_accessToken))
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+                if (!string.IsNullOrEmpty(_privateKeyPkcs8))
+                {
+                    var proof = DeviceKeySigner.SignProof(_privateKeyPkcs8, method.Method, uri.AbsolutePath, _accessToken);
+                    req.Headers.TryAddWithoutValidation("X-Device-Proof", proof);
+                }
+            }
+            return req;
+        }
+
+        var tokenUsed = _accessToken;
+        var response = await _httpClient.SendAsync(BuildRequest(), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Unauthorized &&
+            !string.IsNullOrEmpty(_deviceId) &&
+            !string.IsNullOrEmpty(_refreshToken) &&
+            !string.IsNullOrEmpty(_privateKeyPkcs8))
+        {
+            if (await TryRefreshTokensAsync(tokenUsed, cancellationToken))
+            {
+                response.Dispose();
+                response = await _httpClient.SendAsync(BuildRequest(), cancellationToken);
+            }
+        }
+
+        return response;
+    }
+
+    private async Task EnsureCredentialsHydratedAsync(CancellationToken cancellationToken)
+    {
+        if (_credentialStore is null || !string.IsNullOrEmpty(_privateKeyPkcs8))
+            return;
+
+        var stored = await _credentialStore.LoadAsync(cancellationToken);
+        if (stored is null)
+            return;
+
+        _deviceId = string.IsNullOrEmpty(_deviceId) ? stored.DeviceId : _deviceId;
+        _accessToken = string.IsNullOrEmpty(_accessToken) ? stored.AccessToken : _accessToken;
+        _refreshToken = string.IsNullOrEmpty(_refreshToken) ? stored.RefreshToken : _refreshToken;
+        _privateKeyPkcs8 = string.IsNullOrEmpty(_privateKeyPkcs8) ? stored.PrivateKeyPkcs8 : _privateKeyPkcs8;
+        _publicKeySpki = string.IsNullOrEmpty(_publicKeySpki) ? stored.PublicKeySpki : _publicKeySpki;
+    }
+
+    private async Task<bool> TryRefreshTokensAsync(string? failedAccessToken, CancellationToken cancellationToken)
+    {
+        await _refreshLock.WaitAsync(cancellationToken);
+        FileStream? crossProcessLock = null;
+        try
+        {
+            if (_credentialStore is not null && OperatingSystem.IsWindows())
+                crossProcessLock = await AcquireCrossProcessRefreshLockAsync(cancellationToken);
+
+            if (_credentialStore is not null)
+            {
+                var latest = await _credentialStore.LoadAsync(cancellationToken);
+                if (latest is not null &&
+                    !string.IsNullOrEmpty(latest.AccessToken) &&
+                    !string.Equals(latest.AccessToken, failedAccessToken, StringComparison.Ordinal))
+                {
+                    _deviceId = latest.DeviceId;
+                    _accessToken = latest.AccessToken;
+                    _refreshToken = latest.RefreshToken;
+                    _privateKeyPkcs8 = latest.PrivateKeyPkcs8;
+                    _publicKeySpki = latest.PublicKeySpki;
+                    return true;
+                }
+            }
+            else if (!string.IsNullOrEmpty(_accessToken) &&
+                     !string.Equals(_accessToken, failedAccessToken, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(_deviceId) ||
+                string.IsNullOrEmpty(_refreshToken) ||
+                string.IsNullOrEmpty(_privateKeyPkcs8))
+            {
+                return false;
+            }
+
+            var refreshPath = $"/api/v1/devices/{Uri.EscapeDataString(_deviceId)}/token/refresh";
+            var refreshUri = MakeUri(refreshPath);
+            var req = new HttpRequestMessage(HttpMethod.Post, refreshUri)
+            {
+                Content = JsonContent.Create(new RefreshTokenRequest { RefreshToken = _refreshToken }, options: JsonOptions),
+            };
+            req.Headers.TryAddWithoutValidation("X-SproutShield-Version", ClientVersion);
+            req.Headers.TryAddWithoutValidation(
+                "X-Device-Proof",
+                DeviceKeySigner.SignProof(_privateKeyPkcs8, "POST", refreshUri.AbsolutePath, _refreshToken));
+
+            var resp = await _httpClient.SendAsync(req, cancellationToken);
+            if (!resp.IsSuccessStatusCode)
+            {
+                if (resp.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    _logger.LogWarning("Device token refresh rejected (401); clearing local credentials for re-pairing.");
+                    _accessToken = null;
+                    _refreshToken = null;
+                    if (_credentialStore is not null)
+                        await _credentialStore.ClearAsync(cancellationToken);
+                }
+                return false;
+            }
+
+            var refreshed = await resp.Content.ReadFromJsonAsync<RefreshTokenResponse>(JsonOptions, cancellationToken: cancellationToken);
+            if (refreshed is null || string.IsNullOrEmpty(refreshed.AccessToken) || string.IsNullOrEmpty(refreshed.RefreshToken))
+                return false;
+
+            _accessToken = refreshed.AccessToken;
+            _refreshToken = refreshed.RefreshToken;
+
+            if (_credentialStore is not null)
+            {
+                var existing = await _credentialStore.LoadAsync(cancellationToken) ?? new CredentialSet { DeviceId = _deviceId };
+                existing.AccessToken = refreshed.AccessToken;
+                existing.RefreshToken = refreshed.RefreshToken;
+                if (!string.IsNullOrEmpty(_privateKeyPkcs8))
+                    existing.PrivateKeyPkcs8 = _privateKeyPkcs8;
+                if (!string.IsNullOrEmpty(_publicKeySpki))
+                    existing.PublicKeySpki = _publicKeySpki;
+                await _credentialStore.SaveAsync(existing, cancellationToken);
+            }
+
+            return true;
+        }
+        finally
+        {
+            crossProcessLock?.Dispose();
+            _refreshLock.Release();
+        }
+    }
+
+    private static async Task<FileStream?> AcquireCrossProcessRefreshLockAsync(CancellationToken cancellationToken)
+    {
+        var lockPath = Path.Combine(SharedStoragePaths.BaseDirectory, "token-refresh.lock");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException)
+            {
+                await Task.Delay(25, cancellationToken);
+            }
+        }
+        return null;
     }
 
     private static async Task ThrowIfErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)

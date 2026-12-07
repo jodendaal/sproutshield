@@ -71,7 +71,10 @@ public sealed class AgentWorker : BackgroundService
         {
             DeviceId = result.DeviceId,
             AccessToken = result.AccessToken,
+            RefreshToken = result.RefreshToken,
             FamilyId = result.FamilyId,
+            PrivateKeyPkcs8 = result.PrivateKeyPkcs8,
+            PublicKeySpki = result.PublicKeySpki,
         }, cancellationToken);
 
         _apiClient.SetAccessToken(result.AccessToken);

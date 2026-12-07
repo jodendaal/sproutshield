@@ -1,13 +1,14 @@
 from collections.abc import Generator
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app import crud
-from app.core.security import decode_access_token
+from app.core.config import settings
+from app.core.security import decode_access_token, sha256_hex, verify_device_proof
 from app.db.base import SessionLocal
-from app.db.models import Device
+from app.db.models import Device, utc_now
 
 security = HTTPBearer(auto_error=False)
 
@@ -44,6 +45,7 @@ def get_current_user(
 
 
 def get_current_device(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ):
@@ -51,7 +53,50 @@ def get_current_device(
     device_id = payload.get("sub")
     if not device_id or not payload.get("device"):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid device token")
+
     device = db.query(Device).filter(Device.id == device_id).first()
     if not device:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device not found")
+
+    if device.revoked_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device access revoked")
+
+    if not device.public_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Device key not registered; re-pairing required",
+        )
+
+    if payload.get("tv") != device.token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device token invalidated")
+
+    assert credentials is not None
+    token_hash = sha256_hex(credentials.credentials)
+    now = utc_now()
+    in_grace = (
+        device.previous_access_token_hash is not None
+        and token_hash == device.previous_access_token_hash
+        and device.grace_expires_at is not None
+        and device.grace_expires_at >= now
+    )
+    if token_hash != device.access_token_hash and not in_grace:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device token invalidated")
+
+    proof_header = request.headers.get("x-device-proof")
+    if not proof_header:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Device-Proof header")
+
+    try:
+        verify_device_proof(
+            device_id=device.id,
+            public_key_b64=device.public_key,
+            proof_header=proof_header,
+            method=request.method,
+            path=request.url.path,
+            token=credentials.credentials,
+            max_skew_seconds=settings.device_proof_max_skew_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
     return device

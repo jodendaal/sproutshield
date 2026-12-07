@@ -3,6 +3,8 @@ package com.sproutshield.child.data.repository
 import android.content.Context
 import android.util.Log
 import com.sproutshield.child.BuildConfig
+import com.sproutshield.child.data.local.AndroidKeyStoreDeviceSigner
+import com.sproutshield.child.data.local.DeviceKeySigner
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.remote.api.MockSproutApi
 import com.sproutshield.child.data.remote.api.SproutApi
@@ -19,6 +21,7 @@ import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.ProtectionStatusRequest
+import com.sproutshield.child.data.remote.model.RefreshTokenRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +41,8 @@ import retrofit2.converter.gson.GsonConverterFactory
 class ChildRepository private constructor(context: Context) {
 
     private val storage = SecureStorage.getInstance(context)
+    private val keySigner: DeviceKeySigner = AndroidKeyStoreDeviceSigner()
+    private val refreshLock = Any()
 
     @Volatile
     private var cachedBaseUrl: String? = null
@@ -56,7 +61,7 @@ class ChildRepository private constructor(context: Context) {
             if (rechecked != null && cachedBaseUrl == currentUrl) {
                 rechecked
             } else {
-                createRealApi(currentUrl).also {
+                createRealApi(currentUrl, keySigner).also {
                     cachedBaseUrl = currentUrl
                     cachedRealApi = it
                 }
@@ -69,6 +74,44 @@ class ChildRepository private constructor(context: Context) {
 
     private fun authHeader(): String = "Bearer ${storage.accessToken ?: ""}"
 
+    private suspend fun refreshTokens(): Boolean {
+        val deviceId = storage.deviceId ?: return false
+        val currentRefresh = storage.refreshToken ?: return false
+        if (storage.useMockBackend) return false
+
+        val proofPath = "${BuildConfig.API_PATH}/devices/$deviceId/token/refresh"
+        val proof = keySigner.signProof("POST", proofPath, currentRefresh)
+        val response = api.refreshToken(deviceId, proof, RefreshTokenRequest(currentRefresh))
+        val body = response.body()
+        if (response.isSuccessful && body != null) {
+            storage.updateTokens(body.accessToken, body.refreshToken)
+            return true
+        }
+        if (response.code() == 401) {
+            Log.w(TAG, "Device refresh rejected with 401; clearing local tokens for re-pairing")
+            storage.accessToken = null
+            storage.refreshToken = null
+        }
+        return false
+    }
+
+    private suspend fun <T> executeWithRefresh(call: suspend () -> Response<T>): Response<T> {
+        val first = call()
+        if (first.code() != 401 || storage.useMockBackend || storage.refreshToken.isNullOrBlank()) {
+            return first
+        }
+        val tokenBefore = storage.accessToken
+        val refreshed = synchronized(refreshLock) {
+            // Another coroutine may have already rotated the token while we waited
+            if (storage.accessToken != null && storage.accessToken != tokenBefore) {
+                true
+            } else {
+                kotlinx.coroutines.runBlocking { refreshTokens() }
+            }
+        }
+        return if (refreshed) call() else first
+    }
+
     /**
      * Pair this device with the parent-generated pairing code.
      * On success the credentials are persisted securely.
@@ -76,9 +119,15 @@ class ChildRepository private constructor(context: Context) {
     suspend fun pair(code: String, deviceName: String): Result<PairResponse> =
         withContext(Dispatchers.IO) {
             try {
-                val response = api.pairDevice(PairRequest(code.uppercase(), deviceName))
+                val publicKey = if (storage.useMockBackend) "" else keySigner.ensurePublicKeyBase64()
+                val response = api.pairDevice(PairRequest(code.uppercase(), deviceName, publicKey))
                 response.body()?.let { body ->
-                    storage.savePairing(body.deviceId, body.accessToken, body.familyId)
+                    storage.savePairing(
+                        deviceId = body.deviceId,
+                        accessToken = body.accessToken,
+                        familyId = body.familyId,
+                        refreshToken = body.refreshToken.ifBlank { null }
+                    )
                     Result.success(body)
                 } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -91,7 +140,7 @@ class ChildRepository private constructor(context: Context) {
     suspend fun syncPolicy(): Result<PolicyResponse> = withContext(Dispatchers.IO) {
         val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
         try {
-            val response = api.getPolicy(deviceId, authHeader())
+            val response = executeWithRefresh { api.getPolicy(deviceId, authHeader()) }
             response.body()?.let { body ->
                 if (!storage.useMockBackend) {
                     storage.cachedPolicyJson = com.google.gson.Gson().toJson(body)
@@ -109,7 +158,7 @@ class ChildRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
-                val response = api.postLocation(deviceId, authHeader(), LocationRequest(latitude, longitude))
+                val response = executeWithRefresh { api.postLocation(deviceId, authHeader(), LocationRequest(latitude, longitude)) }
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -123,10 +172,12 @@ class ChildRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
-                val response = if (protectionStatus != null) {
-                    api.checkInWithStatus(deviceId, authHeader(), CheckInRequest(protectionStatus))
-                } else {
-                    api.checkIn(deviceId, authHeader())
+                val response = executeWithRefresh {
+                    if (protectionStatus != null) {
+                        api.checkInWithStatus(deviceId, authHeader(), CheckInRequest(protectionStatus))
+                    } else {
+                        api.checkIn(deviceId, authHeader())
+                    }
                 }
                 response.body()?.let {
                     storage.lastCheckedInVersion = currentVersionStamp()
@@ -143,7 +194,7 @@ class ChildRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
-                val response = api.postAlert(deviceId, authHeader(), request)
+                val response = executeWithRefresh { api.postAlert(deviceId, authHeader(), request) }
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -157,7 +208,7 @@ class ChildRepository private constructor(context: Context) {
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
-                val response = api.postTriage(deviceId, authHeader(), request)
+                val response = executeWithRefresh { api.postTriage(deviceId, authHeader(), request) }
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -172,7 +223,7 @@ class ChildRepository private constructor(context: Context) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             if (entries.isEmpty()) return@withContext Result.success(UsageIngestResponse(received = true, count = 0))
             try {
-                val response = api.postUsage(deviceId, authHeader(), AppUsagePayloadDto(entries))
+                val response = executeWithRefresh { api.postUsage(deviceId, authHeader(), AppUsagePayloadDto(entries)) }
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -235,21 +286,44 @@ class ChildRepository private constructor(context: Context) {
             chain.proceed(req)
         }
 
+        internal fun proofHeaderInterceptor(keySigner: DeviceKeySigner): okhttp3.Interceptor = okhttp3.Interceptor { chain ->
+            val original = chain.request()
+            val auth = original.header("Authorization")
+            if (auth != null && auth.startsWith("Bearer ", ignoreCase = true) && original.header("X-Device-Proof") == null) {
+                val token = auth.substring(7).trim()
+                if (token.isNotEmpty()) {
+                    val proof = keySigner.signProof(original.method, original.url.encodedPath, token)
+                    val signedReq = original.newBuilder()
+                        .header("X-Device-Proof", proof)
+                        .build()
+                    return@Interceptor chain.proceed(signedReq)
+                }
+            }
+            chain.proceed(original)
+        }
+
         /**
          * Build a new Retrofit instance pointing at [baseUrl].
          * Visible for tests that want to point at a local MockWebServer.
          */
-        fun createRealApi(baseUrl: String): SproutApi {
+        fun createRealApi(baseUrl: String, keySigner: DeviceKeySigner? = null): SproutApi {
             val normalized = normalizeBaseUrl(baseUrl)
             val logging = HttpLoggingInterceptor().apply {
+                redactHeader("Authorization")
+                redactHeader("X-Device-Proof")
                 level = if (BuildConfig.DEBUG) {
-                    HttpLoggingInterceptor.Level.BODY
+                    HttpLoggingInterceptor.Level.BASIC
                 } else {
                     HttpLoggingInterceptor.Level.NONE
                 }
             }
             val client = OkHttpClient.Builder()
                 .addInterceptor(versionHeaderInterceptor())
+                .apply {
+                    if (keySigner != null) {
+                        addInterceptor(proofHeaderInterceptor(keySigner))
+                    }
+                }
                 .addInterceptor(logging)
                 .build()
 

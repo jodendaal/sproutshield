@@ -120,7 +120,8 @@ public partial class App : Application
             var factory = sp.GetRequiredService<IHttpClientFactory>();
             var client = factory.CreateClient();
             var apiLogger = sp.GetRequiredService<ILogger<SproutShieldApiClient>>();
-            return new SproutShieldApiClient(client, Options.Create(settings), apiLogger);
+            var credStore = sp.GetRequiredService<ICredentialStore>();
+            return new SproutShieldApiClient(client, Options.Create(settings), apiLogger, credStore);
         });
 
         services.AddSingleton<IOfflineAlertStore>(sp =>

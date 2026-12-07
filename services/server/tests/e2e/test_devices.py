@@ -1,5 +1,8 @@
 
 
+from tests.device_auth import TestDeviceKey
+
+
 def _auth_header(client, email="parent@example.com", password="secure-password", name="Parent"):
     client.post(
         "/api/v1/auth/register",
@@ -54,7 +57,7 @@ def test_generate_pairing_code_returns_short_code(client):
     assert response.status_code == 201
     data = response.json()
     assert "pairing_code" in data
-    assert len(data["pairing_code"]) >= 6
+    assert len(data["pairing_code"]) == 8
     assert data["name"] == "Kid phone"
 
 
@@ -69,21 +72,25 @@ def test_pair_device_with_valid_code_returns_device_token(client):
     )
     pairing_code = code_response.json()["pairing_code"]
 
+    key = TestDeviceKey()
     pair_response = client.post(
         "/api/v1/devices/pair",
-        json={"pairing_code": pairing_code, "device_name": "Kid phone"},
+        json={"pairing_code": pairing_code, "device_name": "Kid phone", "public_key": key.public_key_b64},
     )
     assert pair_response.status_code == 200
     data = pair_response.json()
     assert "device_id" in data
     assert "access_token" in data
+    assert "refresh_token" in data
+    assert data["expires_in"] == 3600
     assert data["family_id"] == family_id
 
 
 def test_pair_device_with_invalid_code_fails(client):
+    key = TestDeviceKey()
     response = client.post(
         "/api/v1/devices/pair",
-        json={"pairing_code": "000000", "device_name": "Kid phone"},
+        json={"pairing_code": "00000000", "device_name": "Kid phone", "public_key": key.public_key_b64},
     )
     assert response.status_code == 404
 

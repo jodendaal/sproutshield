@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
                             PolicyCache.reset()
                             BlockedSiteTracker.getInstance(this).clear()
                             InteractiveFeedback.setEnabled(this, false)
+                            com.sproutshield.child.data.local.AndroidKeyStoreDeviceSigner().deleteKey()
                             secureStorage.clear()
                             recreate()
                         },

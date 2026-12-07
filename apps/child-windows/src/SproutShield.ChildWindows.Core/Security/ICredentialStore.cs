@@ -19,5 +19,8 @@ public sealed class CredentialSet
 {
     public string DeviceId { get; set; } = string.Empty;
     public string AccessToken { get; set; } = string.Empty;
+    public string RefreshToken { get; set; } = string.Empty;
     public string FamilyId { get; set; } = string.Empty;
+    public string PrivateKeyPkcs8 { get; set; } = string.Empty;
+    public string PublicKeySpki { get; set; } = string.Empty;
 }

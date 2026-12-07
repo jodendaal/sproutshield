@@ -10,7 +10,14 @@ from app.api.deps import get_current_device, get_current_user, get_db
 from app.core.config import settings
 from app.core.geoip import geoip_service
 from app.core.notifications import AlertNotification, notification_service
-from app.core.security import create_access_token, get_password_hash
+from app.core.security import (
+    create_access_token,
+    generate_refresh_token,
+    pair_rate_limiter,
+    sha256_hex,
+    validate_device_public_key,
+    verify_device_proof,
+)
 from app.crud import get_family, update_device_child
 from app.db.models import Device, FamilyMember, PolicyProfile, User, utc_now
 from app.db.models import Policy as PolicyModel
@@ -252,12 +259,32 @@ class PairingCodeResponse(BaseModel):
 class PairDeviceRequest(BaseModel):
     pairing_code: str = Field(..., min_length=6, max_length=16)
     device_name: str = Field(..., min_length=1, max_length=100)
+    public_key: str = Field(..., min_length=32, max_length=512)
 
 
 class PairDeviceResponse(BaseModel):
     device_id: str
     access_token: str
+    refresh_token: str
+    expires_in: int
     family_id: str
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=16, max_length=256)
+
+
+class RefreshTokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    expires_in: int
+
+
+class RevokeDeviceResponse(BaseModel):
+    device_id: str
+    revoked: bool
+    pairing_code: str
+    expires_at: datetime
 
 
 class LocationUpdate(BaseModel):
@@ -266,7 +293,7 @@ class LocationUpdate(BaseModel):
 
 
 def _generate_pairing_code() -> str:
-    return secrets.token_hex(3).upper()
+    return secrets.token_hex(4).upper()
 
 
 def _validate_family_profile(db: Session, family_id: str, policy_profile_id: str | None) -> PolicyProfile | None:
@@ -326,8 +353,37 @@ def generate_pairing_code(
     return {"pairing_code": code, "name": device.name, "expires_at": expires_at}
 
 
+def _issue_device_tokens(device: Device) -> tuple[str, str, int]:
+    expires_minutes = settings.device_access_token_minutes
+    access_token = create_access_token(
+        subject=device.id,
+        extra_claims={
+            "family_id": device.family_id,
+            "device": True,
+            "tv": device.token_version,
+            "jti": secrets.token_hex(8),
+        },
+        expires_delta=timedelta(minutes=expires_minutes),
+    )
+    refresh_token = generate_refresh_token()
+    return access_token, refresh_token, expires_minutes * 60
+
+
 @router.post("/pair", response_model=PairDeviceResponse)
-def pair_device(payload: PairDeviceRequest, db: Session = Depends(get_db)):
+def pair_device(payload: PairDeviceRequest, request: Request, db: Session = Depends(get_db)):
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    client_ip = forwarded or (request.client.host if request.client else "unknown")
+    if not pair_rate_limiter.check_and_record(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many pairing attempts; try again later",
+        )
+
+    try:
+        canonical_public_key = validate_device_public_key(payload.public_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     device = db.query(Device).filter(Device.pairing_code == payload.pairing_code.upper()).first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid pairing code")
@@ -335,24 +391,151 @@ def pair_device(payload: PairDeviceRequest, db: Session = Depends(get_db)):
     if device.pairing_code_expires_at and device.pairing_code_expires_at < utc_now():
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="Pairing code expired")
 
-    if device.access_token_hash:
+    if device.access_token_hash or device.public_key:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Device already paired")
 
     device.name = payload.device_name
     device.pairing_code = None
     device.pairing_code_expires_at = None
+    device.public_key = canonical_public_key
+    device.revoked_at = None
+    device.previous_access_token_hash = None
+    device.previous_refresh_token_hash = None
+    device.grace_expires_at = None
+    device.token_version = device.token_version or 1
 
-    access_token = create_access_token(
-        subject=device.id,
-        extra_claims={"family_id": device.family_id, "device": True},
-    )
-    device.access_token_hash = get_password_hash(access_token)
+    access_token, refresh_token, expires_in = _issue_device_tokens(device)
+    device.access_token_hash = sha256_hex(access_token)
+    device.refresh_token_hash = sha256_hex(refresh_token)
+    device.refresh_token_expires_at = utc_now() + timedelta(days=settings.device_refresh_token_days)
     _ensure_role_default_policy(db, device)
 
     db.commit()
     db.refresh(device)
 
-    return {"device_id": device.id, "access_token": access_token, "family_id": device.family_id}
+    return {
+        "device_id": device.id,
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "expires_in": expires_in,
+        "family_id": device.family_id,
+    }
+
+
+@router.post("/{device_id}/token/refresh", response_model=RefreshTokenResponse)
+def refresh_device_token(
+    device_id: str,
+    payload: RefreshTokenRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device not found")
+
+    if device.revoked_at is not None or not device.public_key:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Device access revoked")
+
+    proof_header = request.headers.get("x-device-proof")
+    if not proof_header:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Device-Proof header")
+
+    try:
+        verify_device_proof(
+            device_id=device.id,
+            public_key_b64=device.public_key,
+            proof_header=proof_header,
+            method=request.method,
+            path=request.url.path,
+            token=payload.refresh_token,
+            max_skew_seconds=settings.device_proof_max_skew_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
+    now = utc_now()
+    incoming_hash = sha256_hex(payload.refresh_token)
+    matches_current = device.refresh_token_hash is not None and incoming_hash == device.refresh_token_hash
+    matches_previous = device.previous_refresh_token_hash is not None and incoming_hash == device.previous_refresh_token_hash
+    in_grace = matches_previous and device.grace_expires_at is not None and device.grace_expires_at >= now
+
+    if not matches_current and not in_grace:
+        if matches_previous:
+            # Refresh token replay detected outside grace window: revoke device immediately
+            device.revoked_at = now
+            device.token_version = (device.token_version or 1) + 1
+            device.access_token_hash = None
+            device.refresh_token_hash = None
+            device.previous_access_token_hash = None
+            device.previous_refresh_token_hash = None
+            device.grace_expires_at = None
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh token reused; device revoked",
+            )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+
+    if device.refresh_token_expires_at and device.refresh_token_expires_at < now:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired")
+
+    if matches_current:
+        device.previous_access_token_hash = device.access_token_hash
+        device.previous_refresh_token_hash = device.refresh_token_hash
+        device.grace_expires_at = now + timedelta(seconds=settings.device_refresh_grace_seconds)
+
+    access_token, refresh_token, expires_in = _issue_device_tokens(device)
+    device.access_token_hash = sha256_hex(access_token)
+    device.refresh_token_hash = sha256_hex(refresh_token)
+    device.refresh_token_expires_at = now + timedelta(days=settings.device_refresh_token_days)
+
+    db.commit()
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "expires_in": expires_in,
+    }
+
+
+@router.post("/{device_id}/revoke", response_model=RevokeDeviceResponse)
+def revoke_device(
+    device_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    code = _generate_pairing_code()
+    expires_at = utc_now() + timedelta(hours=24)
+
+    device.revoked_at = utc_now()
+    device.token_version = (device.token_version or 1) + 1
+    device.access_token_hash = None
+    device.refresh_token_hash = None
+    device.refresh_token_expires_at = None
+    device.previous_access_token_hash = None
+    device.previous_refresh_token_hash = None
+    device.grace_expires_at = None
+    device.public_key = None
+    device.pairing_code = code
+    device.pairing_code_expires_at = expires_at
+
+    db.commit()
+    return {
+        "device_id": device.id,
+        "revoked": True,
+        "pairing_code": code,
+        "expires_at": expires_at,
+    }
 
 
 @router.get("/{device_id}/location")

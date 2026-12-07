@@ -40,7 +40,11 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         {
             DeviceId = $"mock-device-{Guid.NewGuid():N}",
             AccessToken = $"mock-token-{Guid.NewGuid():N}",
+            RefreshToken = $"mock-refresh-{Guid.NewGuid():N}",
+            ExpiresIn = 3600,
             FamilyId = $"mock-family-{Guid.NewGuid():N}",
+            PrivateKeyPkcs8 = "mock-private-key",
+            PublicKeySpki = "mock-public-key",
         });
     }
 

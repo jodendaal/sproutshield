@@ -12,4 +12,7 @@ public sealed class PairDeviceRequest
 
     [JsonPropertyName("device_name")]
     public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("public_key")]
+    public string PublicKey { get; set; } = string.Empty;
 }

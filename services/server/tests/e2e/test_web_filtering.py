@@ -19,24 +19,18 @@ def _add_member(client, headers, family_id, name, role):
     return res.json()
 
 
+from tests.device_auth import pair_test_device
+
+
 def _pair_device(client, headers, family_id, name="Kid phone", platform="android", child_user_id=None):
-    code_res = client.post(
-        "/api/v1/devices/pairing-code",
-        json={
-            "family_id": family_id,
-            "name": name,
-            "platform": platform,
-            "child_user_id": child_user_id,
-        },
-        headers=headers,
+    return pair_test_device(
+        client,
+        headers,
+        family_id,
+        name=name,
+        platform=platform,
+        child_user_id=child_user_id,
     )
-    assert code_res.status_code == 201
-    pair_res = client.post(
-        "/api/v1/devices/pair",
-        json={"pairing_code": code_res.json()["pairing_code"], "device_name": name},
-    )
-    assert pair_res.status_code == 200
-    return pair_res.json()
 
 
 def test_role_based_default_web_filtering_on_pair(client):
@@ -46,12 +40,13 @@ def test_role_based_default_web_filtering_on_pair(client):
     child = _add_member(client, headers, family_id, "Sam", "child")
     elder = _add_member(client, headers, family_id, "Gran", "elder")
 
-    child_pair = _pair_device(client, headers, family_id, "Sam Phone", child_user_id=child["user_id"])
-    elder_pair = _pair_device(client, headers, family_id, "Gran PC", platform="windows", child_user_id=elder["user_id"])
+    child_pair, child_key = _pair_device(client, headers, family_id, "Sam Phone", child_user_id=child["user_id"])
+    elder_pair, elder_key = _pair_device(client, headers, family_id, "Gran PC", platform="windows", child_user_id=elder["user_id"])
 
+    child_path = f"/api/v1/devices/{child_pair['device_id']}/policy"
     child_policy = client.get(
-        f"/api/v1/devices/{child_pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {child_pair['access_token']}"},
+        child_path,
+        headers=child_key.auth_headers("GET", child_path, child_pair["access_token"]),
     ).json()
     assert child_policy["web_filtering"]["enabled"] is True
     assert child_policy["web_filtering"]["dns_profile"] == "family"
@@ -59,9 +54,10 @@ def test_role_based_default_web_filtering_on_pair(client):
     assert child_policy["web_filtering"]["youtube_restricted_mode"] == "off"
     assert child_policy["web_filtering"]["block_doh_bypass"] is True
 
+    elder_path = f"/api/v1/devices/{elder_pair['device_id']}/policy"
     elder_policy = client.get(
-        f"/api/v1/devices/{elder_pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {elder_pair['access_token']}"},
+        elder_path,
+        headers=elder_key.auth_headers("GET", elder_path, elder_pair["access_token"]),
     ).json()
     assert elder_policy["web_filtering"]["dns_profile"] == "malware"
     assert elder_policy["web_filtering"]["safesearch_enabled"] is False
@@ -73,7 +69,7 @@ def test_assigning_elder_updates_pristine_policy_without_clobbering_custom(clien
     family_id = _create_family(client, headers)
     elder = _add_member(client, headers, family_id, "Granddad", "elder")
 
-    pair = _pair_device(client, headers, family_id, "Desktop")
+    pair, _ = _pair_device(client, headers, family_id, "Desktop")
     device_id = pair["device_id"]
 
     res = client.put(
@@ -108,8 +104,8 @@ def test_assigning_elder_updates_pristine_policy_without_clobbering_custom(clien
 def test_update_and_get_policy_does_not_duplicate_web_rules(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id)
-    device_id = pair["device_id"]
+    pair_round, key_round = _pair_device(client, headers, family_id)
+    device_id = pair_round["device_id"]
 
     payload = {
         "version": 1,
@@ -145,7 +141,7 @@ def test_update_and_get_policy_does_not_duplicate_web_rules(client):
     assert put_res2.status_code == 200
     second_get = client.get(
         f"/api/v1/devices/{device_id}/policy",
-        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        headers=key_round.auth_headers("GET", f"/api/v1/devices/{device_id}/policy", pair_round["access_token"]),
     ).json()
     assert len(second_get["web_rules"]) == 2
     assert len(second_get["app_rules"]) == 1
@@ -156,18 +152,18 @@ def test_update_and_get_policy_does_not_duplicate_web_rules(client):
 def test_checkin_records_protection_status_and_preserves_empty_body_compat(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id)
+    pair, key = _pair_device(client, headers, family_id)
     device_id = pair["device_id"]
-    device_headers = {"Authorization": f"Bearer {pair['access_token']}"}
+    checkin_path = f"/api/v1/devices/{device_id}/check-in"
 
     # Older client sends no JSON body
-    empty_res = client.post(f"/api/v1/devices/{device_id}/check-in", headers=device_headers)
+    empty_res = client.post(checkin_path, headers=key.auth_headers("POST", checkin_path, pair["access_token"]))
     assert empty_res.status_code == 200
     assert empty_res.json()["received"] is True
 
     # Phase 1 client sends protection_status
     rich_res = client.post(
-        f"/api/v1/devices/{device_id}/check-in",
+        checkin_path,
         json={
             "protection_status": {
                 "web_shield": "active",
@@ -180,7 +176,7 @@ def test_checkin_records_protection_status_and_preserves_empty_body_compat(clien
                 "parent_pin_set": True,
             }
         },
-        headers=device_headers,
+        headers=key.auth_headers("POST", checkin_path, pair["access_token"]),
     )
     assert rich_res.status_code == 200
 
@@ -203,8 +199,8 @@ def test_shared_policy_profile_inheritance_and_device_overrides(client):
     kids_profile = next(p for p in profiles if p["name"] == "Kids")
 
     # Pair two devices across platforms and attach both to the Kids profile.
-    win_pair = _pair_device(client, headers, family_id, "Kid PC", platform="windows")
-    and_pair = _pair_device(client, headers, family_id, "Kid Tablet", platform="android")
+    win_pair, win_key = _pair_device(client, headers, family_id, "Kid PC", platform="windows")
+    and_pair, and_key = _pair_device(client, headers, family_id, "Kid Tablet", platform="android")
 
     for pair in (win_pair, and_pair):
         assign_res = client.put(
@@ -252,9 +248,10 @@ def test_shared_policy_profile_inheritance_and_device_overrides(client):
     assert put_override.status_code == 200
 
     # Windows agent receives merged rules: app block + roblox.com block + bbc.co.uk override allow.
+    win_policy_path = f"/api/v1/devices/{win_pair['device_id']}/policy"
     win_agent_policy = client.get(
-        f"/api/v1/devices/{win_pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {win_pair['access_token']}"},
+        win_policy_path,
+        headers=win_key.auth_headers("GET", win_policy_path, win_pair["access_token"]),
     ).json()
     assert win_agent_policy["web_filtering"]["youtube_restricted_mode"] == "strict"
     assert len(win_agent_policy["app_rules"]) == 1
@@ -262,9 +259,10 @@ def test_shared_policy_profile_inheritance_and_device_overrides(client):
     assert win_web == {"roblox.com": "block", "bbc.co.uk": "allow"}
 
     # Android agent still gets profile's block for both roblox.com and bbc.co.uk and NO Windows app rule.
+    and_policy_path = f"/api/v1/devices/{and_pair['device_id']}/policy"
     and_agent_policy = client.get(
-        f"/api/v1/devices/{and_pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {and_pair['access_token']}"},
+        and_policy_path,
+        headers=and_key.auth_headers("GET", and_policy_path, and_pair["access_token"]),
     ).json()
     assert and_agent_policy["app_rules"] == []
     and_web = {r["host"]: r["action"] for r in and_agent_policy["web_rules"]}
@@ -274,8 +272,8 @@ def test_shared_policy_profile_inheritance_and_device_overrides(client):
     del_res = client.delete(f"/api/v1/families/{family_id}/profiles/{kids_profile['id']}", headers=headers)
     assert del_res.status_code == 204
     and_after = client.get(
-        f"/api/v1/devices/{and_pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {and_pair['access_token']}"},
+        and_policy_path,
+        headers=and_key.auth_headers("GET", and_policy_path, and_pair["access_token"]),
     ).json()
     assert {r["host"]: r["action"] for r in and_after["web_rules"]} == {"roblox.com": "block", "bbc.co.uk": "block"}
     assert and_after["web_filtering"]["youtube_restricted_mode"] == "strict"
