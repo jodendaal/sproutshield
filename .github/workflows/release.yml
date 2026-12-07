@@ -141,8 +141,7 @@ jobs:
       - name: Package release artifacts
         run: |
           mkdir -p ./release
-          cp ./artifacts/android/sproutshield-android.apk ./release/
-          cp ./artifacts/android/sproutshield-android.aab ./release/
+          find ./artifacts/android -type f \( -name 'sproutshield-android.apk' -o -name 'sproutshield-android.aab' \) -exec cp {} ./release/ \;
           cd ./artifacts/windows
           zip -r ../../release/sproutshield-child-windows-release.zip .
           cp ../windows-installer/*.exe ../../release/
