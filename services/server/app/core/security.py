@@ -190,7 +190,7 @@ def verify_device_proof(
     if not isinstance(public_key, ec.EllipticCurvePublicKey):
         raise ValueError("Invalid device public key type")
 
-    message = f"{method.upper()}\n{path}\n{ts}\n{nonce}\n{sha256_hex(token)}".encode("utf-8")
+    message = f"{method.upper()}\n{path}\n{ts}\n{nonce}\n{sha256_hex(token)}".encode()
     try:
         public_key.verify(sig_bytes, message, ec.ECDSA(hashes.SHA256()))
     except InvalidSignature as exc:

@@ -456,7 +456,9 @@ def refresh_device_token(
     now = utc_now()
     incoming_hash = sha256_hex(payload.refresh_token)
     matches_current = device.refresh_token_hash is not None and incoming_hash == device.refresh_token_hash
-    matches_previous = device.previous_refresh_token_hash is not None and incoming_hash == device.previous_refresh_token_hash
+    matches_previous = (
+        device.previous_refresh_token_hash is not None and incoming_hash == device.previous_refresh_token_hash
+    )
     in_grace = matches_previous and device.grace_expires_at is not None and device.grace_expires_at >= now
 
     if not matches_current and not in_grace:

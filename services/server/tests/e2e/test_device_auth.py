@@ -69,7 +69,8 @@ def test_token_rotation_grace_window_and_reuse_revocation(client, db_session):
     assert rot1["refresh_token"] != old_refresh
 
     # New access token works
-    assert client.get(policy_path, headers=key.auth_headers("GET", policy_path, rot1["access_token"])).status_code == 200
+    new_res = client.get(policy_path, headers=key.auth_headers("GET", policy_path, rot1["access_token"]))
+    assert new_res.status_code == 200
 
     # Old access token still works during 60s grace window
     assert client.get(policy_path, headers=key.auth_headers("GET", policy_path, old_access)).status_code == 200
@@ -104,7 +105,8 @@ def test_parent_revoke_and_repair_issues_new_code_and_blocks_old_key(client):
     assert len(rev_data["pairing_code"]) == 8
 
     # Old token + old key rejected immediately
-    assert client.get(policy_path, headers=old_key.auth_headers("GET", policy_path, paired["access_token"])).status_code == 401
+    old_res = client.get(policy_path, headers=old_key.auth_headers("GET", policy_path, paired["access_token"]))
+    assert old_res.status_code == 401
 
     # Re-pair with a fresh keypair using the returned pairing code
     new_key = TestDeviceKey()

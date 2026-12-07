@@ -1,3 +1,6 @@
+from tests.device_auth import pair_test_device
+
+
 def _auth_header(client, email="parent@example.com", password="secure-password", name="Parent"):
     client.post("/api/v1/auth/register", json={"email": email, "password": password, "name": name})
     response = client.post("/api/v1/auth/login", data={"username": email, "password": password})
@@ -19,9 +22,6 @@ def _add_member(client, headers, family_id, name, role):
     return res.json()
 
 
-from tests.device_auth import pair_test_device
-
-
 def _pair_device(client, headers, family_id, name="Kid phone", platform="android", child_user_id=None):
     return pair_test_device(
         client,
@@ -41,7 +41,9 @@ def test_role_based_default_web_filtering_on_pair(client):
     elder = _add_member(client, headers, family_id, "Gran", "elder")
 
     child_pair, child_key = _pair_device(client, headers, family_id, "Sam Phone", child_user_id=child["user_id"])
-    elder_pair, elder_key = _pair_device(client, headers, family_id, "Gran PC", platform="windows", child_user_id=elder["user_id"])
+    elder_pair, elder_key = _pair_device(
+        client, headers, family_id, "Gran PC", platform="windows", child_user_id=elder["user_id"]
+    )
 
     child_path = f"/api/v1/devices/{child_pair['device_id']}/policy"
     child_policy = client.get(

@@ -31,7 +31,7 @@ class TestDeviceKey:
         ts = int(time.time()) if timestamp is None else timestamp
         n = secrets.token_hex(12) if nonce is None else nonce
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        message = f"{method.upper()}\n{path}\n{ts}\n{n}\n{token_hash}".encode("utf-8")
+        message = f"{method.upper()}\n{path}\n{ts}\n{n}\n{token_hash}".encode()
         sig_der = self.private_key.sign(message, ec.ECDSA(hashes.SHA256()))
         sig_b64url = base64.urlsafe_b64encode(sig_der).rstrip(b"=").decode("ascii")
         return f"{ts}.{n}.{sig_b64url}"
