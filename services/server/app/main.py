@@ -90,11 +90,17 @@ def _ensure_alert_columns() -> None:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN app_version VARCHAR"))
             if "protection_status" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN protection_status JSON"))
+            if "policy_profile_id" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN policy_profile_id VARCHAR"))
     if "policies" in tables:
         existing = {col["name"] for col in inspector.get_columns("policies")}
-        if "web_filtering" not in existing:
-            with engine.begin() as conn:
+        with engine.begin() as conn:
+            if "web_filtering" not in existing:
                 conn.execute(text("ALTER TABLE policies ADD COLUMN web_filtering JSON"))
+            if "override_shared_web_filtering" not in existing:
+                conn.execute(
+                    text("ALTER TABLE policies ADD COLUMN override_shared_web_filtering BOOLEAN NOT NULL DEFAULT 0")
+                )
 
 
 # ---------------------------------------------------------------------------

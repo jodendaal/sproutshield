@@ -190,3 +190,92 @@ def test_checkin_records_protection_status_and_preserves_empty_body_compat(clien
     assert dev["protection_status"]["browser_doh_locked"] is True
     assert dev["protection_status"]["parent_pin_set"] is True
     assert dev["protection_status"]["updated_at"] is not None
+
+
+def test_shared_policy_profile_inheritance_and_device_overrides(client):
+    headers = _auth_header(client)
+    family_id = _create_family(client, headers)
+
+    # Default starter profiles are seeded lazily.
+    profiles_res = client.get(f"/api/v1/families/{family_id}/profiles", headers=headers)
+    assert profiles_res.status_code == 200
+    profiles = profiles_res.json()
+    kids_profile = next(p for p in profiles if p["name"] == "Kids")
+
+    # Pair two devices across platforms and attach both to the Kids profile.
+    win_pair = _pair_device(client, headers, family_id, "Kid PC", platform="windows")
+    and_pair = _pair_device(client, headers, family_id, "Kid Tablet", platform="android")
+
+    for pair in (win_pair, and_pair):
+        assign_res = client.put(
+            f"/api/v1/devices/{pair['device_id']}/profile",
+            json={"policy_profile_id": kids_profile["id"]},
+            headers=headers,
+        )
+        assert assign_res.status_code == 200
+
+    # Update Kids profile -> both devices immediately inherit shared web rules & DNS level, with bumped version.
+    update_res = client.put(
+        f"/api/v1/families/{family_id}/profiles/{kids_profile['id']}",
+        json={
+            "web_filtering": {
+                "enabled": True,
+                "dns_profile": "family",
+                "blocked_categories": ["adult", "malware_phishing", "gaming"],
+                "safesearch_enabled": True,
+                "youtube_restricted_mode": "strict",
+                "block_doh_bypass": True,
+                "friendly_block_alerts": True,
+            },
+            "web_rules": [
+                {"host": "roblox.com", "action": "block"},
+                {"host": "bbc.co.uk", "action": "block"},
+            ],
+        },
+        headers=headers,
+    )
+    assert update_res.status_code == 200
+    assert update_res.json()["device_count"] == 2
+
+    # Add a device-specific app block and web override (allow bbc.co.uk) on the Windows PC only.
+    win_parent_before = client.get(f"/api/v1/devices/{win_pair['device_id']}/policy/parent", headers=headers).json()
+    assert win_parent_before["rules"] == []  # Shared profile rules are NOT leaked into device overrides
+    win_parent_before["rules"] = [
+        {"type": "app", "action": "block", "target": "discord.exe", "details": {}},
+        {"type": "web", "action": "allow", "target": "bbc.co.uk", "details": {}},
+    ]
+    put_override = client.put(
+        f"/api/v1/devices/{win_pair['device_id']}/policy",
+        json=win_parent_before,
+        headers=headers,
+    )
+    assert put_override.status_code == 200
+
+    # Windows agent receives merged rules: app block + roblox.com block + bbc.co.uk override allow.
+    win_agent_policy = client.get(
+        f"/api/v1/devices/{win_pair['device_id']}/policy",
+        headers={"Authorization": f"Bearer {win_pair['access_token']}"},
+    ).json()
+    assert win_agent_policy["web_filtering"]["youtube_restricted_mode"] == "strict"
+    assert len(win_agent_policy["app_rules"]) == 1
+    win_web = {r["host"]: r["action"] for r in win_agent_policy["web_rules"]}
+    assert win_web == {"roblox.com": "block", "bbc.co.uk": "allow"}
+
+    # Android agent still gets profile's block for both roblox.com and bbc.co.uk and NO Windows app rule.
+    and_agent_policy = client.get(
+        f"/api/v1/devices/{and_pair['device_id']}/policy",
+        headers={"Authorization": f"Bearer {and_pair['access_token']}"},
+    ).json()
+    assert and_agent_policy["app_rules"] == []
+    and_web = {r["host"]: r["action"] for r in and_agent_policy["web_rules"]}
+    assert and_web == {"roblox.com": "block", "bbc.co.uk": "block"}
+
+    # Deleting the profile preserves active protection on the unlinked devices.
+    del_res = client.delete(f"/api/v1/families/{family_id}/profiles/{kids_profile['id']}", headers=headers)
+    assert del_res.status_code == 204
+    and_after = client.get(
+        f"/api/v1/devices/{and_pair['device_id']}/policy",
+        headers={"Authorization": f"Bearer {and_pair['access_token']}"},
+    ).json()
+    assert {r["host"]: r["action"] for r in and_after["web_rules"]} == {"roblox.com": "block", "bbc.co.uk": "block"}
+    assert and_after["web_filtering"]["youtube_restricted_mode"] == "strict"

@@ -1,101 +1,42 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Shield, Globe, Save, X, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
-import { api, Family, LlmStatus, LlmTestResult, Policy, PolicyRule, WebFilteringSettings } from "@/lib/api";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Edit2,
+  Globe,
+  Plus,
+  Save,
+  Settings,
+  Shield,
+  Sparkles,
+  X,
+} from "lucide-react";
+import {
+  api,
+  Family,
+  LlmStatus,
+  LlmTestResult,
+  Policy,
+  PolicyProfile,
+  PolicyRule,
+  SharedWebRule,
+  WebFilteringSettings,
+} from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
+import WebSafetyEditor from "@/components/WebSafetyEditor";
 import { formatPlatform } from "@/lib/format";
+import {
+  defaultWebFiltering,
+  formatDnsSummary,
+  normalizeDomainHost,
+  webCategories,
+} from "@/lib/webFilteringPresets";
 
-const defaultWebFiltering: WebFilteringSettings = {
-  enabled: true,
-  dns_profile: "family",
-  blocked_categories: ["adult", "malware_phishing", "gambling"],
-  safesearch_enabled: true,
-  youtube_restricted_mode: "off",
-  block_doh_bypass: true,
-  friendly_block_alerts: true,
-};
-
-const webCategories = [
-  { id: "adult", label: "Adult" },
-  { id: "malware_phishing", label: "Malware & Phishing" },
-  { id: "gambling", label: "Gambling" },
-  { id: "social_media", label: "Social Media" },
-  { id: "gaming", label: "Gaming" },
-  { id: "video_streaming", label: "Video Streaming" },
-  { id: "ai_companions", label: "AI Companions" },
-];
-
-const dnsProfileDescriptions: Record<WebFilteringSettings["dns_profile"], string> = {
-  family:
-    "Routes allowed lookups over encrypted Cloudflare Family DNS-over-HTTPS (1.1.1.3 / 1.0.0.3), blocking adult sites, malware, and phishing automatically — even on 5G or away from home.",
-  malware:
-    "Routes allowed lookups over encrypted Cloudflare Security DNS-over-HTTPS (1.1.1.2 / 1.0.0.2), blocking malware and phishing without restricting general content.",
-  clean:
-    "Routes allowed lookups over un-filtered encrypted Cloudflare DoH (1.1.1.1 / 1.0.0.1); only your SproutShield categories and custom domain rules block websites.",
-  off:
-    "Forwards allowed lookups through the device's normal OS or router DNS (e.g. your home Cloudflare Gateway or Pi-hole) while still enforcing SproutShield custom rules locally.",
-};
-
-const webPresets: { id: string; label: string; description: string; settings: WebFilteringSettings }[] = [
-  {
-    id: "strict_child",
-    label: "Strict Child",
-    description: "Family DNS + SafeSearch + Adult, Gambling, Social & AI blocked",
-    settings: {
-      enabled: true,
-      dns_profile: "family",
-      blocked_categories: ["adult", "malware_phishing", "gambling", "social_media", "ai_companions"],
-      safesearch_enabled: true,
-      youtube_restricted_mode: "off",
-      block_doh_bypass: true,
-      friendly_block_alerts: true,
-    },
-  },
-  {
-    id: "balanced_teen",
-    label: "Balanced Teen",
-    description: "Family DNS + SafeSearch + Adult, Malware & Gambling blocked",
-    settings: {
-      enabled: true,
-      dns_profile: "family",
-      blocked_categories: ["adult", "malware_phishing", "gambling"],
-      safesearch_enabled: true,
-      youtube_restricted_mode: "off",
-      block_doh_bypass: true,
-      friendly_block_alerts: true,
-    },
-  },
-  {
-    id: "scam_shield",
-    label: "Scam & Phishing Shield",
-    description: "Malware & phishing protection without SafeSearch restrictions",
-    settings: {
-      enabled: true,
-      dns_profile: "malware",
-      blocked_categories: ["malware_phishing"],
-      safesearch_enabled: false,
-      youtube_restricted_mode: "off",
-      block_doh_bypass: true,
-      friendly_block_alerts: true,
-    },
-  },
-  {
-    id: "off",
-    label: "Filter Off",
-    description: "Pause Web Shield filtering",
-    settings: {
-      enabled: false,
-      dns_profile: "off",
-      blocked_categories: [],
-      safesearch_enabled: false,
-      youtube_restricted_mode: "off",
-      block_doh_bypass: false,
-      friendly_block_alerts: true,
-    },
-  },
-];
+type PolicyTab = "web" | "apps" | "risk" | "updates";
 
 const defaultMlSettings: Policy["ml_settings"] = {
   screen_text_analysis_enabled: true,
@@ -126,57 +67,87 @@ const appPresets = [
   { label: "Snapchat", target: "snapchat" },
 ];
 
+const categoryLabelById = Object.fromEntries(webCategories.map((c) => [c.id, c.label]));
+
 export default function PolicyPage() {
   const { deviceId } = useParams() as { deviceId: string };
   const hasLoaded = useRef(false);
+
+  const [activeTab, setActiveTab] = useState<PolicyTab>("web");
+  const [familyId, setFamilyId] = useState("");
   const [deviceName, setDeviceName] = useState("");
   const [devicePlatform, setDevicePlatform] = useState("");
+  const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
+  const [policyProfileId, setPolicyProfileId] = useState<string | null>(null);
+  const [policyProfile, setPolicyProfile] = useState<PolicyProfile | null>(null);
+  const [overrideSharedWebFiltering, setOverrideSharedWebFiltering] = useState(false);
+
   const [rules, setRules] = useState<PolicyRule[]>([]);
   const [mlSettings, setMlSettings] = useState<Policy["ml_settings"]>(defaultMlSettings);
   const [webFiltering, setWebFiltering] = useState<WebFilteringSettings>(defaultWebFiltering);
+
   const [packageName, setPackageName] = useState("");
-  const [webHost, setWebHost] = useState("");
+  const [overrideHost, setOverrideHost] = useState("");
   const [recentApps, setRecentApps] = useState<string[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [assigningProfile, setAssigningProfile] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState("");
   const [isDirty, setIsDirty] = useState(false);
+
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
   const [llmTestResult, setLlmTestResult] = useState<LlmTestResult | null>(null);
+
+  const [profileModalState, setProfileModalState] = useState<{
+    open: boolean;
+    profile: PolicyProfile | null;
+    copyFromDevice?: boolean;
+  }>({ open: false, profile: null });
+
+  const loadPolicyState = useCallback(async () => {
+    const [policy, status] = await Promise.all([
+      api.getDevicePolicy(deviceId) as Promise<Policy>,
+      api.getLlmStatus().catch(() => null),
+    ]);
+    setRules(policy.rules || []);
+    setMlSettings({
+      ...defaultMlSettings,
+      ...(policy.ml_settings || {}),
+      ml_model: "keeper_v1" as const,
+    });
+    setWebFiltering({ ...defaultWebFiltering, ...(policy.web_filtering || {}) });
+    setPolicyProfileId(policy.policy_profile_id ?? null);
+    setPolicyProfile(policy.policy_profile ?? null);
+    setOverrideSharedWebFiltering(Boolean(policy.override_shared_web_filtering));
+    setLlmStatus(status);
+    setIsDirty(false);
+  }, [deviceId]);
 
   useEffect(() => {
     hasLoaded.current = false;
     async function load() {
       try {
-        const [policy, status] = await Promise.all([
-          api.getDevicePolicy(deviceId) as Promise<Policy>,
-          api.getLlmStatus().catch(() => null),
-        ]);
-        const initialRules = policy.rules || [];
-        const initialMl = {
-          ...defaultMlSettings,
-          ...(policy.ml_settings || {}),
-          ml_model: "keeper_v1" as const,
-        };
-        setRules(initialRules);
-        setMlSettings(initialMl);
-        setWebFiltering({ ...defaultWebFiltering, ...(policy.web_filtering || {}) });
-        setLlmStatus(status);
-        setIsDirty(false);
+        await loadPolicyState();
 
-        let familyId = localStorage.getItem("sproutshield_family_id");
-        if (!familyId) {
+        let fId = localStorage.getItem("sproutshield_family_id") || "";
+        if (!fId) {
           const families: Family[] = await api.listFamilies();
           if (families.length > 0) {
-            familyId = families[0].id;
-            localStorage.setItem("sproutshield_family_id", familyId);
+            fId = families[0].id;
+            localStorage.setItem("sproutshield_family_id", fId);
           }
         }
-        if (familyId) {
-          const family = await api.getFamily(familyId);
-          const device = family.devices.find((d: { id: string; name: string }) => d.id === deviceId);
+        if (fId) {
+          setFamilyId(fId);
+          const [family, loadedProfiles] = await Promise.all([
+            api.getFamily(fId) as Promise<Family>,
+            api.listFamilyProfiles(fId).catch(() => [] as PolicyProfile[]),
+          ]);
+          setProfiles(loadedProfiles);
+          const device = family.devices.find((d) => d.id === deviceId);
           if (device) {
             setDeviceName(device.name);
             setDevicePlatform(device.platform);
@@ -186,7 +157,7 @@ export default function PolicyPage() {
             const today = new Date();
             const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
             const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-            const usage = await api.listUsageApps(familyId, {
+            const usage = await api.listUsageApps(fId, {
               device_id: deviceId,
               from_date: start.toISOString(),
               to_date: end.toISOString(),
@@ -205,7 +176,35 @@ export default function PolicyPage() {
       }
     }
     load();
-  }, [deviceId]);
+  }, [deviceId, loadPolicyState]);
+
+  function markDirty() {
+    if (hasLoaded.current) {
+      setIsDirty(true);
+      setSavedMessage("");
+    }
+  }
+
+  async function handleAssignProfile(nextProfileId: string) {
+    setAssigningProfile(true);
+    setError("");
+    setSavedMessage("");
+    try {
+      await api.assignDeviceProfile(deviceId, nextProfileId || null);
+      await loadPolicyState();
+      if (familyId) {
+        const refreshedProfiles = await api.listFamilyProfiles(familyId).catch(() => profiles);
+        setProfiles(refreshedProfiles);
+      }
+      setSavedMessage(
+        nextProfileId ? "Assigned device to shared profile." : "Switched device to standalone settings."
+      );
+    } catch (err: any) {
+      setError(err.message || "Failed to update shared profile assignment");
+    } finally {
+      setAssigningProfile(false);
+    }
+  }
 
   async function handleTestLlm() {
     setTestingLlm(true);
@@ -225,67 +224,33 @@ export default function PolicyPage() {
     }
   }
 
-  function markDirty() {
-    if (hasLoaded.current) {
-      setIsDirty(true);
-      setSaved(false);
-    }
-  }
-
   function addAppBlock(target: string) {
     const trimmed = target.trim();
     if (!trimmed) return;
     if (rules.some((r) => r.type === "app" && r.action === "block" && r.target === trimmed)) return;
-    setRules([...rules, { type: "app", action: "block", target: trimmed, details: {} }]);
+    setRules((prev) => [...prev, { type: "app", action: "block", target: trimmed, details: {} }]);
     setPackageName("");
     markDirty();
   }
 
-  function addWebRule(host: string, action: "block" | "allow") {
-    const normalized = host
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\//, "")
-      .replace(/^\*\./, "")
-      .split("/")[0]
-      .replace(/\.+$/, "");
+  function addDeviceWebRule(host: string, action: "block" | "allow") {
+    const normalized = normalizeDomainHost(host);
     if (!normalized) return;
     setRules((prev) => [
-      ...prev.filter((r) => !(r.type === "web" && r.target === normalized)),
+      ...prev.filter((r) => !(r.type === "web" && normalizeDomainHost(r.target || "") === normalized)),
       { type: "web", action, target: normalized, details: {} },
     ]);
-    setWebHost("");
     markDirty();
   }
 
-  function handleAddSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    addAppBlock(packageName);
-  }
-
-  function handleAddWebSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    addWebRule(webHost, "block");
+  function removeDeviceWebRule(host: string) {
+    const normalized = normalizeDomainHost(host);
+    setRules((prev) => prev.filter((r) => !(r.type === "web" && normalizeDomainHost(r.target || "") === normalized)));
+    markDirty();
   }
 
   function updateWebFiltering(patch: Partial<WebFilteringSettings>) {
     setWebFiltering((prev) => ({ ...prev, ...patch }));
-    markDirty();
-  }
-
-  function toggleCategory(categoryId: string) {
-    setWebFiltering((prev) => {
-      const exists = prev.blocked_categories.includes(categoryId);
-      const next = exists
-        ? prev.blocked_categories.filter((c) => c !== categoryId)
-        : [...prev.blocked_categories, categoryId];
-      return { ...prev, blocked_categories: next };
-    });
-    markDirty();
-  }
-
-  function removeRuleByRef(targetRule: PolicyRule) {
-    setRules((prev) => prev.filter((r) => r !== targetRule));
     markDirty();
   }
 
@@ -297,7 +262,7 @@ export default function PolicyPage() {
   async function savePolicy() {
     setSaving(true);
     setError("");
-    setSaved(false);
+    setSavedMessage("");
     try {
       await api.updateDevicePolicy(deviceId, {
         version: 1,
@@ -308,8 +273,9 @@ export default function PolicyPage() {
         location_rules: [],
         ml_settings: { ...mlSettings, ml_model: "keeper_v1" },
         web_filtering: webFiltering,
+        override_shared_web_filtering: overrideSharedWebFiltering,
       });
-      setSaved(true);
+      setSavedMessage("Device policy saved.");
       setIsDirty(false);
     } catch (err: any) {
       setError(err.message);
@@ -325,12 +291,39 @@ export default function PolicyPage() {
       ? "e.g. com.example.app"
       : "App or package name";
 
-  const suggestionApps = recentApps
-    .filter((app) => !rules.some((r) => r.target === app))
-    .slice(0, 5);
-
+  const suggestionApps = recentApps.filter((app) => !rules.some((r) => r.target === app)).slice(0, 5);
   const appRulesList = rules.filter((r) => r.type === "app");
-  const webRulesList = rules.filter((r) => r.type === "web");
+  const deviceWebRules: SharedWebRule[] = useMemo(
+    () =>
+      rules
+        .filter((r) => r.type === "web" && r.target)
+        .map((r) => ({
+          host: normalizeDomainHost(r.target || ""),
+          action: r.action === "allow" ? "allow" : "block",
+          details: r.details || {},
+        })),
+    [rules]
+  );
+
+  const sharedHostSet = useMemo(
+    () => new Set((policyProfile?.web_rules || []).map((r) => r.host)),
+    [policyProfile]
+  );
+  const overriddenHosts = useMemo(
+    () => new Set(deviceWebRules.map((r) => r.host).filter((h) => sharedHostSet.has(h))),
+    [deviceWebRules, sharedHostSet]
+  );
+
+  const totalWebRulesCount =
+    (policyProfile?.web_rules.length || 0) +
+    deviceWebRules.filter((r) => !sharedHostSet.has(r.host)).length;
+
+  const tabs: { id: PolicyTab; label: string; count?: number; icon: React.ReactNode }[] = [
+    { id: "web", label: "Web Safety", count: totalWebRulesCount || undefined, icon: <Globe size={15} /> },
+    { id: "apps", label: "Apps", count: appRulesList.length || undefined, icon: <Shield size={15} /> },
+    { id: "risk", label: "Scam & Risk Shield", icon: <Sparkles size={15} /> },
+    { id: "updates", label: "Device Updates", icon: <Settings size={15} /> },
+  ];
 
   if (loading) {
     return <div className="container">Loading…</div>;
@@ -346,255 +339,383 @@ export default function PolicyPage() {
         ]}
       />
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
-        <h1 style={{ margin: 0 }}>Policy for {deviceName || deviceId}</h1>
-        <span style={{ color: "var(--muted)" }}>{formatPlatform(devicePlatform)} device</span>
-      </div>
-
-      {error && <div className="error" style={{ marginTop: "1rem" }}>{error}</div>}
-      {saved && <div className="success" style={{ marginTop: "1rem" }}>Policy saved.</div>}
-
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2 style={{ marginTop: 0 }}>App blocking</h2>
-        <form onSubmit={handleAddSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-          <input
-            type="text"
-            list="recent-apps"
-            placeholder={placeholder}
-            value={packageName}
-            onChange={(e) => setPackageName(e.target.value)}
-            style={{ flex: 1, minWidth: 220 }}
-          />
-          <datalist id="recent-apps">
-            {suggestionApps.map((app) => (
-              <option key={app} value={app} />
-            ))}
-          </datalist>
-          <button type="submit">
-            <Shield size={16} />
-            Block app
-          </button>
-        </form>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
-          <span style={{ color: "var(--muted)", fontSize: "0.85rem" }}>Quick block:</span>
-          {appPresets.map((preset) => (
-            <button
-              key={preset.target}
-              type="button"
-              className="secondary"
-              style={{ padding: "0.25rem 0.5rem", fontSize: "0.8rem" }}
-              onClick={() => addAppBlock(preset.target)}
-              disabled={rules.some((r) => r.target === preset.target)}
-            >
-              {preset.label}
-            </button>
-          ))}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+        <div>
+          <h1 style={{ margin: 0 }}>Policy for {deviceName || deviceId}</h1>
+          <span style={{ color: "var(--muted)", fontSize: "0.9rem" }}>{formatPlatform(devicePlatform)} device</span>
         </div>
 
-        {appRulesList.length === 0 ? (
-          <p style={{ color: "var(--muted)" }}>No apps blocked yet. Add an app above or choose a preset.</p>
-        ) : (
-          <ul className="list">
-            {appRulesList.map((rule, idx) => (
-              <li key={`app-${rule.target}-${idx}`}>
-                <span>
-                  <span className="badge badge-amber">app</span>{" "}
-                  {rule.action} {rule.target}
-                </span>
-                <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
-                  <X size={14} />
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
+        {familyId && (
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            <label htmlFor="shared-profile-select" style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
+              Shared Web Profile:
+            </label>
+            <select
+              id="shared-profile-select"
+              value={policyProfileId || ""}
+              disabled={assigningProfile}
+              onChange={(e) => handleAssignProfile(e.target.value)}
+              style={{ width: "auto", minWidth: 190, padding: "0.4rem 0.65rem", fontSize: "0.88rem" }}
+            >
+              <option value="">Standalone (this device only)</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.device_count} {p.device_count === 1 ? "device" : "devices"})
+                </option>
+              ))}
+            </select>
+
+            {policyProfile && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setProfileModalState({ open: true, profile: policyProfile })}
+                style={{ padding: "0.4rem 0.7rem", fontSize: "0.84rem" }}
+              >
+                <Edit2 size={14} />
+                Edit {policyProfile.name}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                setProfileModalState({
+                  open: true,
+                  profile: null,
+                  copyFromDevice: !policyProfile,
+                })
+              }
+              style={{ padding: "0.4rem 0.7rem", fontSize: "0.84rem" }}
+              title="Create a new shared Web Safety profile to reuse across multiple devices"
+            >
+              <Plus size={14} />
+              New profile
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-          <h2 style={{ margin: 0 }}>Web &amp; Search Safety</h2>
-          <span className={`badge ${webFiltering.enabled ? "badge-green" : "badge-amber"}`}>
-            {webFiltering.enabled ? `Cloudflare (${webFiltering.dns_profile})` : "Filtering paused"}
-          </span>
+      {error && (
+        <div className="error" style={{ marginTop: "1rem" }}>
+          {error}
         </div>
-        <p style={{ color: "var(--muted)", fontSize: "0.9rem", marginTop: "0.35rem" }}>
-          Checks every domain lookup on-device (using Windows local DNS filtering or Android&apos;s built-in local VPN — traffic is not routed through external VPN servers) and resolves allowed sites upstream via encrypted <strong>Cloudflare DNS-over-HTTPS (DoH)</strong>.
-        </p>
+      )}
+      {savedMessage && (
+        <div className="success" style={{ marginTop: "1rem" }}>
+          {savedMessage}
+        </div>
+      )}
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
-          {webPresets.map((preset) => (
+      {/* Clean Tab Navigation */}
+      <div
+        role="tablist"
+        aria-label="Policy sections"
+        style={{
+          display: "flex",
+          gap: "0.45rem",
+          flexWrap: "wrap",
+          marginTop: "1rem",
+          marginBottom: "1rem",
+          paddingBottom: "0.65rem",
+          borderBottom: "1px solid var(--border)",
+        }}
+      >
+        {tabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
             <button
-              key={preset.id}
+              key={tab.id}
               type="button"
-              className="secondary"
-              title={preset.description}
-              onClick={() => updateWebFiltering(preset.settings)}
-              style={{ padding: "0.4rem 0.75rem", fontSize: "0.85rem" }}
+              role="tab"
+              aria-selected={active}
+              className={active ? "" : "secondary"}
+              onClick={() => setActiveTab(tab.id)}
+              style={{ padding: "0.45rem 0.85rem", fontSize: "0.88rem" }}
             >
-              {preset.label}
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.count !== undefined && (
+                <span
+                  style={{
+                    fontSize: "0.75rem",
+                    padding: "0.05rem 0.45rem",
+                    borderRadius: "999px",
+                    background: active ? "rgba(255,255,255,0.22)" : "var(--bg)",
+                    color: active ? "white" : "var(--muted)",
+                  }}
+                >
+                  {tab.count}
+                </span>
+              )}
             </button>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
-        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={webFiltering.enabled}
-            onChange={(e) => updateWebFiltering({ enabled: e.target.checked })}
-            style={{ width: "auto" }}
-          />
-          <span><strong>Enable Web Shield</strong> (on-device DNS filter + encrypted Cloudflare upstream)</span>
-        </label>
+      {/* TAB 1: WEB SAFETY */}
+      {activeTab === "web" && (
+        <div className="card">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+            <h2 style={{ margin: 0 }}>Web &amp; Search Safety</h2>
+            {policyProfile ? (
+              <span className="badge badge-green">
+                Shared Profile: {policyProfile.name}
+                {overrideSharedWebFiltering ? " (Overridden)" : ""}
+              </span>
+            ) : (
+              <span className={`badge ${webFiltering.enabled ? "badge-green" : "badge-amber"}`}>
+                {webFiltering.enabled ? formatDnsSummary(webFiltering) : "Filtering paused"}
+              </span>
+            )}
+          </div>
+          <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.35rem", marginBottom: "1rem" }}>
+            Checks lookups on-device (Windows local DNS or Android local VPN) and routes allowed traffic through
+            encrypted <strong>Cloudflare DNS-over-HTTPS (DoH)</strong>.
+          </p>
 
-        <div style={{ opacity: webFiltering.enabled ? 1 : 0.6 }}>
-          <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", marginBottom: "1rem" }}>
-            <div>
-              <label htmlFor="dns-profile">Protective DNS level</label>
-              <select
-                id="dns-profile"
-                value={webFiltering.dns_profile}
-                onChange={(e) =>
-                  updateWebFiltering({
-                    dns_profile: e.target.value as WebFilteringSettings["dns_profile"],
-                  })
-                }
+          {policyProfile && (
+            <div
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: "0.5rem",
+                padding: "0.85rem 1rem",
+                background: "var(--bg)",
+                marginBottom: "1rem",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                <div>
+                  <strong>Inherited from &ldquo;{policyProfile.name}&rdquo;</strong>
+                  <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginTop: "0.15rem" }}>
+                    {formatDnsSummary(policyProfile.web_filtering)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setProfileModalState({ open: true, profile: policyProfile })}
+                  style={{ padding: "0.35rem 0.7rem", fontSize: "0.83rem" }}
+                >
+                  <Edit2 size={14} />
+                  Edit shared rules
+                </button>
+              </div>
+
+              {policyProfile.web_filtering.blocked_categories.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginTop: "0.65rem" }}>
+                  {policyProfile.web_filtering.blocked_categories.map((cat) => (
+                    <span key={cat} className="badge badge-amber">
+                      {categoryLabelById[cat] || cat}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {policyProfile.web_rules.length > 0 && (
+                <div style={{ marginTop: "0.65rem", fontSize: "0.84rem" }}>
+                  <span style={{ color: "var(--muted)", marginRight: "0.4rem" }}>Shared site rules:</span>
+                  {policyProfile.web_rules.map((r) => (
+                    <span
+                      key={r.host}
+                      className={`badge ${r.action === "allow" ? "badge-green" : "badge-red"}`}
+                      style={{ marginRight: "0.35rem", marginBottom: "0.25rem", display: "inline-block" }}
+                    >
+                      {r.action}: {r.host}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                  marginTop: "0.8rem",
+                  paddingTop: "0.7rem",
+                  borderTop: "1px solid var(--border)",
+                  cursor: "pointer",
+                  fontSize: "0.88rem",
+                }}
               >
-                <option value="family">Cloudflare Family (blocks adult, malware &amp; phishing)</option>
-                <option value="malware">Cloudflare Security (blocks malware &amp; phishing only)</option>
-                <option value="clean">Cloudflare Encrypted (custom rules &amp; categories only)</option>
-                <option value="off">System / Home DNS (custom rules only)</option>
-              </select>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.35rem 0 0" }}>
-                {dnsProfileDescriptions[webFiltering.dns_profile] || dnsProfileDescriptions.family}
-              </p>
+                <input
+                  type="checkbox"
+                  checked={overrideSharedWebFiltering}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    if (next && !overrideSharedWebFiltering && policyProfile) {
+                      setWebFiltering({ ...policyProfile.web_filtering });
+                    }
+                    setOverrideSharedWebFiltering(next);
+                    markDirty();
+                  }}
+                  style={{ width: "auto" }}
+                />
+                <span>Override DNS &amp; category settings for this device only</span>
+              </label>
             </div>
+          )}
 
+          {policyProfile && !overrideSharedWebFiltering ? (
             <div>
-              <label htmlFor="youtube-restricted">YouTube Restricted Mode</label>
-              <select
-                id="youtube-restricted"
-                value={webFiltering.youtube_restricted_mode}
-                onChange={(e) =>
-                  updateWebFiltering({
-                    youtube_restricted_mode: e.target.value as WebFilteringSettings["youtube_restricted_mode"],
-                  })
-                }
+              <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>
+                Device-specific website overrides (this device only)
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!overrideHost.trim()) return;
+                  addDeviceWebRule(overrideHost, "block");
+                  setOverrideHost("");
+                }}
+                style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}
               >
-                <option value="off">Off (default)</option>
-                <option value="moderate">Moderate (blocks mature videos)</option>
-                <option value="strict">Strict (curated child-safe only)</option>
-              </select>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.35rem 0 0" }}>
-                Applies YouTube&apos;s SafeSearch DNS mapping (<code>restrict.youtube.com</code> / <code>restrictmoderate.youtube.com</code>).
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gap: "0.65rem", marginBottom: "1rem" }}>
-            <div>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
                 <input
-                  type="checkbox"
-                  checked={webFiltering.safesearch_enabled}
-                  onChange={(e) => updateWebFiltering({ safesearch_enabled: e.target.checked })}
-                  style={{ width: "auto" }}
+                  type="text"
+                  placeholder="Override or add site for this device only (e.g. youtube.com)"
+                  value={overrideHost}
+                  onChange={(e) => setOverrideHost(e.target.value)}
+                  style={{ flex: 1, minWidth: 220 }}
                 />
-                <span><strong>Enforce SafeSearch</strong> (Google, Bing, DuckDuckGo)</span>
-              </label>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                Forces SafeSearch at the DNS layer for supported search engines.
-              </p>
-            </div>
+                <button type="submit">
+                  <Globe size={16} />
+                  Block site
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    if (!overrideHost.trim()) return;
+                    addDeviceWebRule(overrideHost, "allow");
+                    setOverrideHost("");
+                  }}
+                >
+                  Always allow
+                </button>
+              </form>
 
-            <div>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={webFiltering.block_doh_bypass}
-                  onChange={(e) => updateWebFiltering({ block_doh_bypass: e.target.checked })}
-                  style={{ width: "auto" }}
-                />
-                <span><strong>Prevent browser Secure DNS (DoH) bypass</strong></span>
-              </label>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                Locks built-in browser Secure DNS off in Edge, Chrome, and Firefox so websites cannot bypass Web Shield or your home router DNS. Off-device DNS still leaves encrypted through Cloudflare DoH — uncheck if you want browsers to use their own Secure DNS directly (which bypasses browser filtering).
-              </p>
+              {deviceWebRules.length === 0 ? (
+                <p style={{ color: "var(--muted)", fontSize: "0.86rem", marginBottom: 0 }}>
+                  No per-device website overrides. This device follows {policyProfile.name} rules directly.
+                </p>
+              ) : (
+                <ul className="list">
+                  {deviceWebRules.map((rule) => (
+                    <li key={rule.host}>
+                      <span>
+                        <span className={`badge ${rule.action === "allow" ? "badge-green" : "badge-red"}`}>
+                          {rule.action}
+                        </span>{" "}
+                        {rule.host}
+                        {overriddenHosts.has(rule.host) && (
+                          <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.4rem" }}>
+                            (overrides {policyProfile.name})
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeDeviceWebRule(rule.host)}
+                        className="danger"
+                        style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }}
+                      >
+                        <X size={14} />
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-
-            <div>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={webFiltering.friendly_block_alerts}
-                  onChange={(e) => updateWebFiltering({ friendly_block_alerts: e.target.checked })}
-                  style={{ width: "auto" }}
-                />
-                <span><strong>Notify on blocked sites</strong></span>
-              </label>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                Displays an on-screen popup on Windows/Android when a website is blocked and sends an alert for category or custom-rule blocks.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ marginBottom: "1rem" }}>
-            <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>Blocked categories</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-              {webCategories.map((cat) => {
-                const active = webFiltering.blocked_categories.includes(cat.id);
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    className={active ? "" : "secondary"}
-                    onClick={() => toggleCategory(cat.id)}
-                    style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
-                  >
-                    {active ? "✓ " : ""}{cat.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          ) : (
+            <WebSafetyEditor
+              webFiltering={webFiltering}
+              webRules={deviceWebRules}
+              onChangeWebFiltering={updateWebFiltering}
+              onAddWebRule={addDeviceWebRule}
+              onRemoveWebRule={removeDeviceWebRule}
+              rulesHeading={
+                policyProfile
+                  ? `Device-specific website rules (merged with ${policyProfile.name})`
+                  : "Custom website rules (Always Block & Always Allow)"
+              }
+              overriddenHosts={overriddenHosts}
+            />
+          )}
         </div>
+      )}
 
-        <div style={{ paddingTop: "0.85rem", borderTop: "1px solid var(--border)" }}>
-          <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>
-            Custom website rules (Always Block &amp; Always Allow)
-          </div>
-          <form onSubmit={handleAddWebSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+      {/* TAB 2: APPS */}
+      {activeTab === "apps" && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>App blocking</h2>
+          <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.25rem", marginBottom: "0.85rem" }}>
+            App rules apply only to this device since Windows (<code>.exe</code>) and Android (<code>com.package</code>)
+            app names differ.
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              addAppBlock(packageName);
+            }}
+            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.9rem", flexWrap: "wrap" }}
+          >
             <input
               type="text"
-              placeholder="e.g. example.com or bbc.co.uk"
-              value={webHost}
-              onChange={(e) => setWebHost(e.target.value)}
+              list="recent-apps"
+              placeholder={placeholder}
+              value={packageName}
+              onChange={(e) => setPackageName(e.target.value)}
               style={{ flex: 1, minWidth: 220 }}
             />
+            <datalist id="recent-apps">
+              {suggestionApps.map((app) => (
+                <option key={app} value={app} />
+              ))}
+            </datalist>
             <button type="submit">
-              <Globe size={16} />
-              Block site
-            </button>
-            <button type="button" className="secondary" onClick={() => addWebRule(webHost, "allow")}>
-              Always allow
+              <Shield size={16} />
+              Block app
             </button>
           </form>
-          {webRulesList.length === 0 ? (
-            <p style={{ color: "var(--muted)", marginBottom: 0 }}>
-              No custom domain overrides yet. Category &amp; Cloudflare Family protection still apply automatically.
-            </p>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "1rem", alignItems: "center" }}>
+            <span style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Quick block:</span>
+            {appPresets.map((preset) => (
+              <button
+                key={preset.target}
+                type="button"
+                className="secondary"
+                style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}
+                onClick={() => addAppBlock(preset.target)}
+                disabled={rules.some((r) => r.target === preset.target)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {appRulesList.length === 0 ? (
+            <p style={{ color: "var(--muted)", marginBottom: 0 }}>No apps blocked on this device yet.</p>
           ) : (
             <ul className="list">
-              {webRulesList.map((rule, idx) => (
-                <li key={`web-${rule.target}-${idx}`}>
+              {appRulesList.map((rule, idx) => (
+                <li key={`app-${rule.target}-${idx}`}>
                   <span>
-                    <span className={`badge ${rule.action === "allow" ? "badge-green" : "badge-red"}`}>
-                      {rule.action}
-                    </span>{" "}
-                    {rule.target}
+                    <span className="badge badge-red">{rule.action}</span> {rule.target}
                   </span>
-                  <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRules((prev) => prev.filter((r) => r !== rule));
+                      markDirty();
+                    }}
+                    className="danger"
+                    style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }}
+                  >
                     <X size={14} />
                     Remove
                   </button>
@@ -603,225 +724,252 @@ export default function PolicyPage() {
             </ul>
           )}
         </div>
-      </div>
+      )}
 
-      <div className="card" style={{ marginTop: "1rem" }}>
-        <h2 style={{ marginTop: 0 }}>Risk detection</h2>
-
-        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={mlSettings.screen_text_analysis_enabled}
-            onChange={(e) => updateMlSettings({ screen_text_analysis_enabled: e.target.checked })}
-            style={{ width: "auto" }}
-          />
-          <span>Enable on-device screen text analysis</span>
-        </label>
-
-        <div style={{ opacity: mlSettings.screen_text_analysis_enabled ? 1 : 0.6 }}>
-          <label htmlFor="risk-threshold">
-            Alert certainty: <strong>{Math.round(mlSettings.risk_threshold * 100)}%</strong>
-          </label>
-          <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginTop: "0.5rem" }}>
-            <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>More alerts</span>
-            <input
-              id="risk-threshold"
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={mlSettings.risk_threshold}
-              onChange={(e) => updateMlSettings({ risk_threshold: parseFloat(e.target.value) })}
-              style={{ flex: 1 }}
-            />
-            <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Higher certainty</span>
-          </div>
-          <p style={{ color: "var(--muted)", fontSize: "0.9rem" }}>
-            Alerts are only sent when the risk model is at least this confident.
+      {/* TAB 3: SCAM & RISK SHIELD */}
+      {activeTab === "risk" && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Scam &amp; Risk Shield</h2>
+          <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.25rem", marginBottom: "1rem" }}>
+            Analyses visible screen text on-device without storing screenshots or raw messages.
           </p>
 
-          <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", marginTop: "1rem" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.85rem", cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={mlSettings.screen_text_analysis_enabled}
+              onChange={(e) => updateMlSettings({ screen_text_analysis_enabled: e.target.checked })}
+              style={{ width: "auto" }}
+            />
+            <span>
+              <strong>Enable on-device screen text analysis</strong>
+            </span>
+          </label>
+
+          <div style={{ opacity: mlSettings.screen_text_analysis_enabled ? 1 : 0.55, display: "grid", gap: "0.85rem" }}>
             <div>
-              <label htmlFor="scan-mode">Scan scope</label>
-              <select
-                id="scan-mode"
-                value={mlSettings.scan_mode}
-                onChange={(e) => updateMlSettings({ scan_mode: e.target.value })}
-              >
-                <option value="all">All apps</option>
-                <option value="selected">Selected apps only</option>
-              </select>
-            </div>
-            {mlSettings.scan_mode === "selected" && (
-              <div>
-                <label htmlFor="scan-packages">Apps to scan (comma-separated)</label>
+              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
                 <input
-                  id="scan-packages"
-                  type="text"
-                  placeholder="e.g. discord, chrome, msedge"
-                  value={(mlSettings.scan_packages || []).join(", ")}
-                  onChange={(e) =>
-                    updateMlSettings({
-                      scan_packages: e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+                  type="checkbox"
+                  checked={Boolean(mlSettings.show_scam_warning_banner)}
+                  onChange={(e) => updateMlSettings({ show_scam_warning_banner: e.target.checked })}
+                  style={{ width: "auto" }}
                 />
-              </div>
-            )}
-          </div>
+                <span>
+                  <strong>Scam Shield warning:</strong> show an immediate on-screen warning when a high-confidence scam is
+                  detected
+                </span>
+              </label>
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                Recommended for elderly or vulnerable family members before they send money or share remote-access codes.
+              </p>
+            </div>
 
-          <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", marginTop: "1rem" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={mlSettings.pause_when_screen_off}
-                onChange={(e) => updateMlSettings({ pause_when_screen_off: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Pause when screen is locked / off</span>
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={mlSettings.pause_on_low_battery}
-                onChange={(e) => updateMlSettings({ pause_on_low_battery: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Pause on low battery</span>
-            </label>
-          </div>
-
-          <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={Boolean(mlSettings.show_scam_warning_banner)}
-                onChange={(e) => updateMlSettings({ show_scam_warning_banner: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span><strong>Scam Shield warning:</strong> show an on-screen warning when a high-confidence scam is detected</span>
-            </label>
-            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0 1.5rem" }}>
-              Recommended for elderly or vulnerable family members — warns them immediately before they send money or install remote-access apps.
-            </p>
-          </div>
-
-          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <Sparkles size={18} />
-                <h3 style={{ margin: 0, fontSize: "1.05rem" }}>AI-enhanced alert triage (Optional)</h3>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(mlSettings.llm_analysis_enabled)}
+                    onChange={(e) => updateMlSettings({ llm_analysis_enabled: e.target.checked })}
+                    style={{ width: "auto" }}
+                  />
+                  <span>
+                    <strong>Server LLM verification</strong> (optional second opinion to reduce false positives)
+                  </span>
+                </label>
                 {llmStatus && (
                   <span className={`badge ${llmStatus.enabled ? "badge-green" : "badge-amber"}`}>
-                    {llmStatus.enabled ? `Server LLM: ${llmStatus.model || "enabled"}` : "Server LLM disabled"}
+                    {llmStatus.enabled ? `LLM: ${llmStatus.model || "enabled"}` : "LLM disabled on server"}
                   </span>
                 )}
               </div>
-              {llmStatus?.enabled && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={handleTestLlm}
-                  disabled={testingLlm}
-                  style={{ padding: "0.35rem 0.75rem", fontSize: "0.85rem" }}
-                >
-                  {testingLlm ? "Testing…" : "Test LLM connection"}
-                </button>
-              )}
+              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                Suspicious text is evaluated in memory only and never stored — only a redacted alert summary is saved.
+                {llmStatus && !llmStatus.enabled && (
+                  <> Set <code>LLM_ENABLED=true</code> on your server to enable.</>
+                )}
+              </p>
             </div>
 
-            {llmTestResult && (
-              <div
-                className={llmTestResult.ok ? "success" : "error"}
-                style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", fontSize: "0.9rem" }}
-              >
-                {llmTestResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-                <span>
-                  {llmTestResult.ok
-                    ? `LLM is working (${llmTestResult.model || "configured model"} responded in ${llmTestResult.latency_ms}ms).`
-                    : `LLM test failed: ${llmTestResult.error || "Unknown error"}`}
+            <details
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: "0.5rem",
+                padding: "0.65rem 0.85rem",
+                background: "var(--bg)",
+              }}
+            >
+              <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.88rem" }}>
+                Tuning, Scan Scope &amp; LLM Settings{" "}
+                <span style={{ fontWeight: 400, color: "var(--muted)", marginLeft: "0.35rem" }}>
+                  (Certainty {Math.round(mlSettings.risk_threshold * 100)}% ·{" "}
+                  {mlSettings.scan_mode === "selected" ? "Selected apps" : "All apps"})
                 </span>
-              </div>
-            )}
+              </summary>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={Boolean(mlSettings.llm_analysis_enabled)}
-                onChange={(e) => updateMlSettings({ llm_analysis_enabled: e.target.checked })}
-                style={{ width: "auto" }}
-              />
-              <span>Escalate suspicious on-screen text to the server LLM for a second opinion</span>
-            </label>
-            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0.75rem 1.5rem" }}>
-              Improves accuracy and reduces false positives. Captured text is analysed in memory only and is{" "}
-              <strong>never stored or shown to parents</strong> — only a redacted summary is saved if a genuine risk is confirmed.
-              {llmStatus && !llmStatus.enabled && (
-                <> To activate, set <code>LLM_ENABLED=true</code> on your SproutShield server.</>
-              )}
-            </p>
-
-            {mlSettings.llm_analysis_enabled && (
-              <div style={{ marginLeft: "1.5rem", display: "grid", gap: "0.75rem" }}>
+              <div style={{ marginTop: "0.85rem", display: "grid", gap: "0.85rem" }}>
                 <div>
-                  <label htmlFor="llm-pre-threshold">
-                    Escalation sensitivity: <strong>{Math.round((mlSettings.llm_pre_threshold ?? 0.5) * 100)}%</strong>
+                  <label htmlFor="risk-threshold">
+                    Alert certainty: <strong>{Math.round(mlSettings.risk_threshold * 100)}%</strong>
                   </label>
-                  <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginTop: "0.25rem" }}>
-                    <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>More checks</span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginTop: "0.3rem" }}>
+                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>More alerts</span>
                     <input
-                      id="llm-pre-threshold"
+                      id="risk-threshold"
                       type="range"
-                      min={0.2}
-                      max={0.95}
+                      min={0}
+                      max={1}
                       step={0.05}
-                      value={mlSettings.llm_pre_threshold ?? 0.5}
-                      onChange={(e) => updateMlSettings({ llm_pre_threshold: parseFloat(e.target.value) })}
+                      value={mlSettings.risk_threshold}
+                      onChange={(e) => updateMlSettings({ risk_threshold: parseFloat(e.target.value) })}
                       style={{ flex: 1 }}
                     />
-                    <span style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Fewer checks</span>
+                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>Higher certainty</span>
                   </div>
-                  <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.25rem 0 0" }}>
-                    Local detections at or above this confidence are sent to the LLM for verification.
-                  </p>
                 </div>
 
-                <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+                  <div>
+                    <label htmlFor="scan-mode">Scan scope</label>
+                    <select
+                      id="scan-mode"
+                      value={mlSettings.scan_mode}
+                      onChange={(e) => updateMlSettings({ scan_mode: e.target.value })}
+                    >
+                      <option value="all">All apps</option>
+                      <option value="selected">Selected apps only</option>
+                    </select>
+                  </div>
+                  {mlSettings.scan_mode === "selected" && (
+                    <div>
+                      <label htmlFor="scan-packages">Apps to scan (comma-separated)</label>
+                      <input
+                        id="scan-packages"
+                        type="text"
+                        placeholder="e.g. discord, chrome, msedge"
+                        value={(mlSettings.scan_packages || []).join(", ")}
+                        onChange={(e) =>
+                          updateMlSettings({
+                            scan_packages: e.target.value
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap" }}>
                   <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
                     <input
                       type="checkbox"
-                      checked={mlSettings.llm_suppress_false_positives ?? true}
-                      onChange={(e) => updateMlSettings({ llm_suppress_false_positives: e.target.checked })}
+                      checked={mlSettings.pause_when_screen_off}
+                      onChange={(e) => updateMlSettings({ pause_when_screen_off: e.target.checked })}
                       style={{ width: "auto" }}
                     />
-                    <span>Suppress false positives when the LLM deems content benign</span>
+                    <span>Pause when screen is locked / off</span>
                   </label>
-
-                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <span>Cooldown (sec):</span>
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
                     <input
-                      type="number"
-                      min={5}
-                      max={300}
-                      value={mlSettings.llm_cooldown_seconds ?? 30}
-                      onChange={(e) =>
-                        updateMlSettings({
-                          llm_cooldown_seconds: Math.max(5, Math.min(300, parseInt(e.target.value, 10) || 30)),
-                        })
-                      }
-                      style={{ width: "80px" }}
+                      type="checkbox"
+                      checked={mlSettings.pause_on_low_battery}
+                      onChange={(e) => updateMlSettings({ pause_on_low_battery: e.target.checked })}
+                      style={{ width: "auto" }}
                     />
+                    <span>Pause on low battery</span>
                   </label>
                 </div>
-              </div>
-            )}
-          </div>
 
-          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
-            <label htmlFor="auto-update-mode"><strong>App auto-updates</strong></label>
+                {llmStatus?.enabled && (
+                  <div style={{ paddingTop: "0.75rem", borderTop: "1px solid var(--border)" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+                      <strong>LLM verification options</strong>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={handleTestLlm}
+                        disabled={testingLlm}
+                        style={{ padding: "0.3rem 0.65rem", fontSize: "0.83rem" }}
+                      >
+                        {testingLlm ? "Testing…" : "Test LLM connection"}
+                      </button>
+                    </div>
+
+                    {llmTestResult && (
+                      <div
+                        className={llmTestResult.ok ? "success" : "error"}
+                        style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.6rem", fontSize: "0.88rem" }}
+                      >
+                        {llmTestResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+                        <span>
+                          {llmTestResult.ok
+                            ? `LLM responded (${llmTestResult.model || "configured model"} in ${llmTestResult.latency_ms}ms).`
+                            : `LLM test failed: ${llmTestResult.error || "Unknown error"}`}
+                        </span>
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.75rem" }}>
+                      <div>
+                        <label htmlFor="llm-pre-threshold">
+                          Escalation sensitivity: <strong>{Math.round((mlSettings.llm_pre_threshold ?? 0.5) * 100)}%</strong>
+                        </label>
+                        <input
+                          id="llm-pre-threshold"
+                          type="range"
+                          min={0.2}
+                          max={0.95}
+                          step={0.05}
+                          value={mlSettings.llm_pre_threshold ?? 0.5}
+                          onChange={(e) => updateMlSettings({ llm_pre_threshold: parseFloat(e.target.value) })}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                          <input
+                            type="checkbox"
+                            checked={mlSettings.llm_suppress_false_positives ?? true}
+                            onChange={(e) => updateMlSettings({ llm_suppress_false_positives: e.target.checked })}
+                            style={{ width: "auto" }}
+                          />
+                          <span>Suppress benign false positives</span>
+                        </label>
+
+                        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                          <span>Cooldown (sec):</span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={300}
+                            value={mlSettings.llm_cooldown_seconds ?? 30}
+                            onChange={(e) =>
+                              updateMlSettings({
+                                llm_cooldown_seconds: Math.max(5, Math.min(300, parseInt(e.target.value, 10) || 30)),
+                              })
+                            }
+                            style={{ width: "80px" }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </details>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: DEVICE UPDATES */}
+      {activeTab === "updates" && (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>Device Updates</h2>
+          <div style={{ maxWidth: 420 }}>
+            <label htmlFor="auto-update-mode">App auto-updates</label>
             <select
               id="auto-update-mode"
               value={mlSettings.auto_update_mode ?? "all"}
@@ -830,18 +978,18 @@ export default function PolicyPage() {
                   auto_update_mode: e.target.value as "all" | "required_only" | "off",
                 })
               }
-              style={{ marginTop: "0.35rem", maxWidth: 380, display: "block" }}
             >
               <option value="all">All updates (recommended — silent on Windows, prompt on Android)</option>
               <option value="required_only">Required security/compatibility updates only</option>
               <option value="off">Off (manual updates only)</option>
             </select>
-            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0" }}>
-              Windows agents verify SHA-256 checksums and install updates silently in the background. Android shows a 1-tap update prompt in Parent Settings.
+            <p style={{ color: "var(--muted)", fontSize: "0.84rem", marginTop: "0.45rem", marginBottom: 0 }}>
+              Windows agents verify SHA-256 checksums and install updates silently in the background. Android shows a
+              1-tap update prompt in Parent Settings.
             </p>
           </div>
         </div>
-      </div>
+      )}
 
       {isDirty && (
         <div
@@ -854,15 +1002,36 @@ export default function PolicyPage() {
             alignItems: "center",
             justifyContent: "space-between",
             gap: "1rem",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
           }}
         >
-          <span style={{ fontWeight: 500 }}>You have unsaved changes.</span>
+          <span style={{ fontWeight: 500 }}>You have unsaved device policy changes.</span>
           <button onClick={savePolicy} disabled={saving}>
             <Save size={16} />
             {saving ? "Saving…" : "Save policy"}
           </button>
         </div>
+      )}
+
+      {profileModalState.open && familyId && (
+        <SharedProfileEditorModal
+          familyId={familyId}
+          profile={profileModalState.profile}
+          copyFromDeviceId={profileModalState.copyFromDevice ? deviceId : null}
+          initialName={
+            profileModalState.copyFromDevice ? `${deviceName || "Shared"} Web Profile` : ""
+          }
+          initialWebFiltering={profileModalState.copyFromDevice ? webFiltering : undefined}
+          initialWebRules={profileModalState.copyFromDevice ? deviceWebRules : undefined}
+          onClose={() => setProfileModalState({ open: false, profile: null })}
+          onSaved={async () => {
+            setProfileModalState({ open: false, profile: null });
+            await loadPolicyState();
+            const refreshedProfiles = await api.listFamilyProfiles(familyId).catch(() => profiles);
+            setProfiles(refreshedProfiles);
+            setSavedMessage("Shared profile saved and synced to linked devices.");
+          }}
+        />
       )}
     </div>
   );

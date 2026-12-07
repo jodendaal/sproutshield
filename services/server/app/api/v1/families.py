@@ -7,6 +7,7 @@ from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db
+from app.api.v1.devices import default_settings_for_role
 from app.crud import (
     add_family_member,
     create_child_user,
@@ -15,8 +16,25 @@ from app.crud import (
     list_user_families,
     update_family,
 )
-from app.db.models import AppUsage, Device, User
-from app.schemas import FamilyCreate, FamilyOut, UsageAppsResponse, UsageEntriesResponse, UsageSummary
+from app.db.models import AppUsage, Device, PolicyProfile, User
+from app.schemas import (
+    FamilyCreate,
+    FamilyOut,
+    PolicyProfileCreate,
+    PolicyProfileOut,
+    PolicyProfileUpdate,
+    UsageAppsResponse,
+    UsageEntriesResponse,
+    UsageSummary,
+    WebFilteringSettings,
+)
+from app.services.policy_profiles import (
+    ensure_default_profiles,
+    ensure_device_policy_row,
+    merge_profile_and_device_web_rules,
+    normalize_shared_web_rules,
+    serialize_profile,
+)
 
 
 def _last_location(device: Device) -> dict | None:
@@ -80,6 +98,8 @@ def get_family_details(
                 "platform": d.platform,
                 "app_version": d.app_version,
                 "child_user_id": d.child_user_id,
+                "policy_profile_id": d.policy_profile_id,
+                "policy_profile_name": d.policy_profile.name if d.policy_profile else None,
                 "is_paired": bool(d.access_token_hash),
                 "last_check_in": d.last_check_in.isoformat() if d.last_check_in else None,
                 "protection_status": d.protection_status,
@@ -376,4 +396,163 @@ def add_child(
         "name": child.name,
         "email": child.email,
     }
+
+
+def _require_family_member(db: Session, family_id: str, user_id: str):
+    family = get_family(db, family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    if user_id not in {m.user_id for m in family.members}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    return family
+
+
+@router.get("/{family_id}/profiles", response_model=list[PolicyProfileOut])
+def list_family_profiles(
+    family_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_family_member(db, family_id, current_user.id)
+    profiles = ensure_default_profiles(db, family_id)
+    return [serialize_profile(p) for p in profiles]
+
+
+@router.post("/{family_id}/profiles", response_model=PolicyProfileOut, status_code=status.HTTP_201_CREATED)
+def create_family_profile(
+    family_id: str,
+    payload: PolicyProfileCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_family_member(db, family_id, current_user.id)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Profile name is required")
+
+    wf_data = payload.web_filtering.model_dump()
+    web_rules_data = normalize_shared_web_rules(payload.web_rules)
+    source_device: Device | None = None
+
+    if payload.copy_from_device_id:
+        source_device = (
+            db.query(Device)
+            .filter(Device.id == payload.copy_from_device_id, Device.family_id == family_id)
+            .first()
+        )
+        if not source_device:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source device not found")
+        if source_device.policy:
+            wf_data = WebFilteringSettings(**(source_device.policy.web_filtering or {})).model_dump()
+            raw_device_web = list(source_device.policy.web_rules or []) + [
+                {"host": r.get("target") or "", "action": r.get("action") or "block", "details": r.get("details") or {}}
+                for r in (source_device.policy.rules or [])
+                if r.get("type") == "web"
+            ]
+            web_rules_data = normalize_shared_web_rules(raw_device_web)
+        elif source_device.policy_profile:
+            wf_data = WebFilteringSettings(**(source_device.policy_profile.web_filtering or {})).model_dump()
+            web_rules_data = normalize_shared_web_rules(source_device.policy_profile.web_rules)
+
+    profile = PolicyProfile(
+        family_id=family_id,
+        name=name,
+        description=(payload.description or "").strip() or None,
+        web_filtering=wf_data,
+        web_rules=web_rules_data,
+    )
+    db.add(profile)
+    db.flush()
+
+    if source_device is not None:
+        source_device.policy_profile_id = profile.id
+        wf_def, ml_def = default_settings_for_role(None)
+        policy = ensure_device_policy_row(db, source_device, ml_def.model_dump(), wf_def.model_dump())
+        # Move web rules cleanly into the new profile so they don't linger as redundant overrides.
+        policy.rules = [r for r in (policy.rules or []) if r.get("type") != "web"]
+        policy.web_rules = []
+        policy.override_shared_web_filtering = False
+        policy.version += 1
+
+    db.commit()
+    db.refresh(profile)
+    return serialize_profile(profile)
+
+
+@router.put("/{family_id}/profiles/{profile_id}", response_model=PolicyProfileOut)
+def update_family_profile(
+    family_id: str,
+    profile_id: str,
+    payload: PolicyProfileUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_family_member(db, family_id, current_user.id)
+    profile = (
+        db.query(PolicyProfile)
+        .filter(PolicyProfile.id == profile_id, PolicyProfile.family_id == family_id)
+        .first()
+    )
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared profile not found")
+
+    if payload.name is not None:
+        trimmed = payload.name.strip()
+        if not trimmed:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Profile name cannot be empty")
+        profile.name = trimmed
+    if payload.description is not None:
+        profile.description = payload.description.strip() or None
+    if payload.web_filtering is not None:
+        profile.web_filtering = payload.web_filtering.model_dump()
+    if payload.web_rules is not None:
+        profile.web_rules = normalize_shared_web_rules(payload.web_rules)
+
+    wf_def, ml_def = default_settings_for_role(None)
+    for dev in list(profile.devices):
+        policy = ensure_device_policy_row(db, dev, ml_def.model_dump(), wf_def.model_dump())
+        policy.version += 1
+
+    db.commit()
+    db.refresh(profile)
+    return serialize_profile(profile)
+
+
+@router.delete("/{family_id}/profiles/{profile_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_family_profile(
+    family_id: str,
+    profile_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_family_member(db, family_id, current_user.id)
+    profile = (
+        db.query(PolicyProfile)
+        .filter(PolicyProfile.id == profile_id, PolicyProfile.family_id == family_id)
+        .first()
+    )
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared profile not found")
+
+    wf_def, ml_def = default_settings_for_role(None)
+    for dev in list(profile.devices):
+        policy = ensure_device_policy_row(db, dev, ml_def.model_dump(), wf_def.model_dump())
+        # Preserve the active Web Safety configuration and shared rules onto unlinked devices.
+        if not policy.override_shared_web_filtering:
+            policy.web_filtering = WebFilteringSettings(**(profile.web_filtering or {})).model_dump()
+        merged_rules, merged_web = merge_profile_and_device_web_rules(
+            profile.web_rules,
+            policy.rules,
+            policy.web_rules,
+        )
+        policy.rules = merged_rules
+        policy.web_rules = merged_web
+        policy.override_shared_web_filtering = False
+        policy.version += 1
+        dev.policy_profile_id = None
+
+    db.flush()
+    db.delete(profile)
+    db.commit()
+    return None
 

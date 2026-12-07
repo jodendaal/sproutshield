@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, Plus, Edit2, Check, X } from "lucide-react";
-import { api, Family } from "@/lib/api";
+import { Users, Plus, Edit2, Check, X, Globe, Trash2 } from "lucide-react";
+import { api, Family, PolicyProfile } from "@/lib/api";
+import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
 import { formatPlatform } from "@/lib/format";
+import { formatDnsSummary } from "@/lib/webFilteringPresets";
 
 export default function FamilyPage() {
   const [family, setFamily] = useState<Family | null>(null);
+  const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
   const [name, setName] = useState("");
   const [childName, setChildName] = useState("");
   const [memberRole, setMemberRole] = useState<"child" | "teen" | "elder">("child");
@@ -16,23 +19,33 @@ export default function FamilyPage() {
   const [error, setError] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [editedName, setEditedName] = useState("");
+  const [profileModalState, setProfileModalState] = useState<{
+    open: boolean;
+    profile: PolicyProfile | null;
+  }>({ open: false, profile: null });
+
+  async function refreshFamilyAndProfiles(familyId: string) {
+    const [data, loadedProfiles] = await Promise.all([
+      api.getFamily(familyId) as Promise<Family>,
+      api.listFamilyProfiles(familyId).catch(() => [] as PolicyProfile[]),
+    ]);
+    setFamily(data);
+    setProfiles(loadedProfiles);
+    setEditedName(data.name);
+  }
 
   useEffect(() => {
     async function load() {
       try {
         const families: Family[] = await api.listFamilies();
         if (families.length > 0) {
-          const data = await api.getFamily(families[0].id);
-          localStorage.setItem("sproutshield_family_id", data.id);
-          setFamily(data);
-          setEditedName(data.name);
+          localStorage.setItem("sproutshield_family_id", families[0].id);
+          await refreshFamilyAndProfiles(families[0].id);
           return;
         }
         const familyId = localStorage.getItem("sproutshield_family_id");
         if (familyId) {
-          const data = await api.getFamily(familyId);
-          setFamily(data);
-          setEditedName(data.name);
+          await refreshFamilyAndProfiles(familyId);
         }
       } catch (err: any) {
         setError(err.message);
@@ -50,8 +63,7 @@ export default function FamilyPage() {
     try {
       const data = await api.createFamily(name);
       localStorage.setItem("sproutshield_family_id", data.id);
-      setFamily(data);
-      setEditedName(data.name);
+      await refreshFamilyAndProfiles(data.id);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -65,8 +77,7 @@ export default function FamilyPage() {
     setError("");
     try {
       await api.updateFamily(family.id, editedName);
-      const refreshed = await api.getFamily(family.id);
-      setFamily(refreshed);
+      await refreshFamilyAndProfiles(family.id);
       setEditingName(false);
     } catch (err: any) {
       setError(err.message);
@@ -80,8 +91,7 @@ export default function FamilyPage() {
     setAddingChild(true);
     try {
       await api.addChild(family.id, childName, memberRole);
-      const refreshed = await api.getFamily(family.id);
-      setFamily(refreshed);
+      await refreshFamilyAndProfiles(family.id);
       setChildName("");
       setMemberRole("child");
     } catch (err: any) {
@@ -96,8 +106,36 @@ export default function FamilyPage() {
     setError("");
     try {
       await api.assignDeviceChild(deviceId, childUserId || null);
-      const refreshed = await api.getFamily(family.id);
-      setFamily(refreshed);
+      await refreshFamilyAndProfiles(family.id);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function assignDeviceProfile(deviceId: string, policyProfileId: string) {
+    if (!family) return;
+    setError("");
+    try {
+      await api.assignDeviceProfile(deviceId, policyProfileId || null);
+      await refreshFamilyAndProfiles(family.id);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function deleteProfile(profile: PolicyProfile) {
+    if (!family) return;
+    if (
+      !confirm(
+        `Delete shared profile "${profile.name}"? Linked devices will keep their current rules as standalone settings.`
+      )
+    ) {
+      return;
+    }
+    setError("");
+    try {
+      await api.deleteFamilyProfile(family.id, profile.id);
+      await refreshFamilyAndProfiles(family.id);
     } catch (err: any) {
       setError(err.message);
     }
@@ -216,6 +254,75 @@ export default function FamilyPage() {
             </div>
           </div>
 
+          <div className="card" style={{ marginBottom: "1rem" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>
+                  <Globe size={18} style={{ verticalAlign: "text-bottom" }} /> Shared Web Profiles
+                </h3>
+                <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.2rem 0 0" }}>
+                  Share Cloudflare DNS settings, blocked categories, and website rules across multiple children or elderly devices.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProfileModalState({ open: true, profile: null })}
+                style={{ padding: "0.4rem 0.75rem", fontSize: "0.86rem" }}
+              >
+                <Plus size={15} />
+                New profile
+              </button>
+            </div>
+
+            {profiles.length === 0 ? (
+              <p style={{ color: "var(--muted)", marginBottom: 0 }}>No shared web profiles yet.</p>
+            ) : (
+              <ul className="list">
+                {profiles.map((profile) => (
+                  <li key={profile.id} style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                        <strong>{profile.name}</strong>
+                        <span className="badge badge-green">
+                          {profile.device_count} {profile.device_count === 1 ? "device" : "devices"}
+                        </span>
+                        {profile.web_rules.length > 0 && (
+                          <span className="badge badge-amber">
+                            {profile.web_rules.length} shared {profile.web_rules.length === 1 ? "rule" : "rules"}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.2rem" }}>
+                        {formatDnsSummary(profile.web_filtering)}
+                        {profile.description ? ` — ${profile.description}` : ""}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: "0.4rem" }}>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setProfileModalState({ open: true, profile })}
+                        style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                      >
+                        <Edit2 size={14} />
+                        Edit rules
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => deleteProfile(profile)}
+                        style={{ padding: "0.35rem 0.6rem", fontSize: "0.82rem" }}
+                        aria-label={`Delete ${profile.name}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Devices</h3>
             {family.devices.length === 0 ? (
@@ -223,37 +330,71 @@ export default function FamilyPage() {
             ) : (
               <ul className="list">
                 {family.devices.map((device) => (
-                  <li key={device.id}>
+                  <li key={device.id} style={{ flexWrap: "wrap", gap: "0.75rem" }}>
                     <div>
                       <strong>{device.name}</strong>
                       <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
                         {formatPlatform(device.platform)}
                       </div>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <label htmlFor={`assign-${device.id}`} style={{ margin: 0, fontSize: "0.85rem" }}>
-                        Assigned to
-                      </label>
-                      <select
-                        id={`assign-${device.id}`}
-                        className="input"
-                        value={device.child_user_id || ""}
-                        onChange={(e) => assignDevice(device.id, e.target.value)}
-                        style={{ width: "auto", minWidth: 140 }}
-                      >
-                        <option value="">Unassigned</option>
-                        {protectedMembers.map((member) => (
-                          <option key={member.user_id} value={member.user_id}>
-                            {member.name}
-                          </option>
-                        ))}
-                      </select>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                        <label htmlFor={`assign-${device.id}`} style={{ margin: 0, fontSize: "0.85rem" }}>
+                          Person
+                        </label>
+                        <select
+                          id={`assign-${device.id}`}
+                          className="input"
+                          value={device.child_user_id || ""}
+                          onChange={(e) => assignDevice(device.id, e.target.value)}
+                          style={{ width: "auto", minWidth: 130 }}
+                        >
+                          <option value="">Unassigned</option>
+                          {protectedMembers.map((member) => (
+                            <option key={member.user_id} value={member.user_id}>
+                              {member.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                        <label htmlFor={`profile-${device.id}`} style={{ margin: 0, fontSize: "0.85rem" }}>
+                          Web Profile
+                        </label>
+                        <select
+                          id={`profile-${device.id}`}
+                          className="input"
+                          value={device.policy_profile_id || ""}
+                          onChange={(e) => assignDeviceProfile(device.id, e.target.value)}
+                          style={{ width: "auto", minWidth: 150 }}
+                        >
+                          <option value="">Standalone</option>
+                          {profiles.map((profile) => (
+                            <option key={profile.id} value={profile.id}>
+                              {profile.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   </li>
                 ))}
               </ul>
             )}
           </div>
+
+          {profileModalState.open && (
+            <SharedProfileEditorModal
+              familyId={family.id}
+              profile={profileModalState.profile}
+              onClose={() => setProfileModalState({ open: false, profile: null })}
+              onSaved={async () => {
+                setProfileModalState({ open: false, profile: null });
+                await refreshFamilyAndProfiles(family.id);
+              }}
+            />
+          )}
         </>
       ) : (
         <div className="card" style={{ maxWidth: 500, margin: "0 auto" }}>
