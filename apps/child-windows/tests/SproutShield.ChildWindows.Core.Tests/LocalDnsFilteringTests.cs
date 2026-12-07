@@ -556,9 +556,9 @@ public class LocalDnsFilteringTests
         var okApi = new StubApiClient(() => Task.FromResult(new Policy { Version = 1 }));
         using (var worker = CreateWorker(okApi, credStore, locationProvider, appBlocker, webBlocker, alertReporter))
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-            await worker.StartAsync(cts.Token);
-            await Task.Delay(120);
+            await worker.StartAsync(CancellationToken.None);
+            for (var i = 0; i < 250 && webBlocker.DisableCalls == 0; i++)
+                await Task.Delay(20);
             await worker.StopAsync(CancellationToken.None);
 
             Assert.True(webBlocker.DisableCalls >= 1);
@@ -582,9 +582,9 @@ public class LocalDnsFilteringTests
             throw new SproutShieldApiException("Unauthorized", HttpStatusCode.Unauthorized, "{}"));
         using (var worker = CreateWorker(unauthorizedApi, credStore, locationProvider, appBlocker, webBlocker, alertReporter))
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
-            await worker.StartAsync(cts.Token);
-            await Task.Delay(150);
+            await worker.StartAsync(CancellationToken.None);
+            for (var i = 0; i < 250 && webBlocker.DisableCalls == 0; i++)
+                await Task.Delay(20);
             await worker.StopAsync(CancellationToken.None);
 
             Assert.True(webBlocker.DisableCalls >= 1);

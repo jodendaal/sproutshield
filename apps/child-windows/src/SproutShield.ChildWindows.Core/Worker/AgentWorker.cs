@@ -174,7 +174,14 @@ public sealed class AgentWorker : BackgroundService
                 _logger.LogError(ex, "Unexpected error in agent worker loop.");
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
         }
     }
 
