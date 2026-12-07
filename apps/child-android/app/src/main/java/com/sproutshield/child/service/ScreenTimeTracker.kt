@@ -34,6 +34,19 @@ class ScreenTimeTracker(context: Context) {
         val totalSeconds: Int
     )
 
+    data class AppDailyUsage(
+        val packageName: String,
+        val displayName: String,
+        val category: String,
+        val totalSeconds: Int
+    )
+
+    data class DailyUsageSummary(
+        val dayStartMs: Long,
+        val totalSeconds: Int,
+        val apps: List<AppDailyUsage>
+    )
+
     /**
      * Collect aggregated foreground screen time for the last [days] days
      * (1 = today since midnight, 7 = last 7 days) for display in the on-device
@@ -109,6 +122,57 @@ class ScreenTimeTracker(context: Context) {
     }
 
     fun getTodayUsageSummary(limit: Int = 10): List<AppUsageSummary> = getUsageSummary(days = 1, limit = limit)
+
+    /**
+     * Collect per-day foreground screen time for the last [days] days,
+     * including days with no usage. Each day contains the top [limit] apps
+     * by screen time for that day.
+     */
+    fun getDailyUsageSummary(days: Int, limit: Int = 8): List<DailyUsageSummary> {
+        if (!hasUsageStatsPermission() || days <= 0) return emptyList()
+
+        val nowMs = System.currentTimeMillis()
+        val todayStartMs = startOfDayMs(nowMs)
+        val startMs = todayStartMs - (days - 1) * DAY_MS
+
+        val stats = usageStatsManager.queryUsageStats(
+            UsageStatsManager.INTERVAL_DAILY,
+            startMs,
+            nowMs
+        ) ?: emptyList()
+
+        val dayMap = mutableMapOf<Long, MutableMap<String, Int>>()
+        for (i in 0 until days) {
+            dayMap[startMs + i * DAY_MS] = mutableMapOf()
+        }
+
+        val pm = appContext.packageManager
+        for (stat in stats) {
+            val pkg = stat.packageName ?: continue
+            if (shouldIgnorePackage(pkg)) continue
+            val sec = (stat.totalTimeInForeground / 1000L).toInt()
+            if (sec < 1) continue
+            val dayStart = startOfDayMs(stat.beginTimeStamp)
+            if (dayStart < startMs || dayStart >= startMs + days * DAY_MS) continue
+            val bucket = dayMap[dayStart] ?: continue
+            bucket[pkg] = (bucket[pkg] ?: 0) + sec
+        }
+
+        return dayMap.entries
+            .sortedBy { it.key }
+            .map { (dayStart, totals) ->
+                val appList = totals.entries
+                    .sortedByDescending { it.value }
+                    .take(limit)
+                    .map { (pkg, sec) ->
+                        val label = resolveAppDisplayName(pm, pkg)
+                        val category = categorizeApp(pkg, label)
+                        AppDailyUsage(pkg, label, category, sec)
+                    }
+                val dayTotal = appList.sumOf { it.totalSeconds }
+                DailyUsageSummary(dayStart, dayTotal, appList)
+            }
+    }
 
     private fun shouldIgnorePackage(pkg: String): Boolean {
         if (pkg == appContext.packageName || pkg == "com.android.systemui" || pkg == "android") return true
@@ -227,8 +291,9 @@ class ScreenTimeTracker(context: Context) {
         prefs.edit().putLong(KEY_LAST_USAGE_SYNC_AT, windowEndMs).apply()
     }
 
-    private fun startOfTodayMs(): Long {
+    private fun startOfDayMs(timestampMs: Long): Long {
         val cal = Calendar.getInstance()
+        cal.timeInMillis = timestampMs
         cal.set(Calendar.HOUR_OF_DAY, 0)
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
@@ -236,9 +301,12 @@ class ScreenTimeTracker(context: Context) {
         return cal.timeInMillis
     }
 
+    private fun startOfTodayMs(): Long = startOfDayMs(System.currentTimeMillis())
+
     companion object {
         private const val PREFS_NAME = "sproutshield_usage_prefs"
         private const val KEY_LAST_USAGE_SYNC_AT = "last_usage_sync_at"
+        private const val DAY_MS = 24L * 60L * 60L * 1000L
 
         private val IGNORED_PKG_SEGMENTS = setOf("com", "org", "net", "io", "uk", "de", "fr", "android", "app", "apps", "client", "mobile", "google")
 

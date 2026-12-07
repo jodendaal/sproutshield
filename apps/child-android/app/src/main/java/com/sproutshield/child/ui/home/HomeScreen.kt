@@ -59,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -105,7 +107,10 @@ import com.sproutshield.child.ui.theme.SproutPrimary
 import com.sproutshield.child.ui.theme.SproutPrimaryContainer
 import com.sproutshield.child.ui.theme.SproutSurface
 import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,6 +153,7 @@ fun HomeScreen(
     var modelStatus by remember { mutableStateOf<String?>("Loading model...") }
 
     var todayUsage by remember { mutableStateOf<List<ScreenTimeTracker.AppUsageSummary>>(emptyList()) }
+    var dailyUsage by remember { mutableStateOf<List<ScreenTimeTracker.DailyUsageSummary>>(emptyList()) }
     var rangeDays by remember { mutableIntStateOf(1) }
     var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
     var isVpnActive by remember { mutableStateOf(SproutVpnService.isRunning) }
@@ -223,6 +229,9 @@ fun HomeScreen(
             hasUsagePerm = screenTimeTracker.hasUsageStatsPermission()
             todayUsage = withContext(Dispatchers.IO) {
                 screenTimeTracker.getUsageSummary(days = days, limit = 12)
+            }
+            dailyUsage = withContext(Dispatchers.IO) {
+                screenTimeTracker.getDailyUsageSummary(days = days, limit = 8)
             }
             lastRefreshedAt = if (hasUsagePerm) DateFormat.getTimeFormat(context).format(Date()) else null
         }
@@ -497,6 +506,7 @@ fun HomeScreen(
                 privateDnsInfo = privateDnsInfo,
                 rangeDays = rangeDays,
                 todayUsage = todayUsage,
+                dailyUsage = dailyUsage,
                 blockedSites = blockedSites,
                 lastRefreshedAt = lastRefreshedAt,
                 onRangeSelected = { days ->
@@ -678,6 +688,7 @@ private fun ChildActivityHome(
     privateDnsInfo: com.sproutshield.child.service.PrivateDnsInfo,
     rangeDays: Int,
     todayUsage: List<ScreenTimeTracker.AppUsageSummary>,
+    dailyUsage: List<ScreenTimeTracker.DailyUsageSummary>,
     blockedSites: List<BlockedSiteEntry>,
     lastRefreshedAt: String?,
     onRangeSelected: (Int) -> Unit,
@@ -914,9 +925,19 @@ private fun ChildActivityHome(
                             onClick = { onRangeSelected(1) }
                         )
                         RangeSegmentPill(
-                            label = "7 days",
+                            label = "7d",
                             selected = rangeDays == 7,
                             onClick = { onRangeSelected(7) }
+                        )
+                        RangeSegmentPill(
+                            label = "14d",
+                            selected = rangeDays == 14,
+                            onClick = { onRangeSelected(14) }
+                        )
+                        RangeSegmentPill(
+                            label = "30d",
+                            selected = rangeDays == 30,
+                            onClick = { onRangeSelected(30) }
                         )
                     }
                 }
@@ -1047,6 +1068,14 @@ private fun ChildActivityHome(
                 }
             }
 
+            // Daily usage card
+            if (hasUsagePerm && dailyUsage.isNotEmpty()) {
+                DailyUsageCard(
+                    dailyUsage = dailyUsage,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+
             // Top Apps card
             SproutSectionCard(
                 modifier = Modifier.padding(bottom = if (blockedSites.isNotEmpty()) 12.dp else 16.dp),
@@ -1078,7 +1107,7 @@ private fun ChildActivityHome(
                         text = if (rangeDays == 1) {
                             "No screen time recorded yet today."
                         } else {
-                            "No screen time recorded in the last 7 days."
+                            "No screen time recorded in the last $rangeDays days."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1313,6 +1342,167 @@ private fun formatUsageDuration(totalSeconds: Int): String {
     val hours = mins / 60
     val remMins = mins % 60
     return if (hours > 0) "${hours}h ${remMins}m" else "${mins}m"
+}
+
+@Composable
+private fun DailyUsageCard(
+    dailyUsage: List<ScreenTimeTracker.DailyUsageSummary>,
+    modifier: Modifier = Modifier
+) {
+    if (dailyUsage.isEmpty() || dailyUsage.all { it.totalSeconds == 0 }) return
+
+    val topApps = remember(dailyUsage) {
+        val totals = mutableMapOf<String, Pair<String, Int>>()
+        for (day in dailyUsage) {
+            for (app in day.apps) {
+                val current = totals[app.packageName]
+                totals[app.packageName] = (current?.first ?: app.displayName) to
+                    ((current?.second ?: 0) + app.totalSeconds)
+            }
+        }
+        totals.entries
+            .sortedByDescending { it.value.second }
+            .take(6)
+            .map { it.key to it.value.first }
+    }
+
+    val appColors = remember(topApps) {
+        val palette = listOf(
+            Color(0xFF6366F1), Color(0xFFEC4899), Color(0xFFF59E0B),
+            Color(0xFF10B981), Color(0xFF0EA5E9), Color(0xFF8B5CF6),
+            Color(0xFFEF4444), Color(0xFF14B8A6)
+        )
+        topApps.mapIndexed { index, (pkg, _) ->
+            pkg to palette[index % palette.size]
+        }.toMap()
+    }
+
+    val otherColor = Color(0xFF94A3B8)
+    val todayStart = remember { startOfTodayMs() }
+    val labelFormatter = remember { SimpleDateFormat("EEE", Locale.getDefault()) }
+
+    SproutSectionCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(16.dp)
+    ) {
+        Text(
+            text = "Daily usage",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+
+        val maxDaySeconds = dailyUsage.maxOfOrNull { it.totalSeconds }?.coerceAtLeast(1) ?: 1
+        val barCount = dailyUsage.size
+        val chartHeight = 160.dp
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartHeight)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val canvasWidth = size.width
+                val canvasHeight = size.height
+                val gap = 4.dp.toPx()
+                val barWidth = (canvasWidth - gap * (barCount - 1)) / barCount
+
+                dailyUsage.forEachIndexed { index, day ->
+                    val barLeft = index * (barWidth + gap)
+                    var currentTop = canvasHeight
+
+                    for (app in day.apps.filter { it.packageName in appColors }) {
+                        val segmentHeight = (app.totalSeconds.toFloat() / maxDaySeconds) * canvasHeight
+                        val top = currentTop - segmentHeight
+                        drawRect(
+                            color = appColors[app.packageName] ?: otherColor,
+                            topLeft = Offset(barLeft, top),
+                            size = Size(barWidth, segmentHeight)
+                        )
+                        currentTop = top
+                    }
+
+                    val trackedSeconds = day.apps
+                        .filter { it.packageName in appColors }
+                        .sumOf { it.totalSeconds }
+                    val otherSeconds = day.totalSeconds - trackedSeconds
+                    if (otherSeconds > 0) {
+                        val segmentHeight = (otherSeconds.toFloat() / maxDaySeconds) * canvasHeight
+                        val top = currentTop - segmentHeight
+                        drawRect(
+                            color = otherColor,
+                            topLeft = Offset(barLeft, top),
+                            size = Size(barWidth, segmentHeight)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            dailyUsage.forEach { day ->
+                val label = if (day.dayStartMs == todayStart) {
+                    "Today"
+                } else {
+                    labelFormatter.format(Date(day.dayStartMs))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            topApps.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    row.forEach { (pkg, name) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(appColors[pkg] ?: otherColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun startOfTodayMs(): Long {
+    val cal = Calendar.getInstance()
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    return cal.timeInMillis
 }
 
 private fun categoryColor(category: String): Color = when (category) {
