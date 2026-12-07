@@ -104,6 +104,7 @@ import com.sproutshield.child.ui.theme.SproutBackground
 import com.sproutshield.child.ui.theme.SproutBorder
 import com.sproutshield.child.ui.theme.SproutErrorBg
 import com.sproutshield.child.ui.theme.SproutErrorFg
+import com.sproutshield.child.ui.theme.SproutOnPrimaryContainer
 import com.sproutshield.child.ui.theme.SproutPrimary
 import com.sproutshield.child.ui.theme.SproutPrimaryContainer
 import com.sproutshield.child.ui.theme.SproutSurface
@@ -741,6 +742,7 @@ private fun ChildActivityHome(
 ) {
     val allCoreReady = (!webFilteringEnabled || isVpnActive) &&
         hasAccessibility && hasUsagePerm && hasParentPin && !privateDnsInfo.conflict
+    var showCheckInDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -911,48 +913,6 @@ private fun ChildActivityHome(
                 }
             }
 
-            if (allCoreReady) {
-                SproutSectionCard(
-                    containerColor = Color(0xFFF3FBF6),
-                    borderColor = SproutPrimaryContainer,
-                    contentPadding = PaddingValues(16.dp),
-                    modifier = Modifier.padding(bottom = 16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SproutIconBadge(
-                            iconRes = R.drawable.ic_shield_check,
-                            contentDescription = null,
-                            tone = StatusTone.Success,
-                            size = 42.dp,
-                            iconSize = 22.dp
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Protection is active",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (webFilteringEnabled) {
-                                    "Web filtering, app rules & screen time active"
-                                } else {
-                                    "App rules & screen time reporting active"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 1.dp)
-                            )
-                        }
-                        SproutStatusPill(
-                            text = "Protected",
-                            tone = StatusTone.Success,
-                            iconRes = R.drawable.ic_check
-                        )
-                    }
-                }
-            }
-
             ProtectionSetupCard(
                 webFilteringEnabled = webFilteringEnabled,
                 isVpnActive = isVpnActive,
@@ -967,59 +927,80 @@ private fun ChildActivityHome(
             )
 
             SproutSectionCard(
-                contentPadding = PaddingValues(14.dp),
-                modifier = Modifier.padding(bottom = 16.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(bottom = 14.dp)
             ) {
-                var selectedCheckInNote by remember { mutableStateOf("I'm safe") }
-                Text(
-                    text = "Family Check-In",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Let your family know where you are with one tap.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    listOf("I'm safe", "At school", "Home").forEach { preset ->
-                        val selected = selectedCheckInNote == preset
-                        OutlinedButton(
-                            onClick = { selectedCheckInNote = preset },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, if (selected) SproutPrimary else SproutBorder),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
-                        ) {
-                            Text(
-                                text = preset,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SproutStatusPill(
+                            text = if (allCoreReady) "Protected" else "Setup needed",
+                            tone = if (allCoreReady) StatusTone.Success else StatusTone.Warning,
+                            iconRes = if (allCoreReady) R.drawable.ic_check else R.drawable.ic_alert_triangle
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val statusSubtitle = when {
+                            isCheckingIn -> "Sending check-in…"
+                            checkInStatus != null -> checkInStatus
+                            allCoreReady -> if (webFilteringEnabled) "Web, app & time rules on" else "App & time rules on"
+                            else -> "Finish setup above"
                         }
+                        val statusColor = if (isCheckingIn || checkInStatus != null) {
+                            SproutPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Text(
+                            text = statusSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    FilledTonalButton(
+                        onClick = { showCheckInDialog = true },
+                        enabled = !isCheckingIn,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = SproutPrimaryContainer,
+                            contentColor = SproutOnPrimaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_map_pin),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isCheckingIn) "Sending…" else "Check in",
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = { onSendCheckIn(selectedCheckInNote) },
-                    enabled = !isCheckingIn,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isCheckingIn) "Sending…" else "Check In: \"$selectedCheckInNote\"")
-                }
-                checkInStatus?.let { statusMsg ->
-                    Text(
-                        text = statusMsg,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SproutPrimary,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
+            }
+
+            if (showCheckInDialog) {
+                FamilyCheckInDialog(
+                    isCheckingIn = isCheckingIn,
+                    onDismiss = { showCheckInDialog = false },
+                    onSend = { note ->
+                        showCheckInDialog = false
+                        onSendCheckIn(note)
+                    }
+                )
             }
 
             // Screen Time section header + segmented toggle
@@ -1456,6 +1437,99 @@ private fun formatRelativeTime(timestampMs: Long, nowMs: Long): String {
     if (mins < 60L) return "${mins}m ago"
     val hours = mins / 60L
     return "${hours}h ago"
+}
+
+@Composable
+private fun FamilyCheckInDialog(
+    isCheckingIn: Boolean,
+    onDismiss: () -> Unit,
+    onSend: (String) -> Unit
+) {
+    var selectedPreset by rememberSaveable { mutableStateOf("I'm safe") }
+    var customNote by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SproutSurface,
+        shape = RoundedCornerShape(18.dp),
+        title = {
+            Text(
+                text = "Family Check-In",
+                style = MaterialTheme.typography.titleMedium
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Let your family know where you are with one tap.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        listOf("I'm safe", "Home"),
+                        listOf("At school", "On my way")
+                    ).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowPresets.forEach { preset ->
+                                val active = customNote.isBlank() && selectedPreset == preset
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedPreset = preset
+                                        customNote = ""
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (active) SproutPrimary else SproutBorder),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                ) {
+                                    Text(
+                                        text = preset,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = customNote,
+                    onValueChange = { if (it.length <= 60) customNote = it },
+                    singleLine = true,
+                    placeholder = { Text("Or type a short note (optional)") },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val finalNote = customNote.trim().ifEmpty { selectedPreset }
+                    onSend(finalNote)
+                },
+                enabled = !isCheckingIn,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Check In")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 private fun formatUsageDuration(totalSeconds: Int): String {
