@@ -142,3 +142,5 @@ If the LLM is unavailable or slow:
 | `LLM_BASE_URL` | `http://localhost:4000` | LiteLLM/Ollama endpoint |
 | `LLM_MODEL` | `ollama/llama3.2` | Model identifier |
 | `LLM_API_KEY` | (empty) | API key for LiteLLM proxy |
+| `LLM_LOG_TRAINING_FEEDBACK` | `false` | Log AI triage verdicts on server to `feedback.jsonl` (`false_positive` / `true_positive` / `wrong_category`) |
+| `LLM_TRAINING_FEEDBACK_PATH` | (auto alongside DB) | Custom path for server `feedback.jsonl` (defaults to `/data/feedback.jsonl` in Docker) |

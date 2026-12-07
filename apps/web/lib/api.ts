@@ -287,6 +287,41 @@ export const api = {
   getLlmStatus: () => fetchJson("/api/v1/llm/status") as Promise<LlmStatus>,
   testLlmConnection: () =>
     fetchJson("/api/v1/llm/test", { method: "POST" }) as Promise<LlmTestResult>,
+  getTrainingFeedbackStats: (familyId?: string) =>
+    fetchJson(
+      `/api/v1/llm/training-feedback/stats${familyId ? `?family_id=${encodeURIComponent(familyId)}` : ""}`
+    ) as Promise<TrainingFeedbackStats>,
+  clearTrainingFeedback: (familyId?: string) =>
+    fetchJson(
+      `/api/v1/llm/training-feedback${familyId ? `?family_id=${encodeURIComponent(familyId)}` : ""}`,
+      { method: "DELETE" }
+    ) as Promise<{ removed: number }>,
+  downloadTrainingFeedbackJsonl: async (familyId?: string): Promise<void> => {
+    const token = getToken();
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const res = await fetch(
+      buildUrl(
+        `/api/v1/llm/training-feedback/export${familyId ? `?family_id=${encodeURIComponent(familyId)}` : ""}`
+      ),
+      { headers }
+    );
+    if (!res.ok) {
+      throw new Error(`Export failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    try {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "feedback.jsonl";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
 
   // Updates
   getLatestUpdate: (platform: "windows" | "android", currentVersion?: string) => {
@@ -346,6 +381,15 @@ export interface LlmStatus {
   enabled: boolean;
   model: string | null;
   supports_vision: boolean;
+  training_feedback_logging_enabled?: boolean;
+}
+
+export interface TrainingFeedbackStats {
+  enabled: boolean;
+  total_entries: number;
+  false_positives: number;
+  true_positives: number;
+  wrong_category: number;
 }
 
 export interface LlmTestResult {

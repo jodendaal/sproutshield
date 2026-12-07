@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:4000"
     llm_model: str = "ollama/llama3.2"
     llm_api_key: str = "sk-sproutshield-local"
+    llm_log_training_feedback: bool = False
+    llm_training_feedback_path: str = ""
     version: str = _load_version()
 
     # Server-side IP geolocation fallback (for Windows/desktop devices without GPS)

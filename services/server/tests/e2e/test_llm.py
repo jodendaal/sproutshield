@@ -3,14 +3,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from tests.device_auth import pair_test_device
 
 
-def _auth_header(client):
+def _auth_header(client, email: str = "llm@example.com"):
     client.post(
         "/api/v1/auth/register",
-        json={"email": "llm@example.com", "password": "TestPass123!", "name": "LLM User"},
+        json={"email": email, "password": "TestPass123!", "name": "LLM User"},
     )
     response = client.post(
         "/api/v1/auth/login",
-        data={"username": "llm@example.com", "password": "TestPass123!"},
+        data={"username": email, "password": "TestPass123!"},
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     token = response.json()["access_token"]
@@ -64,7 +64,12 @@ def test_llm_status_and_test_endpoints(client, monkeypatch):
     # Disabled by default
     res = client.get("/api/v1/llm/status", headers=headers)
     assert res.status_code == 200
-    assert res.json() == {"enabled": False, "model": None, "supports_vision": False}
+    assert res.json() == {
+        "enabled": False,
+        "model": None,
+        "supports_vision": False,
+        "training_feedback_logging_enabled": False,
+    }
 
     res = client.post("/api/v1/llm/test", headers=headers)
     assert res.status_code == 503
@@ -79,7 +84,12 @@ def test_llm_status_and_test_endpoints(client, monkeypatch):
 
     res = client.get("/api/v1/llm/status", headers=headers)
     assert res.status_code == 200
-    assert res.json() == {"enabled": True, "model": "test-model", "supports_vision": False}
+    assert res.json() == {
+        "enabled": True,
+        "model": "test-model",
+        "supports_vision": False,
+        "training_feedback_logging_enabled": False,
+    }
 
     mock_response = MagicMock()
     mock_response.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
@@ -227,3 +237,184 @@ def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(cli
 
     alerts = client.get(f"/api/v1/families/{family_id}/alerts", headers=headers).json()["items"]
     assert len(alerts) == 1
+
+
+def test_device_triage_logs_training_feedback_jsonl_when_docker_setting_enabled(client, monkeypatch, tmp_path):
+    import json
+
+    feedback_path = tmp_path / "feedback.jsonl"
+    monkeypatch.setattr("app.api.v1.devices.settings.llm_enabled", True)
+    monkeypatch.setattr("app.api.v1.llm.settings.llm_enabled", True)
+    monkeypatch.setattr("app.services.llm.settings.llm_enabled", True)
+    monkeypatch.setattr("app.services.llm.settings.llm_base_url", "http://localhost:4000")
+    monkeypatch.setattr("app.services.llm.settings.llm_model", "openai/DeepSeek-V4-Flash")
+    monkeypatch.setattr("app.services.llm.settings.llm_api_key", "test-key")
+    monkeypatch.setattr("app.services.training_feedback.settings.llm_training_feedback_path", str(feedback_path))
+
+    headers = _auth_header(client)
+    family_id, device_id, device_token, key = _setup_family_and_device(client, headers)
+    triage_path = f"/api/v1/devices/{device_id}/triage"
+
+    client.put(
+        f"/api/v1/devices/{device_id}/policy",
+        json={"version": 1, "ml_settings": {"llm_analysis_enabled": True, "llm_suppress_false_positives": True}},
+        headers=headers,
+    )
+
+    def _mock_response(content: str):
+        mock_res = MagicMock()
+        mock_res.json.return_value = {"choices": [{"message": {"content": content}}]}
+        mock_res.raise_for_status = MagicMock()
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value.post = AsyncMock(return_value=mock_res)
+        mock_client.__aexit__.return_value = False
+        return mock_client
+
+    # Default llm_log_training_feedback=False -> status says false and nothing written
+    status_res = client.get("/api/v1/llm/status", headers=headers).json()
+    assert status_res["training_feedback_logging_enabled"] is False
+
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            '{"should_alert": false, "category": "other", "severity": "low",'
+            ' "confidence": 0.1, "parent_summary": "Safe."}'
+        ),
+    ):
+        res = client.post(
+            triage_path,
+            json={
+                "text": "benign message before enabling logging",
+                "source": "com.whatsapp",
+                "local_category": "scams",
+                "local_severity": "review",
+                "local_confidence": 0.82,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert res.status_code == 200
+    assert not feedback_path.exists()
+
+    # Enable server/Docker setting LLM_LOG_TRAINING_FEEDBACK=true
+    monkeypatch.setattr("app.api.v1.devices.settings.llm_log_training_feedback", True)
+    monkeypatch.setattr("app.api.v1.llm.settings.llm_log_training_feedback", True)
+    monkeypatch.setattr("app.services.training_feedback.settings.llm_log_training_feedback", True)
+
+    status_res = client.get("/api/v1/llm/status", headers=headers).json()
+    assert status_res["training_feedback_logging_enabled"] is True
+
+    # 1. Suppressed false positive -> false_positive / none
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            '{"should_alert": false, "category": "other", "severity": "low",'
+            ' "confidence": 0.12, "parent_summary": "Gaming chat."}'
+        ),
+    ):
+        r1 = client.post(
+            triage_path,
+            json={
+                "text": "haha I killed the boss in minecraft lol",
+                "source": "com.whatsapp",
+                "local_category": "violence",
+                "local_severity": "review",
+                "local_confidence": 0.65,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r1.status_code == 200 and r1.json()["suppressed"] is True
+
+    # 1b. Same normalized text -> deduplicated
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            '{"should_alert": false, "category": "other", "severity": "low",'
+            ' "confidence": 0.12, "parent_summary": "Gaming chat."}'
+        ),
+    ):
+        r1_dup = client.post(
+            triage_path,
+            json={
+                "text": "  HAHA i killed the boss   in minecraft lol  ",
+                "source": "com.whatsapp",
+                "local_category": "violence",
+                "local_severity": "review",
+                "local_confidence": 0.65,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r1_dup.status_code == 200
+
+    # 2. Confirmed matching threat -> true_positive / self-harm
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            '{"should_alert": true, "category": "self_harm", "severity": "high",'
+            ' "confidence": 0.96, "parent_summary": "Self-harm concern."}'
+        ),
+    ):
+        r2 = client.post(
+            triage_path,
+            json={
+                "text": "I want to hurt myself tonight",
+                "source": "com.whatsapp",
+                "local_category": "self-harm",
+                "local_severity": "review",
+                "local_confidence": 0.84,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r2.status_code == 200 and r2.json()["alert_created"] is True
+
+    # 3. Confirmed remapped category -> wrong_category / bullying (local was scams)
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            '{"should_alert": true, "category": "cyberbullying", "severity": "high",'
+            ' "confidence": 0.91, "parent_summary": "Bullying detected."}'
+        ),
+    ):
+        r3 = client.post(
+            triage_path,
+            json={
+                "text": "You are so stupid nobody at school likes you",
+                "source": "com.whatsapp",
+                "local_category": "scams",
+                "local_severity": "review",
+                "local_confidence": 0.81,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r3.status_code == 200 and r3.json()["alert_created"] is True
+
+    stats = client.get(f"/api/v1/llm/training-feedback/stats?family_id={family_id}", headers=headers).json()
+    assert stats["enabled"] is True
+    assert stats["total_entries"] == 3
+    assert stats["false_positives"] == 1
+    assert stats["true_positives"] == 1
+    assert stats["wrong_category"] == 1
+
+    exported = client.get(f"/api/v1/llm/training-feedback/export?family_id={family_id}", headers=headers)
+    assert exported.status_code == 200
+    rows = [json.loads(line) for line in exported.text.strip().splitlines()]
+    assert len(rows) == 3
+    assert "FamilyId" not in rows[0]
+    assert rows[0]["FeedbackTag"] == "false_positive"
+    assert rows[0]["ExpectedCategory"] == "none"
+    assert rows[0]["Category"] == "violence"
+    assert rows[1]["FeedbackTag"] == "true_positive"
+    assert rows[1]["ExpectedCategory"] == "self-harm"
+    assert rows[2]["FeedbackTag"] == "wrong_category"
+    assert rows[2]["Category"] == "scams"
+    assert rows[2]["ExpectedCategory"] == "bullying"
+
+    # Cross-family isolation: another parent cannot access this family's stats
+    other_headers = _auth_header(client, email="other-parent@example.com")
+    forbidden = client.get(f"/api/v1/llm/training-feedback/stats?family_id={family_id}", headers=other_headers)
+    assert forbidden.status_code == 403
+    assert client.get("/api/v1/llm/training-feedback/stats", headers=other_headers).json()["total_entries"] == 0
+
+    cleared = client.delete(f"/api/v1/llm/training-feedback?family_id={family_id}", headers=headers).json()
+    assert cleared["removed"] == 3
+    after_clear = client.get(f"/api/v1/llm/training-feedback/stats?family_id={family_id}", headers=headers).json()
+    assert after_clear["total_entries"] == 0

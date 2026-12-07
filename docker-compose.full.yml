@@ -21,6 +21,8 @@ services:
       - LLM_BASE_URL=http://litellm:4000
       - LLM_MODEL=ollama/llama3.2
       - LLM_API_KEY=${LITELLM_API_KEY:-sk-sproutshield-local}
+      - LLM_LOG_TRAINING_FEEDBACK=${LLM_LOG_TRAINING_FEEDBACK:-false}
+      - LLM_TRAINING_FEEDBACK_PATH=${LLM_TRAINING_FEEDBACK_PATH:-}
     depends_on:
       litellm:
         condition: service_started

@@ -25,6 +25,7 @@ import {
   PolicyRule,
   ScreenTimeSettings,
   SharedWebRule,
+  TrainingFeedbackStats,
   WebFilteringSettings,
 } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -124,6 +125,9 @@ export default function PolicyPage() {
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
   const [llmTestResult, setLlmTestResult] = useState<LlmTestResult | null>(null);
+  const [feedbackStats, setFeedbackStats] = useState<TrainingFeedbackStats | null>(null);
+  const [downloadingFeedback, setDownloadingFeedback] = useState(false);
+  const [clearingFeedback, setClearingFeedback] = useState(false);
 
   const [profileModalState, setProfileModalState] = useState<{
     open: boolean;
@@ -173,11 +177,13 @@ export default function PolicyPage() {
         }
         if (fId) {
           setFamilyId(fId);
-          const [family, loadedProfiles] = await Promise.all([
+          const [family, loadedProfiles, fbStats] = await Promise.all([
             api.getFamily(fId) as Promise<Family>,
             api.listFamilyProfiles(fId).catch(() => [] as PolicyProfile[]),
+            api.getTrainingFeedbackStats(fId).catch(() => null),
           ]);
           setProfiles(loadedProfiles);
+          setFeedbackStats(fbStats);
           const device = family.devices.find((d) => d.id === deviceId);
           if (device) {
             setDeviceName(device.name);
@@ -874,7 +880,9 @@ export default function PolicyPage() {
                   )}
                 </div>
                 <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                  Double-checks borderline alerts in memory without storing raw messages.
+                  {llmStatus?.training_feedback_logging_enabled
+                    ? "Double-checks borderline alerts with AI and logs labeled training examples on the server (LLM_LOG_TRAINING_FEEDBACK=true)."
+                    : "Double-checks borderline alerts in memory without storing raw messages."}
                 </p>
               </div>
             )}
@@ -1042,6 +1050,83 @@ export default function PolicyPage() {
                           />
                         </label>
                       </div>
+
+                      {llmStatus?.training_feedback_logging_enabled && (
+                        <div
+                          style={{
+                            padding: "0.65rem 0.85rem",
+                            borderRadius: "0.45rem",
+                            border: "1px solid var(--border)",
+                            background: "var(--card-bg, transparent)",
+                            display: "grid",
+                            gap: "0.5rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                            <strong style={{ fontSize: "0.86rem" }}>Server training dataset</strong>
+                            <span className="badge badge-green">LLM_LOG_TRAINING_FEEDBACK=true</span>
+                          </div>
+                          <p style={{ color: "var(--muted)", fontSize: "0.81rem", margin: 0 }}>
+                            {feedbackStats && feedbackStats.total_entries > 0
+                              ? `${feedbackStats.total_entries} logged (${feedbackStats.false_positives} false_positive · ${feedbackStats.true_positives} true_positive · ${feedbackStats.wrong_category} wrong_category)`
+                              : "No AI triage examples logged yet."}
+                          </p>
+                          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={!feedbackStats || feedbackStats.total_entries === 0 || downloadingFeedback}
+                              onClick={async () => {
+                                setDownloadingFeedback(true);
+                                try {
+                                  await api.downloadTrainingFeedbackJsonl(familyId || undefined);
+                                } catch (err: any) {
+                                  setError(err.message);
+                                } finally {
+                                  setDownloadingFeedback(false);
+                                }
+                              }}
+                              style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
+                            >
+                              {downloadingFeedback ? "Downloading…" : "Download feedback.jsonl"}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() =>
+                                api
+                                  .getTrainingFeedbackStats(familyId || undefined)
+                                  .then(setFeedbackStats)
+                                  .catch(() => null)
+                              }
+                              style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
+                            >
+                              Refresh
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={!feedbackStats || feedbackStats.total_entries === 0 || clearingFeedback}
+                              onClick={async () => {
+                                if (!window.confirm("Clear all logged server training examples for this family?")) return;
+                                setClearingFeedback(true);
+                                try {
+                                  await api.clearTrainingFeedback(familyId || undefined);
+                                  const nextStats = await api.getTrainingFeedbackStats(familyId || undefined);
+                                  setFeedbackStats(nextStats);
+                                } catch (err: any) {
+                                  setError(err.message);
+                                } finally {
+                                  setClearingFeedback(false);
+                                }
+                              }}
+                              style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

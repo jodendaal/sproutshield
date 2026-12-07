@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import crud
 from app.api.deps import get_current_user, get_db
 from app.core.config import settings
 from app.db.models import Alert, User
@@ -11,6 +12,11 @@ from app.services.llm import (
     analyze_risk,
     test_llm_connection,
 )
+from app.services.training_feedback import (
+    clear_training_feedback,
+    export_training_feedback_jsonl,
+    get_training_feedback_stats,
+)
 
 router = APIRouter(prefix="/llm", tags=["llm"])
 
@@ -19,6 +25,15 @@ class LlmStatusResponse(BaseModel):
     enabled: bool
     model: str | None = None
     supports_vision: bool = False
+    training_feedback_logging_enabled: bool = False
+
+
+class TrainingFeedbackStatsResponse(BaseModel):
+    enabled: bool
+    total_entries: int
+    false_positives: int
+    true_positives: int
+    wrong_category: int
 
 
 class LlmTestResponse(BaseModel):
@@ -52,7 +67,52 @@ def get_llm_status(current_user: User = Depends(get_current_user)):
         enabled=settings.llm_enabled,
         model=settings.llm_model if settings.llm_enabled else None,
         supports_vision=False,
+        training_feedback_logging_enabled=bool(settings.llm_enabled and settings.llm_log_training_feedback),
     )
+
+
+def _resolve_allowed_family_ids(db: Session, user: User, family_id: str | None) -> set[str]:
+    user_family_ids = {f.id for f in crud.list_user_families(db, user.id)}
+    if family_id:
+        if family_id not in user_family_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+        return {family_id}
+    return user_family_ids
+
+
+@router.get("/training-feedback/stats", response_model=TrainingFeedbackStatsResponse)
+def training_feedback_stats(
+    family_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    allowed = _resolve_allowed_family_ids(db, current_user, family_id)
+    return TrainingFeedbackStatsResponse(**get_training_feedback_stats(allowed))
+
+
+@router.get("/training-feedback/export")
+def training_feedback_export(
+    family_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    allowed = _resolve_allowed_family_ids(db, current_user, family_id)
+    jsonl = export_training_feedback_jsonl(allowed)
+    return Response(
+        content=jsonl,
+        media_type="application/x-ndjson",
+        headers={"Content-Disposition": 'attachment; filename="feedback.jsonl"'},
+    )
+
+
+@router.delete("/training-feedback")
+def training_feedback_clear(
+    family_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    allowed = _resolve_allowed_family_ids(db, current_user, family_id)
+    return {"removed": clear_training_feedback(allowed)}
 
 
 @router.post("/test", response_model=LlmTestResponse)

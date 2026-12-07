@@ -51,6 +51,7 @@ from app.services.policy_profiles import (
     merge_profile_and_device_web_rules,
     serialize_profile,
 )
+from app.services.training_feedback import record_triage_training_feedback
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -1011,6 +1012,23 @@ async def triage_device_content(
             )
 
     if not should_create:
+        if settings.llm_log_training_feedback:
+            record_triage_training_feedback(
+                family_id=device.family_id,
+                device_id=device.id,
+                device_name=device.name,
+                platform=device.platform,
+                source=payload.source,
+                domain=payload.domain,
+                text=payload.text,
+                local_category=payload.local_category,
+                local_severity=payload.local_severity,
+                local_confidence=payload.local_confidence,
+                fingerprint=payload.fingerprint,
+                verdict=verdict,
+                alert_created=False,
+                alert_id=None,
+            )
         return DeviceTriageResponse(
             triaged=True,
             alert_created=False,
@@ -1043,6 +1061,24 @@ async def triage_device_content(
     db.add(alert)
     db.commit()
     db.refresh(alert)
+
+    if settings.llm_log_training_feedback:
+        record_triage_training_feedback(
+            family_id=device.family_id,
+            device_id=device.id,
+            device_name=device.name,
+            platform=device.platform,
+            source=payload.source,
+            domain=payload.domain,
+            text=payload.text,
+            local_category=payload.local_category,
+            local_severity=payload.local_severity,
+            local_confidence=payload.local_confidence,
+            fingerprint=payload.fingerprint,
+            verdict=verdict,
+            alert_created=True,
+            alert_id=alert.id,
+        )
 
     background_tasks.add_task(
         notification_service.notify_alert,
