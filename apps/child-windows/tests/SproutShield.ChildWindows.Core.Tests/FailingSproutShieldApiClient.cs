@@ -37,6 +37,13 @@ public sealed class FailingSproutShieldApiClient : ISproutShieldApiClient
         CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("Simulated failure");
 
+    public Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+        => throw new InvalidOperationException("Simulated failure");
+
     public Task<UpdateManifest?> GetLatestUpdateAsync(
         string platform,
         string currentVersion,
