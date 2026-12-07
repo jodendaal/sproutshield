@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.api.v1.updates import _release_cache
+from tests.device_auth import pair_test_device
 
 
 def _auth_header(client):
@@ -19,20 +20,13 @@ def _auth_header(client):
 def test_checkin_records_device_app_version(client):
     headers = _auth_header(client)
     fam = client.post("/api/v1/families", json={"name": "Ver Family"}, headers=headers).json()
-    pair = client.post(
-        "/api/v1/devices/pairing-code",
-        json={"family_id": fam["id"], "name": "Test PC", "platform": "windows"},
-        headers=headers,
-    ).json()
-    paired = client.post(
-        "/api/v1/devices/pair",
-        json={"pairing_code": pair["pairing_code"], "device_name": "Test PC"},
-    ).json()
+    paired, key = pair_test_device(client, headers, fam["id"], name="Test PC", platform="windows")
 
+    path = f"/api/v1/devices/{paired['device_id']}/check-in"
     res = client.post(
-        f"/api/v1/devices/{paired['device_id']}/check-in",
+        path,
         headers={
-            "Authorization": f"Bearer {paired['access_token']}",
+            **key.auth_headers("POST", path, paired["access_token"]),
             "X-SproutShield-Version": "v0.1.59",
         },
     )

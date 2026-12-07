@@ -128,6 +128,8 @@ export const api = {
   updateDevicePolicy: (id: string, policy: Policy) =>
     fetchJson(`/api/v1/devices/${id}/policy`, { method: "PUT", body: JSON.stringify(policy) }),
   getDeviceLocation: (id: string) => fetchJson(`/api/v1/devices/${id}/location`),
+  revokeDevice: (id: string) =>
+    fetchJson(`/api/v1/devices/${id}/revoke`, { method: "POST" }),
   deleteDevice: (id: string) => fetchJson(`/api/v1/devices/${id}`, { method: "DELETE" }),
   getDeviceUsage: (id: string, fromDate?: string, toDate?: string) => {
     const params = new URLSearchParams();

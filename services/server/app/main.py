@@ -9,6 +9,7 @@ MVP endpoints for:
 - Optional LLM-powered risk analysis
 """
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -71,6 +72,10 @@ async def lifespan(app: FastAPI):
 
     Base.metadata.create_all(bind=engine)
     _ensure_alert_columns()
+    if settings.jwt_secret == "change-me-in-production":
+        logging.getLogger("sproutshield.security").warning(
+            "JWT_SECRET is using the insecure default value; set JWT_SECRET in production."
+        )
     yield
 
 
@@ -92,6 +97,22 @@ def _ensure_alert_columns() -> None:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN protection_status JSON"))
             if "policy_profile_id" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN policy_profile_id VARCHAR"))
+            if "public_key" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN public_key VARCHAR"))
+            if "refresh_token_hash" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN refresh_token_hash VARCHAR"))
+            if "refresh_token_expires_at" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN refresh_token_expires_at DATETIME"))
+            if "previous_access_token_hash" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN previous_access_token_hash VARCHAR"))
+            if "previous_refresh_token_hash" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN previous_refresh_token_hash VARCHAR"))
+            if "grace_expires_at" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN grace_expires_at DATETIME"))
+            if "token_version" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"))
+            if "revoked_at" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN revoked_at DATETIME"))
     if "policies" in tables:
         existing = {col["name"] for col in inspector.get_columns("policies")}
         with engine.begin() as conn:

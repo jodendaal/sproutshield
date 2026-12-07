@@ -26,7 +26,7 @@ public sealed class DpapiCredentialStore : ICredentialStore
 
     public bool IsAvailable => OperatingSystem.IsWindows();
 
-    public Task SaveAsync(CredentialSet credentials, CancellationToken cancellationToken = default)
+    public async Task SaveAsync(CredentialSet credentials, CancellationToken cancellationToken = default)
     {
         if (!IsAvailable)
             throw new PlatformNotSupportedException("DPAPI is only available on Windows.");
@@ -38,8 +38,11 @@ public sealed class DpapiCredentialStore : ICredentialStore
         var encrypted = ProtectedData.Protect(bytes, null, DataProtectionScope.LocalMachine);
 #pragma warning restore CA1416
 
-        Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-        return File.WriteAllBytesAsync(_filePath, encrypted, cancellationToken);
+        var dir = Path.GetDirectoryName(_filePath)!;
+        Directory.CreateDirectory(dir);
+        var tmpPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
+        await File.WriteAllBytesAsync(tmpPath, encrypted, cancellationToken);
+        File.Move(tmpPath, _filePath, overwrite: true);
     }
 
     public Task<CredentialSet?> LoadAsync(CancellationToken cancellationToken = default)
@@ -52,20 +55,28 @@ public sealed class DpapiCredentialStore : ICredentialStore
 
         return Task.Run(() =>
         {
-            try
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                var encrypted = File.ReadAllBytes(_filePath);
+                try
+                {
+                    var encrypted = File.ReadAllBytes(_filePath);
 #pragma warning disable CA1416 // Validate platform compatibility
-                var decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
+                    var decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
 #pragma warning restore CA1416
-                var json = Encoding.UTF8.GetString(decrypted);
-                return JsonSerializer.Deserialize<CredentialSet>(json);
+                    var json = Encoding.UTF8.GetString(decrypted);
+                    return JsonSerializer.Deserialize<CredentialSet>(json);
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    Thread.Sleep(25);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Failed to load or decrypt stored credentials.");
+                    return null;
+                }
             }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "Failed to load or decrypt stored credentials.");
-                return null;
-            }
+            return null;
         }, cancellationToken);
     }
 

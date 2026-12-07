@@ -12,6 +12,8 @@ import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.PolicyRuleDto
+import com.sproutshield.child.data.remote.model.RefreshTokenRequest
+import com.sproutshield.child.data.remote.model.RefreshTokenResponse
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
@@ -34,12 +36,28 @@ class MockSproutApi : SproutApi {
                 PairResponse(
                     deviceId = UUID.nameUUIDFromBytes(request.pairingCode.toByteArray()).toString(),
                     accessToken = "mock-token-${request.pairingCode}",
+                    refreshToken = "mock-refresh-${request.pairingCode}",
+                    expiresIn = 3600,
                     familyId = "mock-family-id"
                 )
             )
         } else {
             Response.error(404, okhttp3.ResponseBody.create(null, "Invalid pairing code"))
         }
+    }
+
+    override suspend fun refreshToken(
+        deviceId: String,
+        deviceProof: String,
+        request: RefreshTokenRequest
+    ): Response<RefreshTokenResponse> {
+        return Response.success(
+            RefreshTokenResponse(
+                accessToken = "mock-token-refreshed",
+                refreshToken = "mock-refresh-refreshed",
+                expiresIn = 3600
+            )
+        )
     }
 
     override suspend fun getPolicy(

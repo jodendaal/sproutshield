@@ -16,7 +16,11 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./sproutshield.db"
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
-    jwt_expiration_hours: int = 168  # 1 week
+    jwt_expiration_hours: int = 168  # 1 week (parent web sessions)
+    device_access_token_minutes: int = 60
+    device_refresh_token_days: int = 30
+    device_proof_max_skew_seconds: int = 300
+    device_refresh_grace_seconds: int = 60
     cors_origins: str = "http://localhost:3000"
     llm_enabled: bool = False
     llm_base_url: str = "http://localhost:4000"

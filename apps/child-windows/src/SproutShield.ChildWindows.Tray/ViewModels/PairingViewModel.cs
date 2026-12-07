@@ -391,7 +391,10 @@ public sealed class PairingViewModel : INotifyPropertyChanged
             {
                 DeviceId = result.DeviceId,
                 AccessToken = result.AccessToken,
+                RefreshToken = result.RefreshToken,
                 FamilyId = result.FamilyId,
+                PrivateKeyPkcs8 = result.PrivateKeyPkcs8,
+                PublicKeySpki = result.PublicKeySpki,
             });
 
             _apiClient.SetAccessToken(result.AccessToken);

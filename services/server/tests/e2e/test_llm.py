@@ -1,5 +1,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from tests.device_auth import pair_test_device
+
 
 def _auth_header(client):
     client.post(
@@ -99,27 +101,20 @@ def test_llm_status_and_test_endpoints(client, monkeypatch):
 
 def _setup_family_and_device(client, headers):
     fam = client.post("/api/v1/families", json={"name": "Triage Family"}, headers=headers).json()
-    pair_req = client.post(
-        "/api/v1/devices/pairing-code",
-        json={"family_id": fam["id"], "name": "Kid PC", "platform": "windows"},
-        headers=headers,
-    ).json()
-    paired = client.post(
-        "/api/v1/devices/pair",
-        json={"pairing_code": pair_req["pairing_code"], "device_name": "Kid PC"},
-    ).json()
-    return fam["id"], paired["device_id"], {"Authorization": f"Bearer {paired['access_token']}"}
+    paired, key = pair_test_device(client, headers, fam["id"], name="Kid PC", platform="windows")
+    return fam["id"], paired["device_id"], paired["access_token"], key
 
 
 def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(client, monkeypatch):
     headers = _auth_header(client)
-    family_id, device_id, device_headers = _setup_family_and_device(client, headers)
+    family_id, device_id, device_token, key = _setup_family_and_device(client, headers)
+    triage_path = f"/api/v1/devices/{device_id}/triage"
 
     # Server LLM disabled -> 503
     res = client.post(
-        f"/api/v1/devices/{device_id}/triage",
+        triage_path,
         json={"text": "secret raw message 12345", "source": "discord"},
-        headers=device_headers,
+        headers=key.auth_headers("POST", triage_path, device_token),
     )
     assert res.status_code == 503
 
@@ -131,9 +126,9 @@ def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(cli
     monkeypatch.setattr("app.services.llm.settings.llm_api_key", "test-key")
 
     res = client.post(
-        f"/api/v1/devices/{device_id}/triage",
+        triage_path,
         json={"text": "secret raw message 12345", "source": "discord"},
-        headers=device_headers,
+        headers=key.auth_headers("POST", triage_path, device_token),
     )
     assert res.status_code == 403
 
@@ -175,7 +170,7 @@ def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(cli
                 "local_confidence": 0.62,
                 "fingerprint": "abcdef0123456789",
             },
-            headers=device_headers,
+            headers=key.auth_headers("POST", triage_path, device_token),
         )
 
     assert res.status_code == 200
@@ -221,7 +216,7 @@ def test_device_triage_creates_redacted_alert_and_suppresses_false_positives(cli
                 "local_severity": "review",
                 "local_confidence": 0.65,
             },
-            headers=device_headers,
+            headers=key.auth_headers("POST", triage_path, device_token),
         )
 
     assert res.status_code == 200

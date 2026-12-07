@@ -1,5 +1,8 @@
 
 
+from tests.device_auth import TestDeviceKey, pair_test_device
+
+
 def _auth_header(client, email="parent@example.com", password="secure-password", name="Parent"):
     client.post(
         "/api/v1/auth/register",
@@ -19,23 +22,14 @@ def _create_family(client, headers, name="The Smiths"):
 
 
 def _pair_device(client, headers, family_id, name="Kid phone", platform="android", child_user_id=None):
-    code_res = client.post(
-        "/api/v1/devices/pairing-code",
-        json={
-            "family_id": family_id,
-            "name": name,
-            "platform": platform,
-            "child_user_id": child_user_id,
-        },
-        headers=headers,
+    return pair_test_device(
+        client,
+        headers,
+        family_id,
+        name=name,
+        platform=platform,
+        child_user_id=child_user_id,
     )
-    assert code_res.status_code == 201
-    pair_res = client.post(
-        "/api/v1/devices/pair",
-        json={"pairing_code": code_res.json()["pairing_code"], "device_name": name},
-    )
-    assert pair_res.status_code == 200
-    return pair_res.json()
 
 
 def test_generate_pairing_code_requires_authentication(client):
@@ -54,7 +48,7 @@ def test_generate_pairing_code_returns_short_code(client):
     assert response.status_code == 201
     data = response.json()
     assert "pairing_code" in data
-    assert len(data["pairing_code"]) >= 6
+    assert len(data["pairing_code"]) == 8
     assert data["name"] == "Kid phone"
 
 
@@ -69,21 +63,25 @@ def test_pair_device_with_valid_code_returns_device_token(client):
     )
     pairing_code = code_response.json()["pairing_code"]
 
+    key = TestDeviceKey()
     pair_response = client.post(
         "/api/v1/devices/pair",
-        json={"pairing_code": pairing_code, "device_name": "Kid phone"},
+        json={"pairing_code": pairing_code, "device_name": "Kid phone", "public_key": key.public_key_b64},
     )
     assert pair_response.status_code == 200
     data = pair_response.json()
     assert "device_id" in data
     assert "access_token" in data
+    assert "refresh_token" in data
+    assert data["expires_in"] == 3600
     assert data["family_id"] == family_id
 
 
 def test_pair_device_with_invalid_code_fails(client):
+    key = TestDeviceKey()
     response = client.post(
         "/api/v1/devices/pair",
-        json={"pairing_code": "000000", "device_name": "Kid phone"},
+        json={"pairing_code": "00000000", "device_name": "Kid phone", "public_key": key.public_key_b64},
     )
     assert response.status_code == 404
 
@@ -101,13 +99,14 @@ def test_get_device_usage_daily_requires_device_token(client):
 def test_get_device_usage_daily_aggregates_by_day_and_app(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id, "Kid PC", platform="windows")
+    pair, key = _pair_device(client, headers, family_id, "Kid PC", platform="windows")
     device_id = pair["device_id"]
-    device_headers = {"Authorization": f"Bearer {pair['access_token']}"}
+    usage_path = f"/api/v1/devices/{device_id}/usage"
+    daily_path = f"/api/v1/devices/{device_id}/usage/daily"
 
     # Two apps on the same day, plus a different app on the previous day.
     res = client.post(
-        f"/api/v1/devices/{device_id}/usage",
+        usage_path,
         json={
             "entries": [
                 {"process_name": "msedge", "started_at": "2026-12-06T09:00:00Z", "duration_seconds": 1200},
@@ -115,13 +114,13 @@ def test_get_device_usage_daily_aggregates_by_day_and_app(client):
                 {"process_name": "code", "started_at": "2026-12-05T10:00:00Z", "duration_seconds": 300},
             ]
         },
-        headers=device_headers,
+        headers=key.auth_headers("POST", usage_path, pair["access_token"]),
     )
     assert res.status_code == 201
 
     response = client.get(
-        f"/api/v1/devices/{device_id}/usage/daily?from_date=2026-12-05T00:00:00Z&to_date=2026-12-06T23:59:59Z",
-        headers=device_headers,
+        f"{daily_path}?from_date=2026-12-05T00:00:00Z&to_date=2026-12-06T23:59:59Z",
+        headers=key.auth_headers("GET", daily_path, pair["access_token"]),
     )
     assert response.status_code == 200
     data = response.json()
@@ -144,12 +143,12 @@ def test_get_device_usage_daily_aggregates_by_day_and_app(client):
 def test_get_device_usage_daily_parent_requires_parent_auth(client):
     parent_headers = _auth_header(client, email="parent@example.com")
     family_id = _create_family(client, parent_headers)
-    pair = _pair_device(client, parent_headers, family_id, "Kid PC", platform="windows")
+    pair, _ = _pair_device(client, parent_headers, family_id, "Kid PC", platform="windows")
     device_id = pair["device_id"]
 
     other_headers = _auth_header(client, email="other@example.com", name="Other")
     other_family = _create_family(client, other_headers, "Other Family")
-    other_pair = _pair_device(client, other_headers, other_family, "Other PC", platform="windows")
+    _pair_device(client, other_headers, other_family, "Other PC", platform="windows")
 
     # No auth
     assert client.get(f"/api/v1/devices/{device_id}/usage/daily/parent").status_code == 401
@@ -172,23 +171,24 @@ def test_get_device_usage_daily_parent_requires_parent_auth(client):
 def test_get_device_usage_daily_parent_returns_same_data(client):
     parent_headers = _auth_header(client)
     family_id = _create_family(client, parent_headers)
-    pair = _pair_device(client, parent_headers, family_id, "Kid PC", platform="windows")
+    pair, key = _pair_device(client, parent_headers, family_id, "Kid PC", platform="windows")
     device_id = pair["device_id"]
-    device_headers = {"Authorization": f"Bearer {pair['access_token']}"}
+    usage_path = f"/api/v1/devices/{device_id}/usage"
+    daily_path = f"/api/v1/devices/{device_id}/usage/daily"
 
     client.post(
-        f"/api/v1/devices/{device_id}/usage",
+        usage_path,
         json={
             "entries": [
                 {"process_name": "msedge", "started_at": "2026-12-06T09:00:00Z", "duration_seconds": 1200},
             ]
         },
-        headers=device_headers,
+        headers=key.auth_headers("POST", usage_path, pair["access_token"]),
     )
 
     device_daily = client.get(
-        f"/api/v1/devices/{device_id}/usage/daily?from_date=2026-12-06T00:00:00Z&to_date=2026-12-06T23:59:59Z",
-        headers=device_headers,
+        f"{daily_path}?from_date=2026-12-06T00:00:00Z&to_date=2026-12-06T23:59:59Z",
+        headers=key.auth_headers("GET", daily_path, pair["access_token"]),
     ).json()
 
     parent_daily = client.get(

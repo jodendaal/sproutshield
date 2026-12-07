@@ -56,7 +56,7 @@ class SproutApiTest {
                 )
         )
 
-        val response = api.pairDevice(PairRequest("ABCDEF", "Kid phone"))
+        val response = api.pairDevice(PairRequest("ABCDEFGH", "Kid phone", "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"))
 
         assertTrue(response.isSuccessful)
         val body = response.body()
@@ -68,7 +68,9 @@ class SproutApiTest {
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/v1/devices/pair", request.path)
-        assertTrue(request.body.readUtf8().contains("\"pairing_code\":\"ABCDEF\""))
+        val rawBody = request.body.readUtf8()
+        assertTrue(rawBody.contains("\"pairing_code\":\"ABCDEFGH\""))
+        assertTrue(rawBody.contains("\"public_key\":\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\""))
     }
 
     @Test

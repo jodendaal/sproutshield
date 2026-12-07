@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin } from "lucide-react";
+import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw } from "lucide-react";
 import { api, Family, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
@@ -216,6 +216,28 @@ export default function DevicesPage() {
     }
   }
 
+  async function revokeAndRepairDevice(device: Family["devices"][number]) {
+    if (!family) return;
+    if (
+      !confirm(
+        `Revoke "${device.name}"'s current access token and generate a new pairing code? The device will stop syncing until re-paired.`
+      )
+    ) {
+      return;
+    }
+    setError("");
+    try {
+      const res = await api.revokeDevice(device.id);
+      await refreshFamilyAndProfiles(family.id);
+      setDeviceName(device.name);
+      setPlatform(device.platform);
+      setCode(res.pairing_code);
+      setIsPairModalOpen(true);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
   async function assignDevice(deviceId: string, newChildUserId: string) {
     if (!family) return;
     setError("");
@@ -386,6 +408,16 @@ export default function DevicesPage() {
                             Usage
                           </Link>
                           <button
+                            className="secondary"
+                            style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
+                            onClick={() => revokeAndRepairDevice(device)}
+                            aria-label={`Revoke and re-pair ${device.name}`}
+                            title="Revoke active token and generate a new pairing code"
+                          >
+                            <RefreshCw size={13} />
+                            Re-pair
+                          </button>
+                          <button
                             className="danger"
                             style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
                             onClick={() => removeDevice(device.id, device.name)}
@@ -471,6 +503,14 @@ export default function DevicesPage() {
                       Usage
                     </Link>
                     <button
+                      className="secondary"
+                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                      onClick={() => revokeAndRepairDevice(device)}
+                    >
+                      <RefreshCw size={14} />
+                      Re-pair
+                    </button>
+                    <button
                       className="danger"
                       style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem", marginLeft: "auto" }}
                       onClick={() => removeDevice(device.id, device.name)}
@@ -517,7 +557,7 @@ export default function DevicesPage() {
               </button>
             </div>
             <p style={{ marginTop: 0, marginBottom: "0.9rem", color: "var(--muted)", fontSize: "0.85rem" }}>
-              You&apos;ll get a 6-digit code and QR code to enter into the SproutShield app on their phone or PC.
+              You&apos;ll get an 8-character code and QR code to enter into the SproutShield app on their phone or PC.
             </p>
 
             <form onSubmit={generateCode}>

@@ -3,6 +3,7 @@ from starlette.requests import Request
 
 from app.core.config import Settings
 from app.core.geoip import IpGeolocationService, extract_client_ip, geoip_service
+from tests.device_auth import pair_test_device
 
 
 def _make_request(client_host: str = "127.0.0.1", headers: dict[str, str] | None = None) -> Request:
@@ -121,17 +122,9 @@ def test_location_endpoint_uses_throttled_server_ip_fallback(client, monkeypatch
     )
     parent_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     family_id = client.post("/api/v1/families", json={"name": "Geo Family"}, headers=parent_headers).json()["id"]
-    code = client.post(
-        "/api/v1/devices/pairing-code",
-        json={"family_id": family_id, "name": "Kid PC", "platform": "windows"},
-        headers=parent_headers,
-    ).json()["pairing_code"]
-    paired = client.post("/api/v1/devices/pair", json={"pairing_code": code, "device_name": "Kid PC"}).json()
+    paired, key = pair_test_device(client, parent_headers, family_id, name="Kid PC", platform="windows")
     device_id = paired["device_id"]
-    device_headers = {
-        "Authorization": f"Bearer {paired['access_token']}",
-        "X-Forwarded-For": "8.8.8.8",
-    }
+    loc_path = f"/api/v1/devices/{device_id}/location"
 
     calls: list[str] = []
 
@@ -143,9 +136,9 @@ def test_location_endpoint_uses_throttled_server_ip_fallback(client, monkeypatch
 
     # First 0,0 location report triggers server-side IP lookup.
     res1 = client.post(
-        f"/api/v1/devices/{device_id}/location",
+        loc_path,
         json={"latitude": 0.0, "longitude": 0.0},
-        headers=device_headers,
+        headers={**key.auth_headers("POST", loc_path, paired["access_token"]), "X-Forwarded-For": "8.8.8.8"},
     )
     assert res1.status_code == 200
     assert res1.json()["source"] == "ipwhois"
@@ -153,14 +146,14 @@ def test_location_endpoint_uses_throttled_server_ip_fallback(client, monkeypatch
 
     # Second immediate 0,0 report is throttled and does NOT overwrite the stored coordinates.
     res2 = client.post(
-        f"/api/v1/devices/{device_id}/location",
+        loc_path,
         json={"latitude": 0.0, "longitude": 0.0},
-        headers=device_headers,
+        headers={**key.auth_headers("POST", loc_path, paired["access_token"]), "X-Forwarded-For": "8.8.8.8"},
     )
     assert res2.status_code == 200
     assert res2.json()["source"] == "throttled"
     assert len(calls) == 1
 
-    stored = client.get(f"/api/v1/devices/{device_id}/location", headers=device_headers).json()
+    stored = client.get(loc_path, headers=key.auth_headers("GET", loc_path, paired["access_token"])).json()
     assert stored["latitude"] == 52.52
     assert stored["longitude"] == 13.405

@@ -11,6 +11,8 @@ import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.RefreshTokenRequest
+import com.sproutshield.child.data.remote.model.RefreshTokenResponse
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
@@ -28,6 +30,13 @@ interface SproutApi {
 
     @POST("devices/pair")
     suspend fun pairDevice(@Body request: PairRequest): Response<PairResponse>
+
+    @POST("devices/{device_id}/token/refresh")
+    suspend fun refreshToken(
+        @Path("device_id") deviceId: String,
+        @Header("X-Device-Proof") deviceProof: String,
+        @Body request: RefreshTokenRequest
+    ): Response<RefreshTokenResponse>
 
     @GET("devices/{device_id}/policy")
     suspend fun getPolicy(

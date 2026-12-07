@@ -1,3 +1,6 @@
+from tests.device_auth import pair_test_device
+
+
 def _auth_header(client, email="parent@example.com", password="secure-password", name="Parent"):
     client.post("/api/v1/auth/register", json={"email": email, "password": password, "name": name})
     response = client.post("/api/v1/auth/login", data={"username": email, "password": password})
@@ -10,16 +13,7 @@ def _create_family(client, headers, name="The Smiths"):
 
 
 def _pair_device(client, headers, family_id, name="Kid phone"):
-    code_response = client.post(
-        "/api/v1/devices/pairing-code",
-        json={"family_id": family_id, "name": name, "platform": "android"},
-        headers=headers,
-    )
-    pair_response = client.post(
-        "/api/v1/devices/pair",
-        json={"pairing_code": code_response.json()["pairing_code"], "device_name": name},
-    )
-    return pair_response.json()
+    return pair_test_device(client, headers, family_id, name=name)
 
 
 def test_get_device_policy_requires_device_token(client):
@@ -30,11 +24,12 @@ def test_get_device_policy_requires_device_token(client):
 def test_get_device_policy_returns_default_policy(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id)
+    pair, key = _pair_device(client, headers, family_id)
+    policy_path = f"/api/v1/devices/{pair['device_id']}/policy"
 
     response = client.get(
-        f"/api/v1/devices/{pair['device_id']}/policy",
-        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        policy_path,
+        headers=key.auth_headers("GET", policy_path, pair["access_token"]),
     )
     assert response.status_code == 200
     data = response.json()
@@ -55,11 +50,12 @@ def test_device_check_in_requires_device_token(client):
 def test_device_check_in_accepts_device_token(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id)
+    pair, key = _pair_device(client, headers, family_id)
+    checkin_path = f"/api/v1/devices/{pair['device_id']}/check-in"
 
     response = client.post(
-        f"/api/v1/devices/{pair['device_id']}/check-in",
-        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        checkin_path,
+        headers=key.auth_headers("POST", checkin_path, pair["access_token"]),
     )
     assert response.status_code == 200
     assert response.json()["received"] is True
@@ -73,17 +69,18 @@ def test_ingest_alert_requires_device_token(client):
 def test_ingest_alert_accepts_device_token(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
-    pair = _pair_device(client, headers, family_id)
+    pair, key = _pair_device(client, headers, family_id)
+    alerts_path = f"/api/v1/devices/{pair['device_id']}/alerts"
 
     response = client.post(
-        f"/api/v1/devices/{pair['device_id']}/alerts",
+        alerts_path,
         json={
             "category": "bullying",
             "severity": "high",
             "summary": "Detected concerning message",
             "details": "Detailed context here",
         },
-        headers={"Authorization": f"Bearer {pair['access_token']}"},
+        headers=key.auth_headers("POST", alerts_path, pair["access_token"]),
     )
     assert response.status_code == 201
     data = response.json()
@@ -99,14 +96,14 @@ def test_list_alerts_requires_parent_auth(client):
 def test_list_alerts_unacknowledged_only_filter(client):
     parent_headers = _auth_header(client)
     family_id = _create_family(client, parent_headers)
-    pair = _pair_device(client, parent_headers, family_id)
+    pair, key = _pair_device(client, parent_headers, family_id)
     device_id = pair["device_id"]
-    device_headers = {"Authorization": f"Bearer {pair['access_token']}"}
+    alerts_path = f"/api/v1/devices/{device_id}/alerts"
 
     alert_res = client.post(
-        f"/api/v1/devices/{device_id}/alerts",
+        alerts_path,
         json={"category": "bullying", "severity": "high", "summary": "Test alert"},
-        headers=device_headers,
+        headers=key.auth_headers("POST", alerts_path, pair["access_token"]),
     )
     assert alert_res.status_code == 201
     alert_id = alert_res.json()["id"]
@@ -141,16 +138,16 @@ def test_list_alerts_unacknowledged_only_filter(client):
 def test_bulk_acknowledge_and_delete_alerts(client):
     parent_headers = _auth_header(client)
     family_id = _create_family(client, parent_headers)
-    pair = _pair_device(client, parent_headers, family_id)
+    pair, key = _pair_device(client, parent_headers, family_id)
     device_id = pair["device_id"]
-    device_headers = {"Authorization": f"Bearer {pair['access_token']}"}
+    alerts_path = f"/api/v1/devices/{device_id}/alerts"
 
     ids = []
     for i in range(3):
         res = client.post(
-            f"/api/v1/devices/{device_id}/alerts",
+            alerts_path,
             json={"category": "bullying", "severity": "high", "summary": f"Alert {i}"},
-            headers=device_headers,
+            headers=key.auth_headers("POST", alerts_path, pair["access_token"]),
         )
         assert res.status_code == 201
         ids.append(res.json()["id"])
