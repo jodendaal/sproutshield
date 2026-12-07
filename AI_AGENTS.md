@@ -42,6 +42,14 @@ Use the repository virtual environment in `services/server/.venv`:
 - Windows: `services\server\.venv\Scripts\python.exe -m pytest` and `ruff check .` (from `services/server`)
 - Linux / macOS: `services/server/.venv/bin/python -m pytest` and `ruff check .` (from `services/server`)
 
+### Database migrations (Alembic)
+
+- Schema changes are managed exclusively via **Alembic** in `services/server/alembic/`. Do **not** re-add `Base.metadata.create_all()` or hand-rolled `ALTER TABLE` helpers in application code.
+- Whenever you add or modify tables/columns in `services/server/app/db/models.py`:
+  1. Generate a migration from `services/server`: `alembic revision --autogenerate -m "short_description"`.
+  2. Verify the generated file under `services/server/alembic/versions/` uses dialect-neutral `sa.*` types compatible with both **SQLite** and **PostgreSQL**.
+  3. Apply with `alembic upgrade head`, verify zero drift with `alembic check`, and run `pytest` and `ruff check .`.
+
 ### Running the full stack locally for UI testing
 
 1. Start the FastAPI backend on `http://127.0.0.1:8000` (from `services/server`):

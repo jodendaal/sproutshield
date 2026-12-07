@@ -1,9 +1,14 @@
+import os
+
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import StaticPool, create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.base import Base
+from app.db.migrations import run_migrations
 from app.main import app
 
 TEST_DATABASE_URL = "sqlite:///:memory:"
@@ -20,7 +25,7 @@ def _create_test_engine():
 @pytest.fixture(scope="function")
 def db_session():
     engine = _create_test_engine()
-    Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     session = TestingSessionLocal()
     try:

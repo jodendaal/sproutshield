@@ -49,7 +49,7 @@ Responsibilities:
 - Optional LLM analysis of alerts
 - WebSocket/SSE for live updates
 
-It uses SQLite by default so a single Docker container is enough for most families.
+It uses SQLite by default so a single Docker container is enough for most families. Database schema migrations are managed with **Alembic** (`services/server/alembic/`) and support both SQLite (default `DATABASE_URL=sqlite:////data/sproutshield.db`) and PostgreSQL (`DATABASE_URL=postgresql+psycopg://...`).
 
 ## Parent dashboard (Next.js)
 

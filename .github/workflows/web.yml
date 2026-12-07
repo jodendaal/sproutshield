@@ -45,6 +45,12 @@ jobs:
           pip install mypy
           mypy app || true
 
+      - name: Verify Alembic migrations and schema drift
+        run: |
+          DATABASE_URL=sqlite:////tmp/alembic_ci.db alembic upgrade head
+          DATABASE_URL=sqlite:////tmp/alembic_ci.db alembic check
+          rm -f /tmp/alembic_ci.db
+
       - name: Run tests
         run: |
           pip install pytest pytest-asyncio httpx
