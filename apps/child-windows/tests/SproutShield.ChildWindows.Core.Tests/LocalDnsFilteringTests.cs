@@ -494,7 +494,7 @@ public class LocalDnsFilteringTests
         using var client = new CloudflareDohClient();
         var query = DnsWireCodec.BuildEncodedQuery("example.com", DnsWireCodec.TypeA);
         // After SERVFAIL, client falls back to Cloudflare DoH (or null if offline); either way FromLocalDns is false.
-        var result = await client.ResolveWithSourceAsync(query, "family", $"127.0.0.1:{port}", cts.Token);
+        var result = await client.ResolveWithSourceAsync(query, "family", $"127.0.0.1:{port}", CancellationToken.None);
         await serverTask;
 
         if (result is not null)

@@ -140,7 +140,7 @@ public sealed class CloudflareDohClient : IDnsUpstreamResolver
 
             return responseBytes;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger?.LogWarning(ex, "Cloudflare DoH query failed for {QName}", question.QName);
             return null;

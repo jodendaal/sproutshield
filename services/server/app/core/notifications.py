@@ -64,7 +64,8 @@ def _build_web_push_payload(alert: AlertNotification) -> tuple[dict[str, Any], s
 
     conf_suffix = f" ({round(alert.confidence * 100)}% confidence)" if alert.confidence is not None else ""
     url = "/dashboard/location" if category_lower in {"geofence", "check_in"} else "/dashboard/alerts"
-    urgency = "high" if SEVERITY_RANK.get(alert.severity.lower(), 0) >= 3 or category_lower in {"check_in", "tamper"} else "normal"
+    is_urgent = SEVERITY_RANK.get(alert.severity.lower(), 0) >= 3 or category_lower in {"check_in", "tamper"}
+    urgency = "high" if is_urgent else "normal"
 
     payload: dict[str, Any] = {
         "title": title,

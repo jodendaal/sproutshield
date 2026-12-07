@@ -103,7 +103,9 @@ def get_family_details(
                 "is_paired": bool(d.access_token_hash),
                 "last_check_in": d.last_check_in.isoformat() if d.last_check_in else None,
                 "protection_status": d.protection_status,
-                "internet_paused": (st := normalize_screen_time(d.policy.screen_time if d.policy else None)).internet_paused,
+                "internet_paused": (
+                    st := normalize_screen_time(d.policy.screen_time if d.policy else None)
+                ).internet_paused,
                 "pause_until": f"{st.pause_until.isoformat()}Z" if st.pause_until else None,
                 "last_location": _last_location(d),
             }

@@ -35,7 +35,7 @@ def parse_saved_places(raw_rules: list[dict[str, Any]] | None) -> list[SavedPlac
             continue
         try:
             places.append(SavedPlace(**item))
-        except Exception:
+        except (TypeError, ValueError):
             continue
     return places
 
