@@ -19,6 +19,7 @@ public interface ISproutShieldApiClient
     Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default);
     Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default);
     Task<UpdateManifest?> GetLatestUpdateAsync(string platform, string currentVersion, CancellationToken cancellationToken = default);
 }
 

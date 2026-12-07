@@ -54,6 +54,18 @@ public partial class UsageWindow : Window
         ["Other"] = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8)),
     };
 
+    private static readonly Brush[] AppSegmentBrushes =
+    {
+        new SolidColorBrush(Color.FromRgb(0x0F, 0x76, 0x6E)),
+        new SolidColorBrush(Color.FromRgb(0x63, 0x66, 0xF1)),
+        new SolidColorBrush(Color.FromRgb(0xEC, 0x48, 0x99)),
+        new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
+        new SolidColorBrush(Color.FromRgb(0x0E, 0xA5, 0xE9)),
+        new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+        new SolidColorBrush(Color.FromRgb(0x8B, 0x5C, 0xF6)),
+        new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E)),
+    };
+
     private static readonly Brush ActiveBg = new SolidColorBrush(Color.FromRgb(0x0F, 0x76, 0x6E));
     private static readonly Brush InactiveBg = Brushes.White;
     private static readonly Brush InactiveBorder = new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB));
@@ -99,9 +111,10 @@ public partial class UsageWindow : Window
             var now = DateTime.Now;
             var fromDate = _rangeDays == 1
                 ? new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Local)
-                : new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Local).AddDays(-6);
+                : new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Local).AddDays(-(_rangeDays - 1));
 
             var items = await _apiClient.GetUsageAsync(credentials.DeviceId, fromDate, now);
+            var dailyItems = await _apiClient.GetUsageDailyAsync(credentials.DeviceId, fromDate, now);
             var ordered = items
                 .Where(i => i.TotalSeconds > 0)
                 .OrderByDescending(i => i.TotalSeconds)
@@ -114,11 +127,12 @@ public partial class UsageWindow : Window
             if (ordered.Count == 0)
             {
                 CategoryCard.Visibility = Visibility.Collapsed;
+                DailyUsageCard.Visibility = Visibility.Collapsed;
                 UsageItemsControl.Visibility = Visibility.Collapsed;
                 EmptyStateText.Visibility = Visibility.Visible;
                 EmptyStateText.Text = _rangeDays == 1
                     ? "No screen time recorded yet today."
-                    : "No screen time recorded in the last 7 days.";
+                    : $"No screen time recorded in the last {_rangeDays} days.";
             }
             else
             {
@@ -138,6 +152,8 @@ public partial class UsageWindow : Window
 
                 RenderCategoryChart(ordered, totalSeconds);
                 CategoryCard.Visibility = Visibility.Visible;
+                RenderDailyChart(dailyItems);
+                DailyUsageCard.Visibility = Visibility.Visible;
                 EmptyStateText.Visibility = Visibility.Collapsed;
                 UsageItemsControl.Visibility = Visibility.Visible;
             }
@@ -160,14 +176,17 @@ public partial class UsageWindow : Window
 
     private void UpdateRangeButtonStyles()
     {
-        var todayActive = _rangeDays == 1;
-        TodayButton.Background = todayActive ? ActiveBg : InactiveBg;
-        TodayButton.Foreground = todayActive ? Brushes.White : Brushes.Black;
-        TodayButton.BorderBrush = todayActive ? ActiveBg : InactiveBorder;
+        SetRangeButtonStyle(TodayButton, _rangeDays == 1);
+        SetRangeButtonStyle(WeekButton, _rangeDays == 7);
+        SetRangeButtonStyle(Days14Button, _rangeDays == 14);
+        SetRangeButtonStyle(Days30Button, _rangeDays == 30);
+    }
 
-        WeekButton.Background = !todayActive ? ActiveBg : InactiveBg;
-        WeekButton.Foreground = !todayActive ? Brushes.White : Brushes.Black;
-        WeekButton.BorderBrush = !todayActive ? ActiveBg : InactiveBorder;
+    private static void SetRangeButtonStyle(Button button, bool active)
+    {
+        button.Background = active ? ActiveBg : InactiveBg;
+        button.Foreground = active ? Brushes.White : Brushes.Black;
+        button.BorderBrush = active ? ActiveBg : InactiveBorder;
     }
 
     private async void TodayButton_Click(object sender, RoutedEventArgs e)
@@ -180,6 +199,20 @@ public partial class UsageWindow : Window
     private async void WeekButton_Click(object sender, RoutedEventArgs e)
     {
         _rangeDays = 7;
+        UpdateRangeButtonStyles();
+        await RefreshUsageAsync();
+    }
+
+    private async void Days14Button_Click(object sender, RoutedEventArgs e)
+    {
+        _rangeDays = 14;
+        UpdateRangeButtonStyles();
+        await RefreshUsageAsync();
+    }
+
+    private async void Days30Button_Click(object sender, RoutedEventArgs e)
+    {
+        _rangeDays = 30;
         UpdateRangeButtonStyles();
         await RefreshUsageAsync();
     }
@@ -377,6 +410,183 @@ public partial class UsageWindow : Window
 
     private static Brush GetCategoryBrush(string category) =>
         CategoryBrushes.TryGetValue(category, out var brush) ? brush : CategoryBrushes["Other"];
+
+    private void RenderDailyChart(IReadOnlyList<SproutShield.ChildWindows.Core.Models.AppUsageDaily> dailyItems)
+    {
+        DailyBarCanvas.Children.Clear();
+
+        // Build a complete day sequence so empty days still appear as zero-height bars.
+        var endDate = DateTime.Now.Date;
+        var startDate = endDate.AddDays(-(_rangeDays - 1));
+        var dayMap = dailyItems
+            .Select(d =>
+            {
+                var parsed = DateTime.TryParseExact(d.Date, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var dt) ? dt : DateTime.MinValue;
+                return new { Date = parsed, Item = d };
+            })
+            .Where(x => x.Date >= startDate && x.Date <= endDate)
+            .ToDictionary(x => x.Date.Date, x => x.Item);
+
+        var days = new List<DailyBarModel>();
+        for (var day = startDate; day <= endDate; day = day.AddDays(1))
+        {
+            var key = day.Date;
+            if (!dayMap.TryGetValue(key, out var item))
+                item = new SproutShield.ChildWindows.Core.Models.AppUsageDaily { Date = day.ToString("yyyy-MM-dd"), TotalSeconds = 0, Apps = new List<SproutShield.ChildWindows.Core.Models.AppUsageDailyApp>() };
+
+            days.Add(new DailyBarModel
+            {
+                Date = day,
+                TotalSeconds = item.TotalSeconds,
+                Apps = item.Apps.Select(a => new DailyAppSegmentModel
+                {
+                    ProcessName = a.ProcessName,
+                    TotalSeconds = a.TotalSeconds,
+                }).ToList(),
+            });
+        }
+
+        var maxSeconds = Math.Max(1, days.Max(d => d.TotalSeconds));
+
+        // Assign stable colors to the top apps by total time across the range.
+        var topApps = days
+            .SelectMany(d => d.Apps)
+            .GroupBy(a => a.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new { ProcessName = g.Key, TotalSeconds = g.Sum(a => a.TotalSeconds) })
+            .Where(g => g.TotalSeconds > 0)
+            .OrderByDescending(g => g.TotalSeconds)
+            .Take(AppSegmentBrushes.Length)
+            .ToList();
+
+        var appBrushIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var legendRows = new List<DailyLegendRow>();
+        for (var i = 0; i < topApps.Count; i++)
+        {
+            appBrushIndex[topApps[i].ProcessName] = i;
+            legendRows.Add(new DailyLegendRow
+            {
+                DisplayName = FormatAppName(topApps[i].ProcessName),
+                ColorBrush = AppSegmentBrushes[i % AppSegmentBrushes.Length],
+            });
+        }
+        DailyLegendItems.ItemsSource = legendRows;
+
+        const double leftPad = 10.0;
+        const double rightPad = 10.0;
+        const double topPad = 10.0;
+        const double bottomPad = 32.0;
+        const double barGapRatio = 0.35;
+
+        var canvasWidth = DailyBarCanvas.ActualWidth > 0 ? DailyBarCanvas.ActualWidth : DailyBarCanvas.Width;
+        if (double.IsNaN(canvasWidth) || canvasWidth <= 0)
+            canvasWidth = 600;
+
+        var chartWidth = Math.Max(1, canvasWidth - leftPad - rightPad);
+        var chartHeight = Math.Max(1, DailyBarCanvas.Height - topPad - bottomPad);
+        var barWidth = chartWidth / (days.Count + (days.Count - 1) * barGapRatio);
+        var gap = barWidth * barGapRatio;
+
+        for (var i = 0; i < days.Count; i++)
+        {
+            var day = days[i];
+            var x = leftPad + i * (barWidth + gap);
+            var barHeight = day.TotalSeconds > 0 ? chartHeight * day.TotalSeconds / maxSeconds : 0;
+            var yBase = topPad + chartHeight - barHeight;
+
+            // Draw stacked segments from bottom up.
+            var yCurrent = yBase + barHeight;
+            foreach (var segment in day.Apps.OrderByDescending(a => a.TotalSeconds))
+            {
+                if (segment.TotalSeconds <= 0)
+                    continue;
+
+                var segmentHeight = chartHeight * segment.TotalSeconds / maxSeconds;
+                yCurrent -= segmentHeight;
+
+                var rect = new Rectangle
+                {
+                    Width = Math.Max(1, barWidth),
+                    Height = Math.Max(0, segmentHeight),
+                    Fill = GetAppBrush(segment.ProcessName, appBrushIndex),
+                    RadiusX = 2,
+                    RadiusY = 2,
+                };
+                Canvas.SetLeft(rect, x);
+                Canvas.SetTop(rect, yCurrent);
+                DailyBarCanvas.Children.Add(rect);
+            }
+
+            // Draw a subtle baseline tick even for zero days.
+            if (barHeight <= 0)
+            {
+                var tick = new Line
+                {
+                    X1 = x,
+                    Y1 = topPad + chartHeight,
+                    X2 = x + barWidth,
+                    Y2 = topPad + chartHeight,
+                    Stroke = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                    StrokeThickness = 2,
+                };
+                DailyBarCanvas.Children.Add(tick);
+            }
+
+            // Day label
+            var label = new TextBlock
+            {
+                Text = day.Date.ToString("ddd"),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80)),
+                TextAlignment = TextAlignment.Center,
+                Width = Math.Max(1, barWidth),
+            };
+            Canvas.SetLeft(label, x);
+            Canvas.SetTop(label, topPad + chartHeight + 6);
+            DailyBarCanvas.Children.Add(label);
+
+            // Show day-of-month for 14/30 day views or when bars are narrow.
+            if (_rangeDays > 7 || days.Count <= 7)
+            {
+                var subLabel = new TextBlock
+                {
+                    Text = day.Date.ToString("d"),
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                    TextAlignment = TextAlignment.Center,
+                    Width = Math.Max(1, barWidth),
+                };
+                Canvas.SetLeft(subLabel, x);
+                Canvas.SetTop(subLabel, topPad + chartHeight + 20);
+                DailyBarCanvas.Children.Add(subLabel);
+            }
+        }
+    }
+
+    private static Brush GetAppBrush(string processName, Dictionary<string, int> appBrushIndex)
+    {
+        if (appBrushIndex.TryGetValue(processName, out var idx))
+            return AppSegmentBrushes[idx % AppSegmentBrushes.Length];
+        return AppSegmentBrushes[0];
+    }
+
+    private sealed class DailyBarModel
+    {
+        public DateTime Date { get; init; }
+        public int TotalSeconds { get; init; }
+        public List<DailyAppSegmentModel> Apps { get; init; } = new();
+    }
+
+    private sealed class DailyAppSegmentModel
+    {
+        public string ProcessName { get; init; } = string.Empty;
+        public int TotalSeconds { get; init; }
+    }
+
+    private sealed class DailyLegendRow
+    {
+        public string DisplayName { get; init; } = string.Empty;
+        public Brush ColorBrush { get; init; } = AppSegmentBrushes[0];
+    }
 
     private sealed class UsageDisplayRow
     {

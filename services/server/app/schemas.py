@@ -248,6 +248,18 @@ class AppUsageAggregate(BaseModel):
     sessions: int
 
 
+class AppUsageDailyApp(BaseModel):
+    process_name: str
+    total_seconds: int
+    sessions: int
+
+
+class AppUsageDaily(BaseModel):
+    date: str
+    total_seconds: int
+    apps: list[AppUsageDailyApp]
+
+
 class UsageEntryOut(BaseModel):
     id: str
     device_id: str

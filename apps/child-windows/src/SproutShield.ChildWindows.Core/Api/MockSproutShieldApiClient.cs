@@ -118,6 +118,33 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         });
     }
 
+    public Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var today = DateTime.Now.Date;
+        var days = new List<AppUsageDaily>();
+        var random = new Random(42);
+        var apps = new[] { "msedge", "discord", "code", "spotify" };
+        var startDay = fromDate?.Date ?? today.AddDays(-6);
+        var endDay = toDate?.Date ?? today;
+        for (var day = startDay; day <= endDay; day = day.AddDays(1))
+        {
+            var dayApps = new List<AppUsageDailyApp>();
+            var total = 0;
+            foreach (var app in apps)
+            {
+                var secs = random.Next(60, 2400);
+                dayApps.Add(new AppUsageDailyApp { ProcessName = app, TotalSeconds = secs, Sessions = random.Next(1, 6) });
+                total += secs;
+            }
+            days.Add(new AppUsageDaily { Date = day.ToString("yyyy-MM-dd"), TotalSeconds = total, Apps = dayApps });
+        }
+        return Task.FromResult<IReadOnlyList<AppUsageDaily>>(days);
+    }
+
     public Task<UpdateManifest?> GetLatestUpdateAsync(
         string platform,
         string currentVersion,

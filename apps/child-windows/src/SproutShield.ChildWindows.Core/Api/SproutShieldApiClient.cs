@@ -164,6 +164,34 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
                ?? new List<AppUsageAggregate>();
     }
 
+    public async Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (fromDate.HasValue)
+            query.Add($"from_date={Uri.EscapeDataString(fromDate.Value.ToUniversalTime().ToString("O"))}");
+        if (toDate.HasValue)
+            query.Add($"to_date={Uri.EscapeDataString(toDate.Value.ToUniversalTime().ToString("O"))}");
+
+        var qs = query.Count > 0 ? "?" + string.Join("&", query) : string.Empty;
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/usage/daily{qs}",
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Daily usage fetch failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+            return Array.Empty<AppUsageDaily>();
+        }
+
+        return await response.Content.ReadFromJsonAsync<List<AppUsageDaily>>(JsonOptions, cancellationToken: cancellationToken)
+               ?? new List<AppUsageDaily>();
+    }
+
     public async Task<UpdateManifest?> GetLatestUpdateAsync(
         string platform,
         string currentVersion,

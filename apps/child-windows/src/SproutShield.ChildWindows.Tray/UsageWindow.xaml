@@ -32,7 +32,9 @@
         <!-- Range selector -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
             <Button x:Name="TodayButton" Content="Today" Padding="14,6" Margin="0,0,8,0" FontWeight="SemiBold" Cursor="Hand" Click="TodayButton_Click" />
-            <Button x:Name="WeekButton" Content="Last 7 days" Padding="14,6" FontWeight="SemiBold" Cursor="Hand" Click="WeekButton_Click" />
+            <Button x:Name="WeekButton" Content="7 days" Padding="14,6" Margin="0,0,8,0" FontWeight="SemiBold" Cursor="Hand" Click="WeekButton_Click" />
+            <Button x:Name="Days14Button" Content="14 days" Padding="14,6" Margin="0,0,8,0" FontWeight="SemiBold" Cursor="Hand" Click="Days14Button_Click" />
+            <Button x:Name="Days30Button" Content="30 days" Padding="14,6" FontWeight="SemiBold" Cursor="Hand" Click="Days30Button_Click" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -53,6 +55,33 @@
                             <TextBlock x:Name="AppsCountText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,0" />
                         </StackPanel>
                     </Grid>
+                </Border>
+
+                <!-- Daily usage card (stacked bar chart) -->
+                <Border x:Name="DailyUsageCard" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="Daily usage" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,10" />
+                        <Canvas x:Name="DailyBarCanvas" Height="220" Margin="0,4,0,8" />
+                        <ItemsControl x:Name="DailyLegendItems">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,12,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding ColorBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12" Foreground="#374151" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </StackPanel>
                 </Border>
 
                 <!-- Time by category card (donut chart + legend) -->

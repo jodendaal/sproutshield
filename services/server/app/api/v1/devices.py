@@ -17,6 +17,8 @@ from app.db.models import Policy as PolicyModel
 from app.schemas import (
     AlertPayload,
     AppUsageAggregate,
+    AppUsageDaily,
+    AppUsageDailyApp,
     AppUsagePayload,
     CheckInPayload,
     DeviceTriageRequest,
@@ -797,6 +799,89 @@ def get_app_usage_as_parent(
         AppUsageAggregate(process_name=r.process_name, total_seconds=int(r.total_seconds), sessions=int(r.sessions))
         for r in rows
     ]
+
+
+def _build_daily_usage_query(
+    db: Session,
+    device_id: str,
+    from_date: datetime | None,
+    to_date: datetime | None,
+) -> list[AppUsageDaily]:
+    """Return usage grouped by calendar day and process_name for a single device."""
+    from sqlalchemy import func
+
+    from app.db.models import AppUsage
+
+    query = db.query(AppUsage).filter(AppUsage.device_id == device_id)
+    if from_date:
+        query = query.filter(AppUsage.started_at >= from_date)
+    if to_date:
+        query = query.filter(AppUsage.started_at <= to_date)
+
+    rows = (
+        query.group_by(func.strftime("%Y-%m-%d", AppUsage.started_at), AppUsage.process_name)
+        .order_by(func.strftime("%Y-%m-%d", AppUsage.started_at), func.sum(AppUsage.duration_seconds).desc())
+        .with_entities(
+            func.strftime("%Y-%m-%d", AppUsage.started_at).label("date"),
+            AppUsage.process_name,
+            func.coalesce(func.sum(AppUsage.duration_seconds), 0).label("total_seconds"),
+            func.count(AppUsage.id).label("sessions"),
+        )
+        .all()
+    )
+
+    grouped: dict[str, list[AppUsageDailyApp]] = {}
+    daily_totals: dict[str, int] = {}
+    for r in rows:
+        day = r.date
+        grouped.setdefault(day, []).append(
+            AppUsageDailyApp(
+                process_name=r.process_name,
+                total_seconds=int(r.total_seconds),
+                sessions=int(r.sessions),
+            )
+        )
+        daily_totals[day] = daily_totals.get(day, 0) + int(r.total_seconds)
+
+    return [
+        AppUsageDaily(date=day, total_seconds=daily_totals[day], apps=grouped[day])
+        for day in grouped
+    ]
+
+
+@router.get("/{device_id}/usage/daily", response_model=list[AppUsageDaily])
+def get_app_usage_daily(
+    device_id: str,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    return _build_daily_usage_query(db, device.id, from_date, to_date)
+
+
+@router.get("/{device_id}/usage/daily/parent", response_model=list[AppUsageDaily])
+def get_app_usage_daily_as_parent(
+    device_id: str,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    return _build_daily_usage_query(db, device.id, from_date, to_date)
 
 
 class AssignChildRequest(BaseModel):
