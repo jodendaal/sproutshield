@@ -161,7 +161,9 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             },
         };
 
-        return new SelectableTextRiskAnalyzer(standard, optional);
+        var selectable = new SelectableTextRiskAnalyzer(standard, optional);
+        selectable.SelectProfile(KeeperV1Profile);
+        return selectable;
     }
 
     public void Dispose()

@@ -99,7 +99,9 @@ class SelectableTextRiskAnalyzer(
                     v1?.let { CompositeTextRiskAnalyzer(listOf(it, SafetyPatternAnalyzer())) }
                 }
             )
-            return SelectableTextRiskAnalyzer(standard, factories)
+            return SelectableTextRiskAnalyzer(standard, factories).apply {
+                selectProfile(KEEPER_V1_PROFILE)
+            }
         }
     }
 }

@@ -107,7 +107,7 @@ data class MlSettings(
     val llmSuppressFalsePositives: Boolean = true,
     val llmCooldownSeconds: Int = 30,
     val autoUpdateMode: String = "all",
-    val mlModel: String = "standard"
+    val mlModel: String = "keeper_v1"
 )
 
 /**
@@ -222,7 +222,7 @@ fun PolicyResponse.toPolicy(): Policy {
             llmSuppressFalsePositives = dto.llmSuppressFalsePositives ?: true,
             llmCooldownSeconds = (dto.llmCooldownSeconds ?: 30).coerceIn(5, 300),
             autoUpdateMode = dto.autoUpdateMode?.lowercase() ?: "all",
-            mlModel = dto.mlModel?.lowercase() ?: "standard"
+            mlModel = dto.mlModel?.lowercase() ?: "keeper_v1"
         )
     } ?: parseMlSettings(rules)
 

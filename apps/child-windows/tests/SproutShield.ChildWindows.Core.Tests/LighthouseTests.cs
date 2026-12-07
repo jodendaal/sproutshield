@@ -40,6 +40,7 @@ public class LighthouseTests
 
         policy.MlSettings.ScreenTextAnalysisEnabled = false;
         Assert.False(policy.ShouldScanSource("chrome"));
+        Assert.Equal("keeper_v1", new MlSettings().MlModel);
     }
 
     [Fact]

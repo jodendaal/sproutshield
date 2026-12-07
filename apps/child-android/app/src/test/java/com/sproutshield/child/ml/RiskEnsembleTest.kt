@@ -1,5 +1,6 @@
 package com.sproutshield.child.ml
 
+import com.sproutshield.child.data.model.MlSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -176,6 +177,7 @@ class RiskEnsembleTest {
 
         gate.record("Discord", "fp_danger", alertCreated = true, t0 + 10_000L)
         assertEquals(TriageGateDecision.SKIP_CACHED_ALERTED, gate.evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0 + 20_000L))
+        assertEquals("keeper_v1", MlSettings().mlModel)
     }
 
     private class StubAnalyzer(
