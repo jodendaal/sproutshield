@@ -2,36 +2,161 @@ package com.sproutshield.child.ui.home
 
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sproutshield.child.R
 import com.sproutshield.child.admin.AdminReceiver
 import com.sproutshield.child.service.PrivateDnsInfo
 import com.sproutshield.child.service.ScreenTimeTracker
+import com.sproutshield.child.ui.components.SproutSectionCard
+import com.sproutshield.child.ui.components.SproutStatusPill
+import com.sproutshield.child.ui.components.StatusTone
+import com.sproutshield.child.ui.theme.SproutBorder
+import com.sproutshield.child.ui.theme.SproutErrorBg
+import com.sproutshield.child.ui.theme.SproutErrorFg
+import com.sproutshield.child.ui.theme.SproutOnPrimaryContainer
+import com.sproutshield.child.ui.theme.SproutPrimary
+import com.sproutshield.child.ui.theme.SproutPrimaryContainer
+import com.sproutshield.child.ui.theme.SproutSuccessBg
+import com.sproutshield.child.ui.theme.SproutSuccessFg
+import com.sproutshield.child.ui.theme.SproutSurface
+import com.sproutshield.child.ui.theme.SproutSurfaceHighest
+import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
+
+internal object ProtectionIntents {
+    fun openAccessibilitySettings(context: Context) {
+        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    fun openUsageAccessSettings(context: Context) {
+        context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent())
+    }
+
+    fun openNetworkSettings(context: Context) {
+        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }
+
+    fun openAppDetailsSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        )
+    }
+
+    fun openDeviceAdminSetup(context: Context) {
+        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(
+                DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                ComponentName(context, AdminReceiver::class.java)
+            )
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Helps prevent unapproved removal of SproutShield protection."
+            )
+        }
+        context.startActivity(intent)
+    }
+}
+
+private data class SetupStepSpec(
+    val title: String,
+    val subtitle: String,
+    val done: Boolean,
+    val actionLabel: String,
+    val showRestrictedTip: Boolean = false,
+    val onAction: () -> Unit
+)
+
+@Composable
+internal fun PrivateDnsConflictBanner(
+    privateDnsInfo: PrivateDnsInfo,
+    modifier: Modifier = Modifier
+) {
+    if (!privateDnsInfo.conflict) return
+    val context = LocalContext.current
+
+    SproutSectionCard(
+        modifier = modifier,
+        containerColor = SproutErrorBg,
+        borderColor = Color(0xFFFCA5A5),
+        contentPadding = PaddingValues(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(
+                painter = painterResource(R.drawable.ic_alert_triangle),
+                contentDescription = null,
+                tint = SproutErrorFg,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Private DNS conflict detected",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = SproutErrorFg
+                )
+                Text(
+                    text = "Android Private DNS (${privateDnsInfo.serverName}) overrides SproutShield Web Shield. Switch Private DNS to Automatic or Off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SproutErrorFg,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp)
+                )
+                OutlinedButton(
+                    onClick = { ProtectionIntents.openNetworkSettings(context) },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, SproutErrorFg.copy(alpha = 0.4f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = SproutErrorFg),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("Open Network Settings", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
 
 /**
  * Guided setup checklist card shown until Web Shield VPN, Accessibility, Usage Access,
- * and Parent PIN are configured. Designed for fast sideloaded APK setup.
+ * and Parent PIN are configured. Designed for quick, guided initial setup.
  */
 @Composable
 internal fun ProtectionSetupCard(
@@ -43,139 +168,172 @@ internal fun ProtectionSetupCard(
     hasDeviceAdmin: Boolean,
     privateDnsInfo: PrivateDnsInfo,
     onEnableWebShield: () -> Unit,
-    onSetPin: () -> Unit
+    onSetPin: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val allCoreReady = (!webFilteringEnabled || isVpnActive) && hasAccessibility && hasUsagePerm && hasParentPin
 
     if (privateDnsInfo.conflict) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp)
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text(
-                    text = "Private DNS conflict detected",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-                Text(
-                    text = "Android Private DNS (${privateDnsInfo.serverName}) overrides SproutShield Web Shield. Set Private DNS to Automatic or Off.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                )
-                OutlinedButton(
-                    onClick = { context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
-                ) {
-                    Text("Open Network Settings")
-                }
-            }
-        }
+        PrivateDnsConflictBanner(
+            privateDnsInfo = privateDnsInfo,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
     }
 
     if (allCoreReady) return
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Finish device protection",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Complete these quick steps once to activate automatic protection.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
-            )
-
-            if (webFilteringEnabled) {
-                SetupRow(
-                    title = "1. Web & SafeSearch Shield (VPN)",
-                    subtitle = if (isVpnActive) "Active — filtering browsing with Cloudflare DNS" else "Tap to allow local DNS filtering (1 tap)",
+    val coreSteps = buildList {
+        if (webFilteringEnabled) {
+            add(
+                SetupStepSpec(
+                    title = "Web & SafeSearch Shield",
+                    subtitle = if (isVpnActive) {
+                        "Active — filtering unsafe websites"
+                    } else {
+                        "Allow local DNS filtering (1 tap)"
+                    },
                     done = isVpnActive,
-                    actionLabel = "Turn On",
+                    actionLabel = "Turn on",
                     onAction = onEnableWebShield
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            SetupRow(
-                title = "2. App Limits & Risk Shield",
-                subtitle = if (hasAccessibility) "Accessibility active" else "Needed for app blocking & on-device scam alerts",
+            )
+        }
+        add(
+            SetupStepSpec(
+                title = "App Limits & Risk Shield",
+                subtitle = if (hasAccessibility) {
+                    "Accessibility protection active"
+                } else {
+                    "Needed for app blocking & safety alerts"
+                },
                 done = hasAccessibility,
-                actionLabel = "Accessibility",
-                onAction = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                actionLabel = "Enable",
+                showRestrictedTip = !hasAccessibility && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                onAction = { ProtectionIntents.openAccessibilitySettings(context) }
             )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            SetupRow(
-                title = "3. Screen Time Reporting",
-                subtitle = if (hasUsagePerm) "Usage access granted" else "Needed for daily app usage summary",
+        )
+        add(
+            SetupStepSpec(
+                title = "Screen Time Reporting",
+                subtitle = if (hasUsagePerm) {
+                    "Usage access granted"
+                } else {
+                    "Shows daily app screen time"
+                },
                 done = hasUsagePerm,
-                actionLabel = "Usage Access",
-                onAction = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) }
+                actionLabel = "Allow",
+                onAction = { ProtectionIntents.openUsageAccessSettings(context) }
             )
-
-            if (!hasAccessibility && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Sideloaded APK tip: If Accessibility is grayed out, tap Open App Info -> 3-dot menu (top-right) -> Allow restricted settings.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                        )
-                    }
-                ) {
-                    Text("Open App Info")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            SetupRow(
-                title = "4. Parent PIN (Required)",
-                subtitle = if (hasParentPin) "Parent PIN set" else "Prevents controls from being changed or unpaired",
+        )
+        add(
+            SetupStepSpec(
+                title = "Parent PIN (Required)",
+                subtitle = if (hasParentPin) {
+                    "Parent PIN configured"
+                } else {
+                    "Locks controls and prevents unpairing"
+                },
                 done = hasParentPin,
                 actionLabel = "Set PIN",
                 onAction = onSetPin
             )
+        )
+    }
+
+    val completedCount = coreSteps.count { it.done }
+    val totalCount = coreSteps.size.coerceAtLeast(1)
+
+    SproutSectionCard(
+        modifier = modifier.padding(bottom = 14.dp),
+        contentPadding = PaddingValues(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Finish device setup",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Complete these quick steps to activate protection.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            SproutStatusPill(
+                text = "$completedCount / $totalCount ready",
+                tone = if (completedCount == totalCount) StatusTone.Success else StatusTone.Primary
+            )
+        }
+
+        LinearProgressIndicator(
+            progress = { completedCount.toFloat() / totalCount.toFloat() },
+            color = SproutPrimary,
+            trackColor = SproutSurfaceHighest,
+            drawStopIndicator = {},
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp, bottom = 14.dp)
+                .height(6.dp)
+                .clip(CircleShape)
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            coreSteps.forEachIndexed { index, step ->
+                SetupStepCard(
+                    stepNumber = index + 1,
+                    title = step.title,
+                    subtitle = step.subtitle,
+                    done = step.done,
+                    actionLabel = step.actionLabel,
+                    onAction = step.onAction,
+                    extraContent = if (step.showRestrictedTip) {
+                        {
+                            Surface(
+                                color = SproutSurfaceSubtle,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "Sideloaded APK? If Accessibility is grayed out, tap Open App Info → ⋮ menu (top-right) → Allow restricted settings.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = { ProtectionIntents.openAppDetailsSettings(context) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(32.dp)
+                                    ) {
+                                        Text("Open App Info", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    } else null
+                )
+            }
 
             if (!hasDeviceAdmin) {
-                Spacer(modifier = Modifier.height(8.dp))
-                SetupRow(
-                    title = "Optional: Uninstall Protection",
-                    subtitle = "Enable Device Admin to alert if protection removal is attempted",
+                SetupStepCard(
+                    stepNumber = null,
+                    title = "Uninstall Protection",
+                    subtitle = "Optional · Device Admin alerts if removal is attempted",
                     done = false,
                     actionLabel = "Enable",
-                    onAction = {
-                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                            putExtra(
-                                DevicePolicyManager.EXTRA_DEVICE_ADMIN,
-                                ComponentName(context, AdminReceiver::class.java)
-                            )
-                            putExtra(
-                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                "Helps prevent unapproved removal of SproutShield protection."
-                            )
-                        }
-                        context.startActivity(intent)
-                    }
+                    outlinedAction = true,
+                    onAction = { ProtectionIntents.openDeviceAdminSetup(context) }
                 )
             }
         }
@@ -183,40 +341,112 @@ internal fun ProtectionSetupCard(
 }
 
 @Composable
-private fun SetupRow(
+private fun SetupStepCard(
+    stepNumber: Int?,
     title: String,
     subtitle: String,
     done: Boolean,
     actionLabel: String,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    outlinedAction: Boolean = false,
+    extraContent: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    val bgColor = if (done) SproutSurfaceSubtle else SproutSurface
+    val borderColor = if (done) Color.Transparent else SproutBorder
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = if (borderColor != Color.Transparent) BorderStroke(1.dp, borderColor) else null,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (done) {
-            Text(
-                text = "Done",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            Button(onClick = onAction) {
-                Text(actionLabel)
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                done -> SproutSuccessBg
+                                stepNumber != null -> SproutPrimaryContainer
+                                else -> SproutSurfaceSubtle
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (done) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = "Ready",
+                            tint = SproutSuccessFg,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Text(
+                            text = stepNumber?.toString() ?: "+",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (stepNumber != null) SproutOnPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                if (done) {
+                    SproutStatusPill(
+                        text = "Ready",
+                        tone = StatusTone.Success,
+                        iconRes = R.drawable.ic_check
+                    )
+                } else if (outlinedAction) {
+                    OutlinedButton(
+                        onClick = onAction,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onAction,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = SproutPrimary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(actionLabel, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            if (extraContent != null) {
+                extraContent()
             }
         }
     }
