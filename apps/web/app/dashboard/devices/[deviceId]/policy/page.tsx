@@ -24,7 +24,7 @@ const defaultMlSettings: Policy["ml_settings"] = {
   llm_suppress_false_positives: true,
   llm_cooldown_seconds: 30,
   auto_update_mode: "all",
-  ml_model: "standard",
+  ml_model: "keeper_v1",
 };
 
 const appPresets = [
@@ -64,7 +64,11 @@ export default function PolicyPage() {
           api.getLlmStatus().catch(() => null),
         ]);
         const initialRules = policy.rules || [];
-        const initialMl = { ...defaultMlSettings, ...(policy.ml_settings || {}) };
+        const initialMl = {
+          ...defaultMlSettings,
+          ...(policy.ml_settings || {}),
+          ml_model: "keeper_v1" as const,
+        };
         setRules(initialRules);
         setMlSettings(initialMl);
         setLlmStatus(status);
@@ -190,7 +194,7 @@ export default function PolicyPage() {
         web_rules: [],
         time_rules: [],
         location_rules: [],
-        ml_settings: mlSettings,
+        ml_settings: { ...mlSettings, ml_model: "keeper_v1" },
       });
       setSaved(true);
       setIsDirty(false);
@@ -419,26 +423,6 @@ export default function PolicyPage() {
               />
               <span>Pause on low battery</span>
             </label>
-          </div>
-
-          <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
-            <label htmlFor="ml-model"><strong>On-device ML model</strong></label>
-            <select
-              id="ml-model"
-              value={mlSettings.ml_model ?? "standard"}
-              onChange={(e) =>
-                updateMlSettings({
-                  ml_model: e.target.value as "standard" | "keeper_v1",
-                })
-              }
-              style={{ marginTop: "0.35rem", maxWidth: 460, display: "block" }}
-            >
-              <option value="standard">Standard ensemble (Keeper v0.3 + MiniLMv2 + patterns — recommended)</option>
-              <option value="keeper_v1">Experimental: SproutShield Keeper v1.0 (+ patterns — faster, higher recall)</option>
-            </select>
-            <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.25rem 0 0" }}>
-              Experimental Keeper v1.0 is ~3× faster and catches more risks, but can be more sensitive on casual chat. Consider setting Alert certainty to 85–90% when testing it. Devices without the experimental model fall back to Standard automatically.
-            </p>
           </div>
 
           <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid var(--border)" }}>
