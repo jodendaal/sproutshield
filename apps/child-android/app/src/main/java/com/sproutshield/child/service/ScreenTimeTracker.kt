@@ -152,7 +152,7 @@ class ScreenTimeTracker(context: Context) {
             if (shouldIgnorePackage(pkg)) continue
             val sec = (stat.totalTimeInForeground / 1000L).toInt()
             if (sec < 1) continue
-            val dayStart = startOfDayMs(stat.beginTimeStamp)
+            val dayStart = startOfDayMs(stat.firstTimeStamp)
             if (dayStart < startMs || dayStart >= startMs + days * DAY_MS) continue
             val bucket = dayMap[dayStart] ?: continue
             bucket[pkg] = (bucket[pkg] ?: 0) + sec
