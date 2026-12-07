@@ -70,6 +70,13 @@ public partial class PinPromptWindow : Window
     {
         if (e.Key == Key.Enter)
         {
+            if (_isSetMode && ReferenceEquals(sender, PinBox) && string.IsNullOrEmpty(ConfirmPinBox.Password) && PinBox.Password.Trim().Length >= 4)
+            {
+                ConfirmPinBox.Focus();
+                e.Handled = true;
+                return;
+            }
+
             Submit();
             e.Handled = true;
         }
@@ -79,6 +86,12 @@ public partial class PinPromptWindow : Window
             Close();
             e.Handled = true;
         }
+    }
+
+    private void PinBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (ErrorText.Visibility == Visibility.Visible)
+            ErrorText.Visibility = Visibility.Collapsed;
     }
 
     private void SubmitButton_Click(object sender, RoutedEventArgs e) => Submit();
