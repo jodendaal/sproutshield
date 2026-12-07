@@ -285,6 +285,7 @@ def test_local_dns_server_profile_device_override_and_validation(client):
     headers = _auth_header(client)
     family_id = _create_family(client, headers)
 
+    child = _add_member(client, headers, family_id, "Sam", "child")
     profiles = client.get(f"/api/v1/families/{family_id}/profiles", headers=headers).json()
     kids_profile = next(p for p in profiles if "kids" in p["name"].lower())
 
@@ -294,7 +295,7 @@ def test_local_dns_server_profile_device_override_and_validation(client):
         family_id,
         "Living Room PC",
         platform="windows",
-        policy_profile_id=kids_profile["id"],
+        child_user_id=child["user_id"],
     )
 
     # Set Pi-hole IP on the shared Kids profile
