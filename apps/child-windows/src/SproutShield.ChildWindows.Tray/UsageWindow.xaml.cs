@@ -9,6 +9,7 @@ using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
+using Rectangle = System.Windows.Shapes.Rectangle;
 using Size = System.Windows.Size;
 
 namespace SproutShield.ChildWindows.Tray;
