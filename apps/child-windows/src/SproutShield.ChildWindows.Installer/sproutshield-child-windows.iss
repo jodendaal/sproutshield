@@ -73,27 +73,58 @@ Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}\appsettings.json"" /gr
 Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"; Description: "Open SproutShield setup"; Flags: nowait postinstall skipifsilent unchecked; StatusMsg: "Opening SproutShield setup..."
 
 [UninstallRun]
-; Remove tray watchdog task, stop/remove service, and revert NRPT + browser DoH policies
+; Belt-and-suspenders post-uninstall cleanup (64-bit registry view via /reg:64)
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""SproutShieldChildTrayWatchdog"" /F"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden
-Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}"" /f"; Flags: runhidden
-Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Google\Chrome"" /v DnsOverHttpsMode /f"; Flags: runhidden
-Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Microsoft\Edge"" /v DnsOverHttpsMode /f"; Flags: runhidden
-Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\BraveSoftware\Brave"" /v DnsOverHttpsMode /f"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}"" /f /reg:64"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Google\Chrome"" /v DnsOverHttpsMode /f /reg:64"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Microsoft\Edge"" /v DnsOverHttpsMode /f /reg:64"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\BraveSoftware\Brave"" /v DnsOverHttpsMode /f /reg:64"; Flags: runhidden
 Filename: "{sys}\ipconfig.exe"; Parameters: "/flushdns"; Flags: runhidden
 
 [Code]
-function InitializeSetup(): Boolean;
+procedure StopAgentAndRevertNrpt();
 var
   ResultCode: Integer;
 begin
-  // Disable the watchdog task, stop the service, flush NRPT, and close the tray app before
-  // replacing files so the installer does not need a reboot.
   Exec(ExpandConstant('{sys}\schtasks.exe'), '/Change /TN "SproutShieldChildTrayWatchdog" /DISABLE', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}" /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec(ExpandConstant('{sys}\ipconfig.exe'), '/flushdns', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Stop-Service -Name ''{#ServiceName}'' -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SproutShield.ChildWindows.Service.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SproutShield.ChildWindows.Tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}" /f /reg:64', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\ipconfig.exe'), '/flushdns', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  // Stop service synchronously and clear NRPT before replacing files on upgrade/reinstall.
+  // Note: Do NOT reference {app} inside InitializeSetup() as Inno Setup initializes {app} later.
+  StopAgentAndRevertNrpt();
   Result := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+  ServiceExe: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    // Runs after the user confirms uninstall and before files in {app} are deleted.
+    StopAgentAndRevertNrpt();
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "SproutShieldChildTrayWatchdog" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    ServiceExe := ExpandConstant('{app}\SproutShield.ChildWindows.Service.exe');
+    if FileExists(ServiceExe) then
+    begin
+      // Reverts NRPT, 64-bit Chrome/Edge/Brave DoH keys, and Firefox distribution\policies.json.
+      Exec(ServiceExe, '--cleanup-dns', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
+    Exec(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}" /f /reg:64', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SOFTWARE\Policies\Google\Chrome" /v DnsOverHttpsMode /f /reg:64', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v DnsOverHttpsMode /f /reg:64', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SOFTWARE\Policies\BraveSoftware\Brave" /v DnsOverHttpsMode /f /reg:64', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\ipconfig.exe'), '/flushdns', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
 end;

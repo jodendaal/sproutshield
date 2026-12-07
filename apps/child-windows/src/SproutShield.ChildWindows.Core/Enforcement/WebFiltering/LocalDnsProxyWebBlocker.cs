@@ -40,6 +40,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
     private Task? _udpLoopTask;
     private Task? _tcpLoopTask;
     private string? _boundIp;
+    private bool _steeringApplied;
     private bool _disposed;
 
     public LocalDnsProxyWebBlocker(
@@ -67,16 +68,16 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        EnsureListenerStarted();
-        ApplySystemSteering(_evaluator.Settings);
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        StopAndCleanup();
+        StopAndCleanup(revertSystemPolicies: true);
         return Task.CompletedTask;
     }
+
+    public void DisableProtection() => StopAndCleanup(revertSystemPolicies: true);
 
     public EnforcementResult ApplyRules(IReadOnlyList<WebRule> rules)
     {
@@ -310,6 +311,8 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         if (!OperatingSystem.IsWindows())
             return;
 
+        _steeringApplied = true;
+
         if (_boundIp is not null && wf.Enabled)
         {
             WindowsNrptManager.ApplyGlobalRule(_boundIp, _logger);
@@ -440,7 +443,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         return true;
     }
 
-    private void StopAndCleanup()
+    private void StopAndCleanup(bool revertSystemPolicies)
     {
         lock (_lifecycleLock)
         {
@@ -454,9 +457,12 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
             _listenerCts = null;
         }
 
-        if (OperatingSystem.IsWindows())
+        if (revertSystemPolicies && OperatingSystem.IsWindows())
         {
             WindowsNrptManager.RemoveGlobalRule(_logger);
+            BrowserDohPolicyManager.ClearDohPolicies(_logger);
+            WindowsNrptManager.FlushDnsCache();
+            _steeringApplied = false;
         }
     }
 
@@ -465,6 +471,6 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         if (_disposed)
             return;
         _disposed = true;
-        StopAndCleanup();
+        StopAndCleanup(revertSystemPolicies: _steeringApplied);
     }
 }

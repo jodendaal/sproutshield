@@ -11,4 +11,5 @@ public interface IWebBlocker
     EnforcementResult ApplyRules(IReadOnlyList<WebRule> rules);
     EnforcementResult ApplyPolicy(Policy policy) => ApplyRules(policy.WebRules);
     ProtectionStatus? GetProtectionStatus(bool parentPinSet) => null;
+    void DisableProtection() => ApplyRules(Array.Empty<WebRule>());
 }

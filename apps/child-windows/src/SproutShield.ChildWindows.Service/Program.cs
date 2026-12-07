@@ -16,6 +16,17 @@ public static class Program
 {
     public static void Main(string[] args)
     {
+        if (args.Any(a => string.Equals(a, "--cleanup-dns", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                WindowsNrptManager.RemoveGlobalRule();
+                BrowserDohPolicyManager.ClearDohPolicies();
+                WindowsNrptManager.FlushDnsCache();
+            }
+            return;
+        }
+
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Services.Configure<AgentSettings>(builder.Configuration.GetSection("SproutShield"));

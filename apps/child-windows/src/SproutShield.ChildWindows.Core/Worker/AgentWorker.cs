@@ -85,11 +85,14 @@ public sealed class AgentWorker : BackgroundService
     /// <summary>
     /// Unpairs this device, removing locally stored credentials.
     /// </summary>
-    public Task UnpairAsync(CancellationToken cancellationToken = default)
+    public async Task UnpairAsync(CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Unpairing device and clearing local credentials.");
         BlockedSiteTracker.ClearSharedStore();
-        return _credentialStore.ClearAsync(cancellationToken);
+        _cachedPolicy = new Policy();
+        if (_workerOptions.EnforcementEnabled)
+            _webBlocker.DisableProtection();
+        await _credentialStore.ClearAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -113,6 +116,7 @@ public sealed class AgentWorker : BackgroundService
         var lastCheckIn = DateTime.MinValue;
         var lastTrayCheck = DateTime.MinValue;
         var lastUpdateCheck = DateTime.UtcNow.AddHours(-6).AddMinutes(2); // first check ~2 min after boot, then every 6h
+        var unpairedCleanupDone = false;
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -125,27 +129,43 @@ public sealed class AgentWorker : BackgroundService
 
                 if (credentials is not null)
                 {
+                    unpairedCleanupDone = false;
                     _apiClient.SetAccessToken(credentials.AccessToken);
 
+                    var stillPaired = true;
                     if (ShouldRun(ref lastPolicySync, _settings.PolicySyncInterval))
-                        await SyncPolicyAsync(credentials.DeviceId, stoppingToken);
+                        stillPaired = await SyncPolicyAsync(credentials.DeviceId, stoppingToken);
 
-                    if (ShouldRun(ref lastLocationUpdate, _settings.LocationUpdateInterval))
-                        await PostLocationAsync(credentials.DeviceId, stoppingToken);
+                    if (stillPaired)
+                    {
+                        if (ShouldRun(ref lastLocationUpdate, _settings.LocationUpdateInterval))
+                            await PostLocationAsync(credentials.DeviceId, stoppingToken);
 
-                    if (ShouldRun(ref lastCheckIn, _settings.CheckInInterval))
-                        await CheckInAsync(credentials.DeviceId, stoppingToken);
+                        if (ShouldRun(ref lastCheckIn, _settings.CheckInInterval))
+                            await CheckInAsync(credentials.DeviceId, stoppingToken);
 
-                    if (_workerOptions.EnforcementEnabled && ShouldRun(ref lastUpdateCheck, TimeSpan.FromHours(6)))
-                        await WindowsAutoUpdater.CheckAndApplyAsync(_apiClient, _cachedPolicy.MlSettings.AutoUpdateMode, _logger, stoppingToken);
+                        if (_workerOptions.EnforcementEnabled && ShouldRun(ref lastUpdateCheck, TimeSpan.FromHours(6)))
+                            await WindowsAutoUpdater.CheckAndApplyAsync(_apiClient, _cachedPolicy.MlSettings.AutoUpdateMode, _logger, stoppingToken);
 
-                    if (_workerOptions.EnforcementEnabled)
-                        EnforcePolicy();
+                        if (_workerOptions.EnforcementEnabled)
+                            EnforcePolicy();
 
-                    await _alertReporter.FlushAsync(stoppingToken);
+                        await _alertReporter.FlushAsync(stoppingToken);
+                    }
+                    else
+                    {
+                        unpairedCleanupDone = true;
+                    }
                 }
                 else
                 {
+                    if (!unpairedCleanupDone)
+                    {
+                        _cachedPolicy = new Policy();
+                        if (_workerOptions.EnforcementEnabled)
+                            _webBlocker.DisableProtection();
+                        unpairedCleanupDone = true;
+                    }
                     _logger.LogDebug("Skipping sync: device is not paired.");
                 }
             }
@@ -158,7 +178,7 @@ public sealed class AgentWorker : BackgroundService
         }
     }
 
-    private async Task SyncPolicyAsync(string deviceId, CancellationToken cancellationToken)
+    private async Task<bool> SyncPolicyAsync(string deviceId, CancellationToken cancellationToken)
     {
         try
         {
@@ -166,15 +186,22 @@ public sealed class AgentWorker : BackgroundService
             _cachedPolicy = policy;
             _screenTextAnalyzer?.UpdatePolicy(policy);
             _logger.LogInformation("Policy synced: version {Version}", policy.Version);
+            return true;
         }
         catch (SproutShieldApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
             _logger.LogError("Device token rejected. Pairing may have been revoked.");
             await _credentialStore.ClearAsync(cancellationToken);
+            BlockedSiteTracker.ClearSharedStore();
+            _cachedPolicy = new Policy();
+            if (_workerOptions.EnforcementEnabled)
+                _webBlocker.DisableProtection();
+            return false;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Policy sync failed.");
+            return true;
         }
     }
 

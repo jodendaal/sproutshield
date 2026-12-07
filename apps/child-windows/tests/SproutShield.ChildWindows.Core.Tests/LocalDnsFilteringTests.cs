@@ -4,12 +4,18 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
+using SproutShield.ChildWindows.Core.Enforcement;
 using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
+using SproutShield.ChildWindows.Core.Location;
 using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
+using SproutShield.ChildWindows.Core.Security;
+using SproutShield.ChildWindows.Core.Worker;
 
 namespace SproutShield.ChildWindows.Core.Tests;
 
@@ -495,5 +501,174 @@ public class LocalDnsFilteringTests
         {
             Assert.False(result.Value.FromLocalDns);
         }
+    }
+
+    [Fact]
+    public void FirefoxDohPolicy_Writes_And_Cleanly_Reverts_Without_Clobbering_Sibling_Policies()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"sproutshield-ff-{Guid.NewGuid():N}");
+        var distDir = Path.Combine(tempDir, "distribution");
+        var policiesPath = Path.Combine(distDir, "policies.json");
+
+        try
+        {
+            // Case 1: Only SproutShield policy -> file deleted on revert.
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: true, NullLogger.Instance);
+            Assert.True(File.Exists(policiesPath));
+            var json1 = JsonNode.Parse(File.ReadAllText(policiesPath))!.AsObject();
+            Assert.False(json1["policies"]!["DNSOverHTTPS"]!["Enabled"]!.GetValue<bool>());
+            Assert.True(json1["policies"]!["DNSOverHTTPS"]!["Locked"]!.GetValue<bool>());
+
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: false, NullLogger.Instance);
+            Assert.False(File.Exists(policiesPath));
+
+            // Case 2: Sibling enterprise policy present -> file kept, only DNSOverHTTPS removed.
+            Directory.CreateDirectory(distDir);
+            File.WriteAllText(policiesPath, "{\"policies\":{\"DisableTelemetry\":true}}");
+
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: true, NullLogger.Instance);
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: false, NullLogger.Instance);
+
+            Assert.True(File.Exists(policiesPath));
+            var json2 = JsonNode.Parse(File.ReadAllText(policiesPath))!.AsObject();
+            Assert.True(json2["policies"]!["DisableTelemetry"]!.GetValue<bool>());
+            Assert.Null(json2["policies"]!["DNSOverHTTPS"]);
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task AgentWorker_Disables_WebProtection_On_UnpairedStart_Unpair_And_401Revocation()
+    {
+        var webBlocker = new RecordingWebBlocker();
+        var appBlocker = new NoOpAppBlocker();
+        var locationProvider = new NoOpLocationProvider();
+        var alertReporter = new RecordingAlertReporter();
+        var credStore = new InMemoryCredentialStore();
+
+        // 1. Unpaired start should call DisableProtection() without ApplyPolicy.
+        var okApi = new StubApiClient(() => Task.FromResult(new Policy { Version = 1 }));
+        using (var worker = CreateWorker(okApi, credStore, locationProvider, appBlocker, webBlocker, alertReporter))
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
+            await worker.StartAsync(cts.Token);
+            await Task.Delay(120);
+            await worker.StopAsync(CancellationToken.None);
+
+            Assert.True(webBlocker.DisableCalls >= 1);
+            Assert.Equal(0, webBlocker.ApplyPolicyCalls);
+        }
+
+        // 2. UnpairAsync should call DisableProtection() and clear credentials.
+        await credStore.SaveAsync(new CredentialSet { DeviceId = "dev-1", AccessToken = "tok-1" });
+        webBlocker.Reset();
+        using (var worker = CreateWorker(okApi, credStore, locationProvider, appBlocker, webBlocker, alertReporter))
+        {
+            await worker.UnpairAsync();
+            Assert.Equal(1, webBlocker.DisableCalls);
+            Assert.Null(await credStore.LoadAsync());
+        }
+
+        // 3. 401 Unauthorized on policy sync should clear credentials and call DisableProtection() without ApplyPolicy.
+        await credStore.SaveAsync(new CredentialSet { DeviceId = "dev-2", AccessToken = "tok-revoked" });
+        webBlocker.Reset();
+        var unauthorizedApi = new StubApiClient(() =>
+            throw new SproutShieldApiException("Unauthorized", HttpStatusCode.Unauthorized, "{}"));
+        using (var worker = CreateWorker(unauthorizedApi, credStore, locationProvider, appBlocker, webBlocker, alertReporter))
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(400));
+            await worker.StartAsync(cts.Token);
+            await Task.Delay(150);
+            await worker.StopAsync(CancellationToken.None);
+
+            Assert.True(webBlocker.DisableCalls >= 1);
+            Assert.Equal(0, webBlocker.ApplyPolicyCalls);
+            Assert.Null(await credStore.LoadAsync());
+        }
+    }
+
+    private static AgentWorker CreateWorker(
+        ISproutShieldApiClient api,
+        ICredentialStore credStore,
+        ILocationProvider locationProvider,
+        IAppBlocker appBlocker,
+        IWebBlocker webBlocker,
+        IAlertReporter alertReporter) =>
+        new(
+            Options.Create(new AgentSettings { BaseUrl = "http://localhost:8000" }),
+            Options.Create(new AgentWorkerOptions { EnforcementEnabled = true, DeviceName = "TEST-PC" }),
+            api,
+            credStore,
+            locationProvider,
+            appBlocker,
+            webBlocker,
+            alertReporter,
+            null,
+            NullLogger<AgentWorker>.Instance);
+
+    private sealed class RecordingWebBlocker : IWebBlocker
+    {
+        public bool IsAvailable => true;
+        public int ApplyPolicyCalls { get; private set; }
+        public int DisableCalls { get; private set; }
+
+        public EnforcementResult ApplyRules(IReadOnlyList<WebRule> rules) => new();
+
+        public EnforcementResult ApplyPolicy(Policy policy)
+        {
+            ApplyPolicyCalls++;
+            return new EnforcementResult();
+        }
+
+        public void DisableProtection() => DisableCalls++;
+
+        public void Reset()
+        {
+            ApplyPolicyCalls = 0;
+            DisableCalls = 0;
+        }
+    }
+
+    private sealed class NoOpAppBlocker : IAppBlocker
+    {
+        public bool IsAvailable => true;
+        public EnforcementResult Enforce(IReadOnlyList<AppRule> rules) => new();
+    }
+
+    private sealed class NoOpLocationProvider : ILocationProvider
+    {
+        public bool IsAvailable => true;
+        public Task<LocationUpdate> GetLocationAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocationUpdate { Latitude = 0, Longitude = 0 });
+    }
+
+    private sealed class StubApiClient : ISproutShieldApiClient
+    {
+        private readonly Func<Task<Policy>> _getPolicy;
+        public StubApiClient(Func<Task<Policy>> getPolicy) => _getPolicy = getPolicy;
+        public void SetAccessToken(string accessToken) { }
+        public void SetBaseUrl(string baseUrl) { }
+        public Task<PairingResult> PairAsync(string pairingCode, string deviceName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PairingResult());
+        public Task<Policy> GetPolicyAsync(string deviceId, CancellationToken cancellationToken = default) => _getPolicy();
+        public Task<bool> PostLocationAsync(string deviceId, LocationUpdate location, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<AlertResponse?> PostAlertAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AlertResponse?>(new AlertResponse { Received = true });
+        public Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult<DeviceTriageResponse?>(null);
+        public Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AppUsageAggregate>>(Array.Empty<AppUsageAggregate>());
+        public Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AppUsageDaily>>(Array.Empty<AppUsageDaily>());
+        public Task<UpdateManifest?> GetLatestUpdateAsync(string platform, string currentVersion, CancellationToken cancellationToken = default) =>
+            Task.FromResult<UpdateManifest?>(null);
     }
 }
