@@ -2,9 +2,40 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Settings, BarChart3, Trash2, Copy, Check, Plus } from "lucide-react";
-import { api, Family, UpdateManifest } from "@/lib/api";
+import QRCode from "qrcode";
+import { Settings, BarChart3, Trash2, Copy, Check, Plus, ExternalLink } from "lucide-react";
+import { api, Family, getPublicServerUrl, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
+
+function renderProtectionBadges(platform: string, isPaired?: boolean, ps?: ProtectionStatus | null) {
+  if (!isPaired && !ps) return null;
+  if (!ps) {
+    return (
+      <span className="badge badge-amber" title="Device has not reported Web Shield status yet">
+        Web Shield pending
+      </span>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.25rem" }}>
+      {ps.private_dns_conflict ? (
+        <span className="badge badge-red" title={`Private DNS override: ${ps.private_dns_mode || "strict"}`}>
+          Private DNS conflict
+        </span>
+      ) : ps.web_shield === "active" ? (
+        <span className="badge badge-green">Web Shield</span>
+      ) : ps.web_shield === "error" ? (
+        <span className="badge badge-red">Web Shield error</span>
+      ) : (
+        <span className="badge badge-amber">Web Shield off</span>
+      )}
+      {platform.toLowerCase() === "android" && ps.accessibility === "off" && (
+        <span className="badge badge-amber">Accessibility off</span>
+      )}
+      {ps.parent_pin_set && <span className="badge badge-green">PIN lock</span>}
+    </div>
+  );
+}
 
 function compareSemver(a: string, b: string): number {
   const pa = a.replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
@@ -22,7 +53,9 @@ export default function DevicesPage() {
   const [platform, setPlatform] = useState("android");
   const [childUserId, setChildUserId] = useState("");
   const [code, setCode] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -115,8 +148,32 @@ export default function DevicesPage() {
     setPlatform("android");
     setChildUserId("");
     setCode("");
+    setQrDataUrl("");
     setCopied(false);
+    setCopiedLink(false);
   }
+
+  const pairUri = code
+    ? `sproutshield://pair?code=${encodeURIComponent(code)}&server=${encodeURIComponent(getPublicServerUrl())}`
+    : "";
+
+  useEffect(() => {
+    let active = true;
+    if (!pairUri) {
+      setQrDataUrl("");
+      return;
+    }
+    QRCode.toDataURL(pairUri, { width: 176, margin: 1 })
+      .then((url: string) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl("");
+      });
+    return () => {
+      active = false;
+    };
+  }, [pairUri]);
 
   const children = family?.members.filter((m) => m.role !== "parent") || [];
 
@@ -126,6 +183,17 @@ export default function DevicesPage() {
       await navigator.clipboard.writeText(code);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  async function copyPairLink() {
+    if (!pairUri) return;
+    try {
+      await navigator.clipboard.writeText(pairUri);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
     } catch {
       // Clipboard unavailable
     }
@@ -250,6 +318,7 @@ export default function DevicesPage() {
                         <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
                           {device.is_paired ? "paired" : "pending"}
                         </span>
+                        {renderProtectionBadges(device.platform, device.is_paired, device.protection_status)}
                       </td>
                       <td>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
                       <td>
@@ -320,6 +389,7 @@ export default function DevicesPage() {
                   <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
                     {formatPlatform(device.platform)} · {device.last_check_in ? `Last contact ${formatRelative(device.last_check_in)}` : "No contact yet"}
                   </div>
+                  {renderProtectionBadges(device.platform, device.is_paired, device.protection_status)}
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
                       Assigned to:
@@ -461,8 +531,44 @@ export default function DevicesPage() {
                     {copied ? "Copied" : "Copy"}
                   </button>
                 </div>
-                <p style={{ marginBottom: 0, fontSize: "0.85rem" }}>
-                  Enter this code in the SproutShield child app. It expires in 24 hours.
+
+                {qrDataUrl && (
+                  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", margin: "0.85rem 0 0.5rem" }}>
+                    <img
+                      src={qrDataUrl}
+                      alt={`QR code for pairing ${deviceName}`}
+                      width={176}
+                      height={176}
+                      style={{ borderRadius: 8, background: "#fff", padding: 4 }}
+                    />
+                    <span style={{ fontSize: "0.8rem", marginTop: "0.35rem" }}>
+                      Scan on Android (includes server URL + code automatically)
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.6rem" }}>
+                  <a
+                    href={pairUri}
+                    className="button"
+                    style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem", textDecoration: "none" }}
+                  >
+                    <ExternalLink size={14} />
+                    Open in SproutShield app
+                  </a>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={copyPairLink}
+                    style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                  >
+                    {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                    {copiedLink ? "Link copied" : "Copy link"}
+                  </button>
+                </div>
+
+                <p style={{ marginBottom: 0, marginTop: "0.6rem", fontSize: "0.82rem" }}>
+                  Expires in 24 hours. Role-based Web Shield protection is activated automatically on pairing.
                 </p>
               </div>
             )}

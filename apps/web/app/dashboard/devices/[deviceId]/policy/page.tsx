@@ -3,9 +3,88 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Shield, Globe, Save, X, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
-import { api, Family, LlmStatus, LlmTestResult, Policy, PolicyRule } from "@/lib/api";
+import { api, Family, LlmStatus, LlmTestResult, Policy, PolicyRule, WebFilteringSettings } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { formatPlatform } from "@/lib/format";
+
+const defaultWebFiltering: WebFilteringSettings = {
+  enabled: true,
+  dns_profile: "family",
+  blocked_categories: ["adult", "malware_phishing", "gambling"],
+  safesearch_enabled: true,
+  youtube_restricted_mode: "off",
+  block_doh_bypass: true,
+  friendly_block_alerts: true,
+};
+
+const webCategories = [
+  { id: "adult", label: "Adult" },
+  { id: "malware_phishing", label: "Malware & Phishing" },
+  { id: "gambling", label: "Gambling" },
+  { id: "social_media", label: "Social Media" },
+  { id: "gaming", label: "Gaming" },
+  { id: "video_streaming", label: "Video Streaming" },
+  { id: "ai_companions", label: "AI Companions" },
+];
+
+const webPresets: { id: string; label: string; description: string; settings: WebFilteringSettings }[] = [
+  {
+    id: "strict_child",
+    label: "Strict Child",
+    description: "Family DNS + SafeSearch + Adult, Gambling, Social & AI blocked",
+    settings: {
+      enabled: true,
+      dns_profile: "family",
+      blocked_categories: ["adult", "malware_phishing", "gambling", "social_media", "ai_companions"],
+      safesearch_enabled: true,
+      youtube_restricted_mode: "off",
+      block_doh_bypass: true,
+      friendly_block_alerts: true,
+    },
+  },
+  {
+    id: "balanced_teen",
+    label: "Balanced Teen",
+    description: "Family DNS + SafeSearch + Adult, Malware & Gambling blocked",
+    settings: {
+      enabled: true,
+      dns_profile: "family",
+      blocked_categories: ["adult", "malware_phishing", "gambling"],
+      safesearch_enabled: true,
+      youtube_restricted_mode: "off",
+      block_doh_bypass: true,
+      friendly_block_alerts: true,
+    },
+  },
+  {
+    id: "scam_shield",
+    label: "Scam & Phishing Shield",
+    description: "Malware & phishing protection without SafeSearch restrictions",
+    settings: {
+      enabled: true,
+      dns_profile: "malware",
+      blocked_categories: ["malware_phishing"],
+      safesearch_enabled: false,
+      youtube_restricted_mode: "off",
+      block_doh_bypass: true,
+      friendly_block_alerts: true,
+    },
+  },
+  {
+    id: "off",
+    label: "Filter Off",
+    description: "Pause Web Shield filtering",
+    settings: {
+      enabled: false,
+      dns_profile: "off",
+      blocked_categories: [],
+      safesearch_enabled: false,
+      youtube_restricted_mode: "off",
+      block_doh_bypass: false,
+      friendly_block_alerts: true,
+    },
+  },
+];
 
 const defaultMlSettings: Policy["ml_settings"] = {
   screen_text_analysis_enabled: true,
@@ -43,6 +122,7 @@ export default function PolicyPage() {
   const [devicePlatform, setDevicePlatform] = useState("");
   const [rules, setRules] = useState<PolicyRule[]>([]);
   const [mlSettings, setMlSettings] = useState<Policy["ml_settings"]>(defaultMlSettings);
+  const [webFiltering, setWebFiltering] = useState<WebFilteringSettings>(defaultWebFiltering);
   const [packageName, setPackageName] = useState("");
   const [webHost, setWebHost] = useState("");
   const [recentApps, setRecentApps] = useState<string[]>([]);
@@ -71,6 +151,7 @@ export default function PolicyPage() {
         };
         setRules(initialRules);
         setMlSettings(initialMl);
+        setWebFiltering({ ...defaultWebFiltering, ...(policy.web_filtering || {}) });
         setLlmStatus(status);
         setIsDirty(false);
 
@@ -149,15 +230,19 @@ export default function PolicyPage() {
     markDirty();
   }
 
-  function addWebBlock(host: string) {
+  function addWebRule(host: string, action: "block" | "allow") {
     const normalized = host
       .trim()
       .toLowerCase()
       .replace(/^https?:\/\//, "")
-      .split("/")[0];
+      .replace(/^\*\./, "")
+      .split("/")[0]
+      .replace(/\.+$/, "");
     if (!normalized) return;
-    if (rules.some((r) => r.type === "web" && r.action === "block" && r.target === normalized)) return;
-    setRules([...rules, { type: "web", action: "block", target: normalized, details: {} }]);
+    setRules((prev) => [
+      ...prev.filter((r) => !(r.type === "web" && r.target === normalized)),
+      { type: "web", action, target: normalized, details: {} },
+    ]);
     setWebHost("");
     markDirty();
   }
@@ -169,7 +254,23 @@ export default function PolicyPage() {
 
   function handleAddWebSubmit(e: React.FormEvent) {
     e.preventDefault();
-    addWebBlock(webHost);
+    addWebRule(webHost, "block");
+  }
+
+  function updateWebFiltering(patch: Partial<WebFilteringSettings>) {
+    setWebFiltering((prev) => ({ ...prev, ...patch }));
+    markDirty();
+  }
+
+  function toggleCategory(categoryId: string) {
+    setWebFiltering((prev) => {
+      const exists = prev.blocked_categories.includes(categoryId);
+      const next = exists
+        ? prev.blocked_categories.filter((c) => c !== categoryId)
+        : [...prev.blocked_categories, categoryId];
+      return { ...prev, blocked_categories: next };
+    });
+    markDirty();
   }
 
   function removeRuleByRef(targetRule: PolicyRule) {
@@ -195,6 +296,7 @@ export default function PolicyPage() {
         time_rules: [],
         location_rules: [],
         ml_settings: { ...mlSettings, ml_model: "keeper_v1" },
+        web_filtering: webFiltering,
       });
       setSaved(true);
       setIsDirty(false);
@@ -300,40 +402,175 @@ export default function PolicyPage() {
       </div>
 
       <div className="card" style={{ marginTop: "1rem" }}>
-        <h2 style={{ marginTop: 0 }}>Website blocking</h2>
-        <form onSubmit={handleAddWebSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
+          <h2 style={{ margin: 0 }}>Web &amp; Search Safety</h2>
+          <span className={`badge ${webFiltering.enabled ? "badge-green" : "badge-amber"}`}>
+            {webFiltering.enabled ? `Cloudflare (${webFiltering.dns_profile})` : "Filtering paused"}
+          </span>
+        </div>
+        <p style={{ color: "var(--muted)", fontSize: "0.9rem", marginTop: "0.35rem" }}>
+          Zero-config protective DNS, SafeSearch, content categories, and custom site rules. Works automatically on setup.
+        </p>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
+          {webPresets.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="secondary"
+              title={preset.description}
+              onClick={() => updateWebFiltering(preset.settings)}
+              style={{ padding: "0.4rem 0.75rem", fontSize: "0.85rem" }}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
+        <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", cursor: "pointer" }}>
           <input
-            type="text"
-            placeholder="e.g. example.com"
-            value={webHost}
-            onChange={(e) => setWebHost(e.target.value)}
-            style={{ flex: 1, minWidth: 220 }}
+            type="checkbox"
+            checked={webFiltering.enabled}
+            onChange={(e) => updateWebFiltering({ enabled: e.target.checked })}
+            style={{ width: "auto" }}
           />
-          <button type="submit">
-            <Globe size={16} />
-            Block website
-          </button>
-        </form>
-        {webRulesList.length === 0 ? (
-          <p style={{ color: "var(--muted)", marginBottom: 0 }}>
-            No websites blocked yet. Enter a domain name above (e.g. example.com).
-          </p>
-        ) : (
-          <ul className="list">
-            {webRulesList.map((rule, idx) => (
-              <li key={`web-${rule.target}-${idx}`}>
-                <span>
-                  <span className="badge badge-red">web</span>{" "}
-                  {rule.action} {rule.target}
-                </span>
-                <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
-                  <X size={14} />
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+          <span><strong>Enable Web Shield</strong> (local DNS filter + encrypted Cloudflare upstream)</span>
+        </label>
+
+        <div style={{ opacity: webFiltering.enabled ? 1 : 0.6 }}>
+          <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", marginBottom: "1rem" }}>
+            <div>
+              <label htmlFor="dns-profile">Protective DNS level</label>
+              <select
+                id="dns-profile"
+                value={webFiltering.dns_profile}
+                onChange={(e) =>
+                  updateWebFiltering({
+                    dns_profile: e.target.value as WebFilteringSettings["dns_profile"],
+                  })
+                }
+              >
+                <option value="family">Cloudflare Family (blocks adult, malware &amp; phishing)</option>
+                <option value="malware">Cloudflare Security (blocks malware &amp; phishing only)</option>
+                <option value="clean">Cloudflare Encrypted (custom rules &amp; categories only)</option>
+                <option value="off">System DNS (custom rules only)</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="youtube-restricted">YouTube Restricted Mode</label>
+              <select
+                id="youtube-restricted"
+                value={webFiltering.youtube_restricted_mode}
+                onChange={(e) =>
+                  updateWebFiltering({
+                    youtube_restricted_mode: e.target.value as WebFilteringSettings["youtube_restricted_mode"],
+                  })
+                }
+              >
+                <option value="off">Off (default)</option>
+                <option value="moderate">Moderate (blocks mature videos)</option>
+                <option value="strict">Strict (curated child-safe only)</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "1.5rem", flexWrap: "wrap", marginBottom: "1rem" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={webFiltering.safesearch_enabled}
+                onChange={(e) => updateWebFiltering({ safesearch_enabled: e.target.checked })}
+                style={{ width: "auto" }}
+              />
+              <span>Enforce SafeSearch (Google, Bing, DuckDuckGo)</span>
+            </label>
+
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={webFiltering.block_doh_bypass}
+                onChange={(e) => updateWebFiltering({ block_doh_bypass: e.target.checked })}
+                style={{ width: "auto" }}
+              />
+              <span>Prevent browser Secure DNS (DoH) bypass</span>
+            </label>
+
+            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={webFiltering.friendly_block_alerts}
+                onChange={(e) => updateWebFiltering({ friendly_block_alerts: e.target.checked })}
+                style={{ width: "auto" }}
+              />
+              <span>Notify on blocked sites</span>
+            </label>
+          </div>
+
+          <div style={{ marginBottom: "1rem" }}>
+            <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>Blocked categories</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+              {webCategories.map((cat) => {
+                const active = webFiltering.blocked_categories.includes(cat.id);
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className={active ? "" : "secondary"}
+                    onClick={() => toggleCategory(cat.id)}
+                    style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
+                  >
+                    {active ? "✓ " : ""}{cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ paddingTop: "0.85rem", borderTop: "1px solid var(--border)" }}>
+          <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>
+            Custom website rules (Always Block &amp; Always Allow)
+          </div>
+          <form onSubmit={handleAddWebSubmit} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              placeholder="e.g. example.com or bbc.co.uk"
+              value={webHost}
+              onChange={(e) => setWebHost(e.target.value)}
+              style={{ flex: 1, minWidth: 220 }}
+            />
+            <button type="submit">
+              <Globe size={16} />
+              Block site
+            </button>
+            <button type="button" className="secondary" onClick={() => addWebRule(webHost, "allow")}>
+              Always allow
+            </button>
+          </form>
+          {webRulesList.length === 0 ? (
+            <p style={{ color: "var(--muted)", marginBottom: 0 }}>
+              No custom domain overrides yet. Category &amp; Cloudflare Family protection still apply automatically.
+            </p>
+          ) : (
+            <ul className="list">
+              {webRulesList.map((rule, idx) => (
+                <li key={`web-${rule.target}-${idx}`}>
+                  <span>
+                    <span className={`badge ${rule.action === "allow" ? "badge-green" : "badge-red"}`}>
+                      {rule.action}
+                    </span>{" "}
+                    {rule.target}
+                  </span>
+                  <button type="button" onClick={() => removeRuleByRef(rule)} className="danger" style={{ padding: "0.35rem 0.6rem" }}>
+                    <X size={14} />
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
 
       <div className="card" style={{ marginTop: "1rem" }}>
