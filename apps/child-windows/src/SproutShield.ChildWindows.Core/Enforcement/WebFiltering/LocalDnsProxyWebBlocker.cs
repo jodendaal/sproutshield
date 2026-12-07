@@ -122,6 +122,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         if (prevEvaluator.Settings.Enabled != wf.Enabled ||
             prevEvaluator.Settings.SafesearchEnabled != wf.SafesearchEnabled ||
             !string.Equals(prevEvaluator.Settings.DnsProfile, wf.DnsProfile, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(prevEvaluator.Settings.LocalDnsServer, wf.LocalDnsServer, StringComparison.OrdinalIgnoreCase) ||
             prevEvaluator.Settings.YoutubeRestrictedMode != wf.YoutubeRestrictedMode ||
             policy.Version != prevPolicy.Version)
         {
@@ -197,20 +198,25 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
             case DnsDecisionKind.AllowClean:
             case DnsDecisionKind.ForwardProtective:
             default:
-                var upstreamReply = await _upstreamResolver.ResolveAsync(queryPacket, decision.DnsProfile, cancellationToken);
-                if (upstreamReply is null)
+                var upstreamResult = await _upstreamResolver.ResolveWithSourceAsync(
+                    queryPacket,
+                    decision.DnsProfile,
+                    decision.LocalDnsServer,
+                    cancellationToken);
+                if (upstreamResult is null)
                     return DnsWireCodec.BuildEmptyResponse(queryPacket, question, rcode: 2);
 
                 if (decision.Kind == DnsDecisionKind.ForwardProtective &&
+                    !upstreamResult.Value.FromLocalDns &&
                     decision.DnsProfile is "family" or "malware")
                 {
-                    var answers = DnsWireCodec.ExtractAnswerAddresses(upstreamReply, out _);
+                    var answers = DnsWireCodec.ExtractAnswerAddresses(upstreamResult.Value.Packet, out _);
                     if (answers.Any(ip => IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip)))
                     {
                         NotifyBlocked(question.QName, $"cloudflare_{decision.DnsProfile}", evaluator.Settings.FriendlyBlockAlerts);
                     }
                 }
-                return upstreamReply;
+                return upstreamResult.Value.Packet;
         }
     }
 

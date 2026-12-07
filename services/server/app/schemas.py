@@ -1,7 +1,8 @@
+import ipaddress
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class ParentCreate(BaseModel):
@@ -124,6 +125,34 @@ class WebFilteringSettings(BaseModel):
         True,
         description="Show on-device block popups and report category/custom domain blocks.",
     )
+    local_dns_server: str | None = Field(
+        None,
+        description=(
+            "Optional LAN/home DNS server IP (e.g. Pi-hole 192.168.1.10) tried on port 53 "
+            "before falling back to Cloudflare DoH."
+        ),
+    )
+
+    @field_validator("local_dns_server")
+    @classmethod
+    def validate_local_dns_server(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        try:
+            ip = ipaddress.ip_address(cleaned)
+        except ValueError as exc:
+            raise ValueError("local_dns_server must be a valid IPv4 or IPv6 address") from exc
+        if ip.is_loopback or ip.is_unspecified or ip.is_multicast or str(ip) in {
+            "10.10.0.1",
+            "10.10.0.2",
+            "fd00:10:10::1",
+            "fd00:10:10::2",
+        }:
+            raise ValueError("local_dns_server cannot be loopback, unspecified, multicast, or virtual VPN DNS")
+        return str(ip)
 
 
 class ProtectionStatus(BaseModel):

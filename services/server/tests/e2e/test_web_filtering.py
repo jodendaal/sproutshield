@@ -279,3 +279,61 @@ def test_shared_policy_profile_inheritance_and_device_overrides(client):
     ).json()
     assert {r["host"]: r["action"] for r in and_after["web_rules"]} == {"roblox.com": "block", "bbc.co.uk": "block"}
     assert and_after["web_filtering"]["youtube_restricted_mode"] == "strict"
+
+
+def test_local_dns_server_profile_device_override_and_validation(client):
+    headers = _auth_header(client)
+    family_id = _create_family(client, headers)
+
+    profiles = client.get(f"/api/v1/families/{family_id}/profiles", headers=headers).json()
+    kids_profile = next(p for p in profiles if "kids" in p["name"].lower())
+
+    pair, key = _pair_device(
+        client,
+        headers,
+        family_id,
+        "Living Room PC",
+        platform="windows",
+        policy_profile_id=kids_profile["id"],
+    )
+
+    # Set Pi-hole IP on the shared Kids profile
+    prof_res = client.put(
+        f"/api/v1/families/{family_id}/profiles/{kids_profile['id']}",
+        json={
+            "web_filtering": {
+                "enabled": True,
+                "dns_profile": "family",
+                "blocked_categories": ["adult", "malware_phishing"],
+                "safesearch_enabled": True,
+                "youtube_restricted_mode": "off",
+                "block_doh_bypass": True,
+                "friendly_block_alerts": True,
+                "local_dns_server": "192.168.1.10",
+            },
+            "web_rules": [],
+        },
+        headers=headers,
+    )
+    assert prof_res.status_code == 200
+    assert prof_res.json()["web_filtering"]["local_dns_server"] == "192.168.1.10"
+
+    agent_policy_path = f"/api/v1/devices/{pair['device_id']}/policy"
+    agent_policy = client.get(
+        agent_policy_path,
+        headers=key.auth_headers("GET", agent_policy_path, pair["access_token"]),
+    ).json()
+    assert agent_policy["web_filtering"]["local_dns_server"] == "192.168.1.10"
+
+    # Per-device override can replace or clear local_dns_server
+    parent_policy = client.get(f"/api/v1/devices/{pair['device_id']}/policy/parent", headers=headers).json()
+    parent_policy["override_shared_web_filtering"] = True
+    parent_policy["web_filtering"]["local_dns_server"] = "192.168.1.50"
+    override_res = client.put(f"/api/v1/devices/{pair['device_id']}/policy", json=parent_policy, headers=headers)
+    assert override_res.status_code == 200
+    assert override_res.json()["web_filtering"]["local_dns_server"] == "192.168.1.50"
+
+    # Loopback address must be rejected with 422
+    parent_policy["web_filtering"]["local_dns_server"] = "127.0.0.1"
+    bad_res = client.put(f"/api/v1/devices/{pair['device_id']}/policy", json=parent_policy, headers=headers)
+    assert bad_res.status_code == 422

@@ -8,6 +8,7 @@ export const defaultWebFiltering: WebFilteringSettings = {
   youtube_restricted_mode: "off",
   block_doh_bypass: true,
   friendly_block_alerts: true,
+  local_dns_server: null,
 };
 
 export const webCategories = [
@@ -126,13 +127,19 @@ export function formatPlainSafetySummary(wf: WebFilteringSettings): string {
   if (wf.youtube_restricted_mode !== "off") {
     parts.push(`YouTube ${wf.youtube_restricted_mode}`);
   }
+  if (wf.local_dns_server) {
+    parts.push(`Home DNS (${wf.local_dns_server}) with fallback`);
+  }
   return parts.join(" · ");
 }
 
 export function formatDnsSummary(wf: WebFilteringSettings): string {
   if (!wf.enabled) return "Web Shield paused";
+  const providerLabel = wf.local_dns_server
+    ? `Home DNS ${wf.local_dns_server} → ${dnsProfileLabels[wf.dns_profile] || "Cloudflare Family"}`
+    : dnsProfileLabels[wf.dns_profile] || "Cloudflare Family";
   const parts = [
-    dnsProfileLabels[wf.dns_profile] || "Cloudflare Family",
+    providerLabel,
     `SafeSearch ${wf.safesearch_enabled ? "On" : "Off"}`,
     `DoH Lock ${wf.block_doh_bypass ? "On" : "Off"}`,
   ];

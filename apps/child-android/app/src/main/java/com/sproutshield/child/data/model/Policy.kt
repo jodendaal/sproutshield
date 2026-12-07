@@ -110,7 +110,8 @@ data class WebFilteringSettings(
     val safesearchEnabled: Boolean = true,
     val youtubeRestrictedMode: String = "off", // "off" | "moderate" | "strict"
     val blockDohBypass: Boolean = true,
-    val friendlyBlockAlerts: Boolean = true
+    val friendlyBlockAlerts: Boolean = true,
+    val localDnsServer: String? = null
 )
 
 /**
@@ -264,7 +265,8 @@ fun PolicyResponse.toPolicy(): Policy {
             safesearchEnabled = dto.safesearchEnabled ?: true,
             youtubeRestrictedMode = dto.youtubeRestrictedMode?.lowercase() ?: "off",
             blockDohBypass = dto.blockDohBypass ?: true,
-            friendlyBlockAlerts = dto.friendlyBlockAlerts ?: true
+            friendlyBlockAlerts = dto.friendlyBlockAlerts ?: true,
+            localDnsServer = dto.localDnsServer?.trim()?.takeIf { it.isNotEmpty() }
         )
     } ?: WebFilteringSettings()
 

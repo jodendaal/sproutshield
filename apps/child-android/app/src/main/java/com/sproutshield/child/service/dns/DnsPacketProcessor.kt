@@ -43,18 +43,22 @@ class DnsPacketProcessor(
             DnsDecisionKind.BYPASS_UPSTREAM,
             DnsDecisionKind.ALLOW_CLEAN,
             DnsDecisionKind.FORWARD_PROTECTIVE -> {
-                val upstreamReply = upstreamResolver.resolve(queryPacket, decision.dnsProfile)
-                    ?: return DnsWireCodec.buildServFailResponse(queryPacket, question)
+                val upstreamResult = upstreamResolver.resolveWithSource(
+                    queryPacket = queryPacket,
+                    profile = decision.dnsProfile,
+                    localDnsServer = decision.localDnsServer
+                ) ?: return DnsWireCodec.buildServFailResponse(queryPacket, question)
 
                 if (decision.kind == DnsDecisionKind.FORWARD_PROTECTIVE &&
+                    !upstreamResult.fromLocalDns &&
                     (decision.dnsProfile == "family" || decision.dnsProfile == "malware")
                 ) {
-                    val answers = DnsWireCodec.extractAnswerAddresses(upstreamReply)
+                    val answers = DnsWireCodec.extractAnswerAddresses(upstreamResult.packet)
                     if (answers.addresses.any { isZeroAddress(it) }) {
                         onBlocked?.invoke(question.qname, "cloudflare_${decision.dnsProfile}")
                     }
                 }
-                upstreamReply
+                upstreamResult.packet
             }
         }
     }

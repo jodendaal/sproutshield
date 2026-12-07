@@ -66,7 +66,12 @@ export default function WebSafetyEditor({
             type="button"
             className="secondary"
             title={preset.description}
-            onClick={() => onChangeWebFiltering(preset.settings)}
+            onClick={() =>
+              onChangeWebFiltering({
+                ...preset.settings,
+                local_dns_server: webFiltering.local_dns_server ?? null,
+              })
+            }
             style={{ padding: "0.35rem 0.7rem", fontSize: "0.84rem" }}
           >
             {preset.label}
@@ -177,6 +182,25 @@ export default function WebSafetyEditor({
                   Hides mature videos on YouTube using YouTube&apos;s Restricted Mode.
                 </p>
               </div>
+            </div>
+
+            <div style={{ marginBottom: "0.85rem" }}>
+              <label htmlFor="editor-local-dns">Home / Local DNS override (optional, e.g. Pi-hole)</label>
+              <input
+                id="editor-local-dns"
+                type="text"
+                value={webFiltering.local_dns_server ?? ""}
+                onChange={(e) => {
+                  const val = e.target.value.trim();
+                  onChangeWebFiltering({ local_dns_server: val ? val : null });
+                }}
+                placeholder="e.g. 192.168.1.10 (leave blank for none)"
+                style={{ maxWidth: 340 }}
+              />
+              <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
+                Used when reachable on your home network (SproutShield rules &amp; SafeSearch still run first).
+                Automatically falls back to the Safety filter provider above when away from home or offline.
+              </p>
             </div>
 
             <div style={{ display: "grid", gap: "0.6rem" }}>

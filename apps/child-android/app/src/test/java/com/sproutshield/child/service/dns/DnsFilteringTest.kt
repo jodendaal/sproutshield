@@ -15,16 +15,40 @@ class DnsFilteringTest {
 
     private class FakeUpstreamResolver : DnsUpstreamResolver {
         val calls = mutableListOf<Triple<String, String, Int>>()
+        val localDnsCalls = mutableListOf<String?>()
+        var simulateLocalDns = false
+        var returnedIpOverride: InetAddress? = null
 
         override fun resolve(queryPacket: ByteArray, profile: String): ByteArray? {
             val q = DnsWireCodec.parseQuestion(queryPacket) ?: return null
             calls.add(Triple(profile, q.qname, q.qtype))
-            val ip = if (q.qtype == DnsWireCodec.TYPE_AAAA) {
+            localDnsCalls.add(null)
+            val ip = returnedIpOverride ?: if (q.qtype == DnsWireCodec.TYPE_AAAA) {
                 InetAddress.getByName("2001:db8::1")
             } else {
                 InetAddress.getByName("93.184.216.34")
             }
             return DnsWireCodec.buildAddressResponse(queryPacket, q, listOf(ip), 120L)
+        }
+
+        override fun resolveWithSource(
+            queryPacket: ByteArray,
+            profile: String,
+            localDnsServer: String?
+        ): UpstreamDnsResult? {
+            val q = DnsWireCodec.parseQuestion(queryPacket) ?: return null
+            calls.add(Triple(profile, q.qname, q.qtype))
+            localDnsCalls.add(localDnsServer)
+            val ip = returnedIpOverride ?: if (q.qtype == DnsWireCodec.TYPE_AAAA) {
+                InetAddress.getByName("2001:db8::1")
+            } else {
+                InetAddress.getByName("93.184.216.34")
+            }
+            val pkt = DnsWireCodec.buildAddressResponse(queryPacket, q, listOf(ip), 120L)
+            return UpstreamDnsResult(
+                packet = pkt,
+                fromLocalDns = simulateLocalDns && !localDnsServer.isNullOrBlank()
+            )
         }
 
         override fun resolveTargetAddresses(targetHost: String, qtype: Int, profile: String): List<InetAddress> {
@@ -216,5 +240,82 @@ class DnsFilteringTest {
         assertEquals(1, blockedCallbacks.size)
         assertEquals("web.facebook.com", blockedCallbacks.single().first)
         assertEquals("blocked_domain:facebook.com", blockedCallbacks.single().second)
+    }
+
+    @Test
+    fun `local dns parser rejects loopback53 and vpn ips and allows lan ips`() {
+        assertNull(CloudflareDohClient.parseLocalDnsServer(null))
+        assertNull(CloudflareDohClient.parseLocalDnsServer("127.0.0.1"))
+        assertNull(CloudflareDohClient.parseLocalDnsServer("0.0.0.0"))
+        assertNull(CloudflareDohClient.parseLocalDnsServer("10.10.0.2"))
+        assertNull(CloudflareDohClient.parseLocalDnsServer("pi.hole"))
+
+        val lan = CloudflareDohClient.parseLocalDnsServer("192.168.1.10")
+        assertNotNull(lan)
+        assertEquals(53, lan!!.second)
+
+        val testLoopback = CloudflareDohClient.parseLocalDnsServer("127.0.0.1:5353")
+        assertNotNull(testLoopback)
+        assertEquals(5353, testLoopback!!.second)
+    }
+
+    @Test
+    fun `local dns forwards via udp when reachable and suppresses pihole 0_0_0_0 alerts`() {
+        val mockPihole = java.net.DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        val port = mockPihole.localPort
+        val serverThread = Thread {
+            try {
+                val buf = ByteArray(2048)
+                val req = java.net.DatagramPacket(buf, buf.size)
+                mockPihole.receive(req)
+                val packet = buf.copyOf(req.length)
+                val q = DnsWireCodec.parseQuestion(packet)!!
+                val reply = DnsWireCodec.buildAddressResponse(
+                    packet,
+                    q,
+                    listOf(InetAddress.getByName("192.168.1.42")),
+                    60L
+                )
+                mockPihole.send(java.net.DatagramPacket(reply, reply.size, req.address, req.port))
+            } finally {
+                mockPihole.close()
+            }
+        }
+        serverThread.start()
+
+        val dohClient = CloudflareDohClient()
+        val query = DnsWireCodec.buildEncodedQuery("nas.home.arpa", DnsWireCodec.TYPE_A, 0x4455)
+        val result = dohClient.resolveWithSource(query, "family", "127.0.0.1:$port")
+        serverThread.join(3000)
+
+        assertNotNull(result)
+        assertTrue(result!!.fromLocalDns)
+        val parsed = DnsWireCodec.extractAnswerAddresses(result.packet)
+        assertTrue(parsed.addresses.any { it.hostAddress == "192.168.1.42" })
+
+        // Suppresses 0.0.0.0 alerts when returned by local Pi-hole
+        val fakeUpstream = FakeUpstreamResolver().apply {
+            simulateLocalDns = true
+            returnedIpOverride = InetAddress.getByName("0.0.0.0")
+        }
+        val callbacks = mutableListOf<Pair<String, String>>()
+        val processor = DnsPacketProcessor(fakeUpstream) { d, r -> callbacks.add(d to r) }
+        val evaluator = DnsPolicyEvaluator.compile(
+            Policy(
+                version = 8,
+                webFiltering = WebFilteringSettings(
+                    enabled = true,
+                    dnsProfile = "family",
+                    localDnsServer = "192.168.1.10"
+                )
+            )
+        )
+        val adReply = processor.process(
+            DnsWireCodec.buildEncodedQuery("ads.example.com", DnsWireCodec.TYPE_A, 0x4456),
+            evaluator
+        )!!
+        assertTrue(DnsWireCodec.extractAnswerAddresses(adReply).addresses.any { it.hostAddress == "0.0.0.0" })
+        assertTrue(callbacks.isEmpty())
+        assertEquals("192.168.1.10", fakeUpstream.localDnsCalls.last())
     }
 }

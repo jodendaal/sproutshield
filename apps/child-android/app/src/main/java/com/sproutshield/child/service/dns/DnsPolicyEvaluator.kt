@@ -16,7 +16,8 @@ data class DnsDecision(
     val kind: DnsDecisionKind,
     val reason: String? = null,
     val targetCname: String? = null,
-    val dnsProfile: String = "family"
+    val dnsProfile: String = "family",
+    val localDnsServer: String? = null
 )
 
 /**
@@ -33,11 +34,21 @@ class DnsPolicyEvaluator private constructor(
         val normalized = DomainTrie.normalizeDomain(qname, stripWww = false)
 
         if (WebCategoryCatalog.isLocalOrCaptivePortal(normalized)) {
-            return DnsDecision(DnsDecisionKind.BYPASS_UPSTREAM, "local_or_captive", dnsProfile = "clean")
+            return DnsDecision(
+                DnsDecisionKind.BYPASS_UPSTREAM,
+                "local_or_captive",
+                dnsProfile = "clean",
+                localDnsServer = settings.localDnsServer
+            )
         }
 
         if (!settings.enabled) {
-            return DnsDecision(DnsDecisionKind.BYPASS_UPSTREAM, "filtering_disabled", dnsProfile = "clean")
+            return DnsDecision(
+                DnsDecisionKind.BYPASS_UPSTREAM,
+                "filtering_disabled",
+                dnsProfile = "clean",
+                localDnsServer = settings.localDnsServer
+            )
         }
 
         if (settings.blockDohBypass && WebCategoryCatalog.isDohCanaryOrBootstrap(normalized)) {
@@ -72,10 +83,19 @@ class DnsPolicyEvaluator private constructor(
 
         val profile = settings.dnsProfile.trim().lowercase().ifEmpty { "family" }
         if (profile == "off") {
-            return DnsDecision(DnsDecisionKind.BYPASS_UPSTREAM, "profile_off", dnsProfile = "clean")
+            return DnsDecision(
+                DnsDecisionKind.BYPASS_UPSTREAM,
+                "profile_off",
+                dnsProfile = "clean",
+                localDnsServer = settings.localDnsServer
+            )
         }
 
-        return DnsDecision(DnsDecisionKind.FORWARD_PROTECTIVE, dnsProfile = profile)
+        return DnsDecision(
+            DnsDecisionKind.FORWARD_PROTECTIVE,
+            dnsProfile = profile,
+            localDnsServer = settings.localDnsServer
+        )
     }
 
     companion object {

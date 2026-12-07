@@ -27,4 +27,7 @@ public sealed class WebFilteringSettings
 
     [JsonPropertyName("friendly_block_alerts")]
     public bool FriendlyBlockAlerts { get; set; } = true;
+
+    [JsonPropertyName("local_dns_server")]
+    public string? LocalDnsServer { get; set; }
 }

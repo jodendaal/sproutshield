@@ -342,6 +342,7 @@ export interface WebFilteringSettings {
   youtube_restricted_mode: "off" | "moderate" | "strict";
   block_doh_bypass: boolean;
   friendly_block_alerts: boolean;
+  local_dns_server?: string | null;
 }
 
 export interface ProtectionStatus {

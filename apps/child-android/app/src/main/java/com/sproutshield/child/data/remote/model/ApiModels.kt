@@ -50,7 +50,8 @@ data class WebFilteringSettingsDto(
     @SerializedName("safesearch_enabled") val safesearchEnabled: Boolean? = null,
     @SerializedName("youtube_restricted_mode") val youtubeRestrictedMode: String? = null,
     @SerializedName("block_doh_bypass") val blockDohBypass: Boolean? = null,
-    @SerializedName("friendly_block_alerts") val friendlyBlockAlerts: Boolean? = null
+    @SerializedName("friendly_block_alerts") val friendlyBlockAlerts: Boolean? = null,
+    @SerializedName("local_dns_server") val localDnsServer: String? = null
 )
 
 data class MlSettingsDto(

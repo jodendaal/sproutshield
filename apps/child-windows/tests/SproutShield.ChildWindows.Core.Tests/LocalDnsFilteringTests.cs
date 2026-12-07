@@ -17,16 +17,33 @@ public class LocalDnsFilteringTests
 {
     private sealed class FakeUpstreamResolver : IDnsUpstreamResolver
     {
-        public readonly List<(string Profile, string QName, ushort QType)> Calls = new();
+        public readonly List<(string Profile, string QName, ushort QType, string? LocalDnsServer)> Calls = new();
+        public bool SimulateLocalDnsResult { get; set; }
+        public IPAddress? ReturnedIpOverride { get; set; }
 
         public Task<byte[]?> ResolveAsync(byte[] queryPacket, string profile, CancellationToken cancellationToken = default)
         {
             DnsWireCodec.TryParseQuestion(queryPacket, out var q);
-            Calls.Add((profile, q.QName, q.QType));
-            var ip = q.QType == DnsWireCodec.TypeAaaa
+            Calls.Add((profile, q.QName, q.QType, null));
+            var ip = ReturnedIpOverride ?? (q.QType == DnsWireCodec.TypeAaaa
                 ? IPAddress.Parse("2001:db8::1")
-                : IPAddress.Parse("93.184.216.34");
+                : IPAddress.Parse("93.184.216.34"));
             return Task.FromResult<byte[]?>(DnsWireCodec.BuildAddressResponse(queryPacket, q, new[] { ip }, 120));
+        }
+
+        public Task<UpstreamDnsResponse?> ResolveWithSourceAsync(
+            byte[] queryPacket,
+            string profile,
+            string? localDnsServer,
+            CancellationToken cancellationToken = default)
+        {
+            DnsWireCodec.TryParseQuestion(queryPacket, out var q);
+            Calls.Add((profile, q.QName, q.QType, localDnsServer));
+            var ip = ReturnedIpOverride ?? (q.QType == DnsWireCodec.TypeAaaa
+                ? IPAddress.Parse("2001:db8::1")
+                : IPAddress.Parse("93.184.216.34"));
+            var pkt = DnsWireCodec.BuildAddressResponse(queryPacket, q, new[] { ip }, 120);
+            return Task.FromResult<UpstreamDnsResponse?>(new UpstreamDnsResponse(pkt, FromLocalDns: SimulateLocalDnsResult && !string.IsNullOrWhiteSpace(localDnsServer)));
         }
 
         public Task<IReadOnlyList<IPAddress>> ResolveTargetAddressesAsync(
@@ -35,7 +52,7 @@ public class LocalDnsFilteringTests
             string profile,
             CancellationToken cancellationToken = default)
         {
-            Calls.Add((profile, targetHost, qtype));
+            Calls.Add((profile, targetHost, qtype, null));
             IReadOnlyList<IPAddress> ips = qtype == DnsWireCodec.TypeAaaa
                 ? new[] { IPAddress.Parse("2001:4860:4802:32::78") }
                 : new[] { IPAddress.Parse("216.239.38.120") };
@@ -365,5 +382,118 @@ public class LocalDnsFilteringTests
         Assert.Single(sentToasts);
         Assert.Equal("instagram.com", sentToasts[0].Domain);
         Assert.Equal(2, reporter.Alerts.Count);
+    }
+
+    [Fact]
+    public void LocalDnsEndpointParser_Rejects_Loopback53_Unspecified_And_VpnIps()
+    {
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint(null, out _, out _));
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint("127.0.0.1", out _, out _));
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint("127.0.0.53", out _, out _));
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint("0.0.0.0", out _, out _));
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint("10.10.0.2", out _, out _));
+        Assert.False(CloudflareDohClient.TryParseLocalDnsEndpoint("not-an-ip", out _, out _));
+
+        Assert.True(CloudflareDohClient.TryParseLocalDnsEndpoint("192.168.1.10", out var ep, out _));
+        Assert.Equal(53, ep.Port);
+        Assert.Equal(IPAddress.Parse("192.168.1.10"), ep.Address);
+
+        Assert.True(CloudflareDohClient.TryParseLocalDnsEndpoint("127.0.0.1:5353", out var testEp, out _));
+        Assert.Equal(5353, testEp.Port);
+    }
+
+    [Fact]
+    public async Task LocalDns_Forwards_When_Reachable_And_Suppresses_AdBlock_Notifications()
+    {
+        using var mockPihole = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)mockPihole.Client.LocalEndPoint!).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var serverTask = Task.Run(async () =>
+        {
+            var req = await mockPihole.ReceiveAsync(cts.Token);
+            DnsWireCodec.TryParseQuestion(req.Buffer, out var q);
+            var reply = DnsWireCodec.BuildAddressResponse(req.Buffer, q, new[] { IPAddress.Parse("192.168.1.42") }, 60);
+            await mockPihole.SendAsync(reply, req.RemoteEndPoint, cts.Token);
+        }, cts.Token);
+
+        using var client = new CloudflareDohClient();
+        var query = DnsWireCodec.BuildEncodedQuery("nas.home.arpa", DnsWireCodec.TypeA);
+        var result = await client.ResolveWithSourceAsync(query, "family", $"127.0.0.1:{port}", cts.Token);
+        await serverTask;
+
+        Assert.NotNull(result);
+        Assert.True(result.Value.FromLocalDns);
+        var ips = DnsWireCodec.ExtractAnswerAddresses(result.Value.Packet, out _);
+        Assert.Contains(IPAddress.Parse("192.168.1.42"), ips);
+
+        // Verify 0.0.0.0 returned from local Pi-hole does NOT trigger a protective-DNS toast or alert.
+        var fakeResolver = new FakeUpstreamResolver
+        {
+            SimulateLocalDnsResult = true,
+            ReturnedIpOverride = IPAddress.Any,
+        };
+        var tracker = new BlockedSiteTracker(new InMemoryBlockedSiteStore());
+        var reporter = new RecordingAlertReporter();
+        var sentToasts = new List<(string Domain, string Reason)>();
+        using var blocker = new LocalDnsProxyWebBlocker(
+            fakeResolver,
+            NullLogger<LocalDnsProxyWebBlocker>.Instance,
+            reporter,
+            tracker,
+            (domain, reason, _) =>
+            {
+                sentToasts.Add((domain, reason));
+                return Task.CompletedTask;
+            });
+
+        var piholePolicy = new Policy
+        {
+            Version = 10,
+            WebFiltering = new WebFilteringSettings
+            {
+                Enabled = true,
+                DnsProfile = "family",
+                LocalDnsServer = "192.168.1.10",
+                FriendlyBlockAlerts = true,
+            },
+        };
+        blocker.GetType()
+            .GetField("_evaluator", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(blocker, DnsPolicyEvaluator.Compile(piholePolicy));
+
+        var adReply = await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("ads.example.com", DnsWireCodec.TypeA));
+        Assert.Contains(IPAddress.Any, DnsWireCodec.ExtractAnswerAddresses(adReply, out _));
+        Assert.Empty(sentToasts);
+        Assert.Empty(tracker.GetEntries());
+        Assert.Empty(reporter.Alerts);
+        Assert.Equal("192.168.1.10", fakeResolver.Calls.Last().LocalDnsServer);
+    }
+
+    [Fact]
+    public async Task LocalDns_Falls_Back_When_Servfail_Returned()
+    {
+        using var failingPihole = new System.Net.Sockets.UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)failingPihole.Client.LocalEndPoint!).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var serverTask = Task.Run(async () =>
+        {
+            var req = await failingPihole.ReceiveAsync(cts.Token);
+            DnsWireCodec.TryParseQuestion(req.Buffer, out var q);
+            var servfail = DnsWireCodec.BuildEmptyResponse(req.Buffer, q, rcode: 2);
+            await failingPihole.SendAsync(servfail, req.RemoteEndPoint, cts.Token);
+        }, cts.Token);
+
+        using var client = new CloudflareDohClient();
+        var query = DnsWireCodec.BuildEncodedQuery("example.com", DnsWireCodec.TypeA);
+        // After SERVFAIL, client falls back to Cloudflare DoH (or null if offline); either way FromLocalDns is false.
+        var result = await client.ResolveWithSourceAsync(query, "family", $"127.0.0.1:{port}", cts.Token);
+        await serverTask;
+
+        if (result is not null)
+        {
+            Assert.False(result.Value.FromLocalDns);
+        }
     }
 }

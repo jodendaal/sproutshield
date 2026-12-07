@@ -141,5 +141,20 @@ class PolicyTest {
         assertEquals("off", policy.webFiltering.youtubeRestrictedMode)
         assertTrue(policy.webFiltering.safesearchEnabled)
         assertTrue(policy.webFiltering.blockDohBypass)
+        assertEquals(null, policy.webFiltering.localDnsServer)
+    }
+
+    @Test
+    fun `parses trimmed localDnsServer from WebFilteringSettingsDto`() {
+        val response = com.sproutshield.child.data.remote.model.PolicyResponse(
+            version = 5,
+            webFiltering = com.sproutshield.child.data.remote.model.WebFilteringSettingsDto(
+                enabled = true,
+                dnsProfile = "family",
+                localDnsServer = "  192.168.1.10  "
+            )
+        )
+        val policy = response.toPolicy()
+        assertEquals("192.168.1.10", policy.webFiltering.localDnsServer)
     }
 }

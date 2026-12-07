@@ -16,7 +16,8 @@ public readonly record struct DnsDecision(
     DnsDecisionKind Kind,
     string? Reason = null,
     string? TargetCname = null,
-    string DnsProfile = "family");
+    string DnsProfile = "family",
+    string? LocalDnsServer = null);
 
 /// <summary>
 /// Immutable compiled policy matcher evaluated on every intercepted DNS query.
@@ -94,10 +95,10 @@ public sealed class DnsPolicyEvaluator
 
         // 1. Local / captive-portal domains never go through filtering rules or protective DoH.
         if (WebCategoryCatalog.IsLocalOrCaptivePortal(normalized))
-            return new DnsDecision(DnsDecisionKind.BypassUpstream, "local_or_captive", null, "clean");
+            return new DnsDecision(DnsDecisionKind.BypassUpstream, "local_or_captive", null, "clean", _settings.LocalDnsServer);
 
         if (!_settings.Enabled)
-            return new DnsDecision(DnsDecisionKind.BypassUpstream, "filtering_disabled", null, "clean");
+            return new DnsDecision(DnsDecisionKind.BypassUpstream, "filtering_disabled", null, "clean", _settings.LocalDnsServer);
 
         // 2. Suppress browser DoH canaries & external public DoH bootstrap domains when guard is enabled.
         if (_settings.BlockDohBypass && WebCategoryCatalog.IsDohCanaryOrBootstrap(normalized))
@@ -130,13 +131,13 @@ public sealed class DnsPolicyEvaluator
             return new DnsDecision(DnsDecisionKind.SafeSearchRewrite, "safesearch", rewriteTarget);
         }
 
-        // 7. Forward remaining public domains to the configured Cloudflare profile.
+        // 7. Forward remaining public domains to the configured local DNS (if reachable) or Cloudflare profile.
         var profile = string.IsNullOrWhiteSpace(_settings.DnsProfile)
             ? "family"
             : _settings.DnsProfile.Trim().ToLowerInvariant();
         if (profile == "off")
-            return new DnsDecision(DnsDecisionKind.BypassUpstream, "profile_off", null, "clean");
+            return new DnsDecision(DnsDecisionKind.BypassUpstream, "profile_off", null, "clean", _settings.LocalDnsServer);
 
-        return new DnsDecision(DnsDecisionKind.ForwardProtective, null, null, profile);
+        return new DnsDecision(DnsDecisionKind.ForwardProtective, null, null, profile, _settings.LocalDnsServer);
     }
 }
