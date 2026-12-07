@@ -5,7 +5,7 @@ import { Users, Plus, Edit2, Check, X, Globe, Trash2 } from "lucide-react";
 import { api, Family, PolicyProfile } from "@/lib/api";
 import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
 import { formatPlatform } from "@/lib/format";
-import { formatDnsSummary } from "@/lib/webFilteringPresets";
+import { formatPlainSafetySummary } from "@/lib/webFilteringPresets";
 
 export default function FamilyPage() {
   const [family, setFamily] = useState<Family | null>(null);
@@ -145,7 +145,7 @@ export default function FamilyPage() {
   const protectedMembers = family?.members.filter((m) => m.role !== "parent") || [];
 
   function formatMemberRole(role: string): string {
-    if (role === "elder") return "Elder / Adult";
+    if (role === "elder") return "Older Adult";
     if (role === "teen") return "Teen";
     return "Child";
   }
@@ -244,7 +244,7 @@ export default function FamilyPage() {
                 >
                   <option value="child">Child</option>
                   <option value="teen">Teen</option>
-                  <option value="elder">Elder / Adult</option>
+                  <option value="elder">Older Adult</option>
                 </select>
                 <button type="submit" disabled={addingChild}>
                   <Plus size={16} />
@@ -261,7 +261,7 @@ export default function FamilyPage() {
                   <Globe size={18} style={{ verticalAlign: "text-bottom" }} /> Shared Web Profiles
                 </h3>
                 <p style={{ color: "var(--muted)", fontSize: "0.85rem", margin: "0.2rem 0 0" }}>
-                  Share Cloudflare DNS settings, blocked categories, and website rules across multiple children or elderly devices.
+                  Share safe website rules across multiple children or older family members. Changes apply to every linked device automatically.
                 </p>
               </div>
               <button
@@ -293,8 +293,7 @@ export default function FamilyPage() {
                         )}
                       </div>
                       <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.2rem" }}>
-                        {formatDnsSummary(profile.web_filtering)}
-                        {profile.description ? ` — ${profile.description}` : ""}
+                        {formatPlainSafetySummary(profile.web_filtering)}
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: "0.4rem" }}>

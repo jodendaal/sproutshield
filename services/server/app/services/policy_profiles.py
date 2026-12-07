@@ -69,7 +69,7 @@ def ensure_default_profiles(db: Session, family_id: str) -> list[PolicyProfile]:
         PolicyProfile(
             family_id=family_id,
             name="Kids",
-            description="Cloudflare Family DNS + SafeSearch + Adult, Malware & Gambling blocked",
+            description="Kid-safe web filtering, SafeSearch, and Adult, Malware & Gambling blocked",
             web_filtering=WebFilteringSettings(
                 enabled=True,
                 dns_profile="family",
@@ -84,7 +84,7 @@ def ensure_default_profiles(db: Session, family_id: str) -> list[PolicyProfile]:
         PolicyProfile(
             family_id=family_id,
             name="Teens",
-            description="Cloudflare Family DNS + SafeSearch + Adult & Gambling blocked",
+            description="Balanced web filtering, SafeSearch, and Adult & Gambling blocked",
             web_filtering=WebFilteringSettings(
                 enabled=True,
                 dns_profile="family",
@@ -99,7 +99,7 @@ def ensure_default_profiles(db: Session, family_id: str) -> list[PolicyProfile]:
         PolicyProfile(
             family_id=family_id,
             name="Elderly / Scam Shield",
-            description="Cloudflare Security DNS blocking malware & phishing without search filters",
+            description="Blocks scam & phishing websites without restricting general search",
             web_filtering=WebFilteringSettings(
                 enabled=True,
                 dns_profile="malware",
