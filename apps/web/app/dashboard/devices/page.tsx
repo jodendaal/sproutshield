@@ -8,63 +8,110 @@ import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
 import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
 
-function renderProtectionBadges(
+function renderDeviceStatus(
+  deviceId: string,
   platform: string,
   isPaired?: boolean,
   ps?: ProtectionStatus | null,
   policyProfileName?: string | null
 ) {
-  if (!isPaired && !ps && !policyProfileName) return null;
+  let badgeClass = "badge-amber";
+  let label = "Waiting to pair";
+  let title = "Enter the pairing code on this device to finish setup";
 
-  const pinText = ps?.parent_pin_set ? "PIN lock enabled" : "No parent PIN set";
-  const shieldHover =
-    ps?.web_shield === "active"
-      ? `Website protection active${ps.browser_doh_locked ? " (bypass protection on)" : ""} · ${pinText}`
-      : ps?.web_shield === "error"
-      ? "Website protection needs attention on device"
-      : "Website protection paused";
+  const pinText = ps?.parent_pin_set ? "PIN lock on" : "No parent PIN";
+
+  if (!isPaired && !ps) {
+    badgeClass = "badge-amber";
+    label = "Waiting to pair";
+  } else if (!ps) {
+    badgeClass = "badge-amber";
+    label = "Setup pending";
+    title = "Paired — waiting for the first check-in from this device";
+  } else if (ps.private_dns_conflict) {
+    badgeClass = "badge-red";
+    label = "Private DNS conflict";
+    title = `Android Private DNS override (${ps.private_dns_mode || "strict"}) is bypassing filtering`;
+  } else if (ps.web_shield === "error") {
+    badgeClass = "badge-red";
+    label = "Needs attention";
+    title = `Website protection reported an error · ${pinText}`;
+  } else if (platform.toLowerCase() === "android" && ps.accessibility === "off") {
+    badgeClass = "badge-amber";
+    label = "Accessibility off";
+    title = `Enable Accessibility permission on this Android phone · ${pinText}`;
+  } else if (ps.web_shield === "active") {
+    badgeClass = "badge-green";
+    label = "Protected";
+    title = `Website protection active${ps.browser_doh_locked ? " (bypass protection on)" : ""} · ${pinText}`;
+  } else {
+    badgeClass = "badge-amber";
+    label = "Paused";
+    title = `Website filtering is currently paused · ${pinText}`;
+  }
+
+  const metaParts: string[] = [];
+  if (policyProfileName) {
+    metaParts.push(`${policyProfileName} rules`);
+  } else if (ps) {
+    metaParts.push("Custom rules");
+  }
+  if (ps?.parent_pin_set) {
+    metaParts.push("PIN on");
+  }
 
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.3rem" }}>
-      {policyProfileName && (
-        <span
-          className="badge badge-green"
-          style={{ whiteSpace: "nowrap" }}
-          title={`Using shared "${policyProfileName}" rules`}
-        >
-          {policyProfileName}
-        </span>
+    <div>
+      <span className={`badge ${badgeClass}`} style={{ whiteSpace: "nowrap" }} title={title}>
+        {label}
+      </span>
+      {metaParts.length > 0 && (
+        <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.2rem", whiteSpace: "nowrap" }}>
+          <Link href={`/dashboard/devices/${deviceId}/policy`} style={{ color: "inherit" }}>
+            {metaParts.join(" · ")}
+          </Link>
+        </div>
       )}
-      {!ps && isPaired && (
-        <span className="badge badge-amber" title="Waiting for first device check-in">
-          Setup pending
-        </span>
-      )}
-      {ps && (
-        <>
-          {ps.private_dns_conflict ? (
-            <span className="badge badge-red" title={`Private DNS override: ${ps.private_dns_mode || "strict"}`}>
-              Private DNS conflict
-            </span>
-          ) : ps.web_shield === "active" ? (
-            <span className="badge badge-green" title={shieldHover}>
-              Protected
-            </span>
-          ) : ps.web_shield === "error" ? (
-            <span className="badge badge-red" title={shieldHover}>
-              Needs attention
-            </span>
-          ) : (
-            <span className="badge badge-amber" title={shieldHover}>
-              Paused
-            </span>
-          )}
-          {platform.toLowerCase() === "android" && ps.accessibility === "off" && (
-            <span className="badge badge-amber" title="Accessibility service needs enabling on Android">
-              Accessibility off
-            </span>
-          )}
-        </>
+    </div>
+  );
+}
+
+function renderPlatformSummary(
+  platform: string,
+  appVersion: string | null | undefined,
+  latestUpdates: Record<string, UpdateManifest>
+) {
+  const manifest = latestUpdates[platform.toLowerCase()];
+  const hasUpdate =
+    Boolean(appVersion && manifest?.latest_version) &&
+    compareSemver(appVersion!, manifest!.latest_version) < 0;
+  const required =
+    hasUpdate && compareSemver(appVersion!, manifest!.min_supported_version) < 0;
+
+  return (
+    <div>
+      <div style={{ whiteSpace: "nowrap" }}>
+        {formatPlatform(platform)}
+        {appVersion && (
+          <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}> · v{appVersion}</span>
+        )}
+      </div>
+      {hasUpdate && manifest && (
+        <div style={{ marginTop: "0.15rem" }}>
+          <a
+            href={manifest.release_url || manifest.download_url || "#"}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{
+              fontSize: "0.78rem",
+              fontWeight: 600,
+              color: required ? "var(--danger)" : "var(--warning)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {required ? `Required: v${manifest.latest_version}` : `Update to v${manifest.latest_version}`}
+          </a>
+        </div>
       )}
     </div>
   );
@@ -248,7 +295,7 @@ export default function DevicesPage() {
                     <th>Person</th>
                     <th>Platform</th>
                     <th>Protection</th>
-                    <th>Last seen</th>
+                    <th style={{ whiteSpace: "nowrap" }}>Last seen</th>
                     <th>Location</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
@@ -288,39 +335,17 @@ export default function DevicesPage() {
                           ))}
                         </select>
                       </td>
-                      <td style={{ whiteSpace: "nowrap" }}>
-                        {formatPlatform(device.platform)}
-                        {device.app_version && (
-                          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.1rem" }}>
-                            v{device.app_version}
-                            {(() => {
-                              const manifest = latestUpdates[device.platform.toLowerCase()];
-                              if (!manifest?.latest_version) return null;
-                              if (compareSemver(device.app_version, manifest.latest_version) >= 0) return null;
-                              const required = compareSemver(device.app_version, manifest.min_supported_version) < 0;
-                              return (
-                                <>
-                                  {" "}
-                                  <a
-                                    href={manifest.release_url || manifest.download_url || "#"}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={`badge ${required ? "badge-red" : "badge-amber"}`}
-                                    style={{ textDecoration: "none" }}
-                                  >
-                                    {required ? `Update required (v${manifest.latest_version})` : `v${manifest.latest_version} available`}
-                                  </a>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        )}
+                      <td>
+                        {renderPlatformSummary(device.platform, device.app_version, latestUpdates)}
                       </td>
                       <td>
-                        <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
-                          {device.is_paired ? "paired" : "pending"}
-                        </span>
-                        {renderProtectionBadges(device.platform, device.is_paired, device.protection_status, device.policy_profile_name)}
+                        {renderDeviceStatus(
+                          device.id,
+                          device.platform,
+                          device.is_paired,
+                          device.protection_status,
+                          device.policy_profile_name
+                        )}
                       </td>
                       <td style={{ whiteSpace: "nowrap" }}>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
                       <td style={{ whiteSpace: "nowrap" }}>
@@ -398,9 +423,17 @@ export default function DevicesPage() {
                     </span>
                   </div>
                   <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
-                    {formatPlatform(device.platform)} · {device.last_check_in ? `Last seen ${formatRelative(device.last_check_in)}` : "Not connected yet"}
+                    {formatPlatform(device.platform)}
+                    {device.app_version ? ` · v${device.app_version}` : ""} ·{" "}
+                    {device.last_check_in ? `Last seen ${formatRelative(device.last_check_in)}` : "Not connected yet"}
                   </div>
-                  {renderProtectionBadges(device.platform, device.is_paired, device.protection_status, device.policy_profile_name)}
+                  {renderDeviceStatus(
+                    device.id,
+                    device.platform,
+                    device.is_paired,
+                    device.protection_status,
+                    device.policy_profile_name
+                  )}
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
                       Person:
