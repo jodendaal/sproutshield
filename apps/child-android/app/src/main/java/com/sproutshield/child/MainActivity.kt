@@ -58,6 +58,9 @@ class MainActivity : ComponentActivity() {
 
         val blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
         if (intent.action == InteractiveFeedback.ACTION) feedbackId = intent.data?.schemeSpecificPart
+        if (secureStorage.isPaired) {
+            SproutWorker.enqueueVersionCheckInIfNeeded(this)
+        }
 
         setContent {
             SproutShieldTheme {

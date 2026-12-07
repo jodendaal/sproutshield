@@ -68,6 +68,12 @@ class SecureStorage(context: Context) {
         get() = prefs.getBoolean(KEY_USE_MOCK, false)
         set(value) = prefs.edit().putBoolean(KEY_USE_MOCK, value).apply()
 
+    var lastCheckedInVersion: String?
+        get() = prefs.getString(KEY_LAST_CHECKED_IN_VERSION, null)
+        set(value) {
+            prefs.edit().putString(KEY_LAST_CHECKED_IN_VERSION, value).commit()
+        }
+
     val hasParentPin: Boolean
         get() = !prefs.getString(KEY_PARENT_PIN_HASH, null).isNullOrEmpty()
 
@@ -120,6 +126,7 @@ class SecureStorage(context: Context) {
         private const val KEY_FAMILY_ID = "family_id"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_USE_MOCK = "use_mock_backend"
+        private const val KEY_LAST_CHECKED_IN_VERSION = "last_checked_in_version"
         private const val KEY_PARENT_PIN_HASH = "parent_pin_hash"
 
         @Volatile

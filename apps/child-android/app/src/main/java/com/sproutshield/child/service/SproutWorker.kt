@@ -8,12 +8,17 @@ import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.model.toPolicy
+import com.sproutshield.child.data.repository.ApiException
 import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,9 +45,18 @@ class SproutWorker(
     private val screenTimeTracker = ScreenTimeTracker(context)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val checkInOnly = inputData.getBoolean(KEY_CHECK_IN_ONLY, false)
         if (!storage.isPaired) {
+            if (checkInOnly) {
+                Log.i(TAG, "Device not paired yet; skipping post-update check-in")
+                return@withContext Result.success()
+            }
             Log.i(TAG, "Device not paired yet; skipping sync")
             return@withContext Result.retry()
+        }
+
+        if (checkInOnly) {
+            return@withContext runPostUpdateCheckIn()
         }
 
         val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -115,6 +129,37 @@ class SproutWorker(
         Result.success()
     }
 
+    /**
+     * Immediately report the newly installed app version (and refresh in-memory policy)
+     * without deferring on lock or screen-off state.
+     */
+    private suspend fun runPostUpdateCheckIn(): Result {
+        val currentStamp = ChildRepository.currentVersionStamp()
+        if (storage.lastCheckedInVersion == currentStamp) {
+            return Result.success()
+        }
+
+        // Refresh in-memory policy (best-effort) since updating restarts the app process.
+        repository.syncPolicy().onSuccess { response ->
+            val policy = response.toPolicy()
+            PolicyCache.update(policy)
+            Log.i(TAG, "Post-update policy synced (version ${policy.version})")
+        }.onFailure {
+            Log.w(TAG, "Post-update policy sync failed (continuing to check-in)", it)
+        }
+
+        return repository.checkIn().fold(
+            onSuccess = {
+                Log.i(TAG, "Post-update check-in succeeded (v${BuildConfig.VERSION_NAME})")
+                Result.success()
+            },
+            onFailure = { error ->
+                Log.e(TAG, "Post-update check-in failed", error)
+                if (shouldRetryVersionCheckIn(error, runAttemptCount)) Result.retry() else Result.failure()
+            }
+        )
+    }
+
     private fun checkAccessibilityTamper() {
         val prefs = applicationContext.getSharedPreferences(
             SproutAccessibilityService.TAMPER_PREFS,
@@ -174,11 +219,30 @@ class SproutWorker(
     companion object {
         private const val TAG = "SproutWorker"
         private const val WORK_NAME = "sproutshield_periodic_sync"
+        private const val VERSION_CHECK_IN_WORK_NAME = "sproutshield_version_checkin"
+        private const val KEY_CHECK_IN_ONLY = "check_in_only"
+        private const val MAX_VERSION_CHECK_IN_ATTEMPTS = 5
         private const val PREFS_NAME = "sproutshield_worker_prefs"
         private const val KEY_LAST_IDLE_LOCATION_AT = "last_idle_location_at"
         private const val IDLE_LOCATION_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
 
-        /** Schedule the periodic sync if it is not already scheduled. */
+        internal fun shouldEnqueueVersionCheckIn(
+            isPaired: Boolean,
+            lastCheckedInVersion: String?,
+            currentVersionStamp: String
+        ): Boolean = isPaired && lastCheckedInVersion != currentVersionStamp
+
+        internal fun shouldRetryVersionCheckIn(error: Throwable?, attemptCount: Int): Boolean {
+            if (attemptCount >= MAX_VERSION_CHECK_IN_ATTEMPTS) return false
+            if (error is ApiException && error.statusCode in 400..499 &&
+                error.statusCode != 408 && error.statusCode != 429
+            ) {
+                return false
+            }
+            return true
+        }
+
+        /** Schedule the periodic sync and enqueue an immediate check-in if the app version changed. */
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -193,6 +257,36 @@ class SproutWorker(
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+
+            enqueueVersionCheckInIfNeeded(context)
+        }
+
+        /**
+         * Enqueue an immediate one-shot check-in when the installed version has not yet
+         * been reported to the backend (e.g. right after an APK update or initial pairing).
+         */
+        fun enqueueVersionCheckInIfNeeded(context: Context) {
+            val storage = SecureStorage.getInstance(context)
+            val currentStamp = ChildRepository.currentVersionStamp()
+            if (!shouldEnqueueVersionCheckIn(storage.isPaired, storage.lastCheckedInVersion, currentStamp)) {
+                return
+            }
+
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
+            val request = OneTimeWorkRequestBuilder<SproutWorker>()
+                .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_CHECK_IN_ONLY to true))
+                .addTag(VERSION_CHECK_IN_WORK_NAME)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                VERSION_CHECK_IN_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
                 request
             )
         }

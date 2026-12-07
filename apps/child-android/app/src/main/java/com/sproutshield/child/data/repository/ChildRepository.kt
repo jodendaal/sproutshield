@@ -117,8 +117,10 @@ class ChildRepository private constructor(context: Context) {
         val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
         try {
             val response = api.checkIn(deviceId, authHeader())
-            response.body()?.let { Result.success(it) }
-                ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            response.body()?.let {
+                storage.lastCheckedInVersion = currentVersionStamp()
+                Result.success(it)
+            } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
         } catch (e: Exception) {
             Log.e(TAG, "checkIn failed", e)
             Result.failure(e)
@@ -197,6 +199,11 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
+        fun currentVersionStamp(
+            versionName: String = BuildConfig.VERSION_NAME,
+            versionCode: Int = BuildConfig.VERSION_CODE
+        ): String = "$versionName#$versionCode"
+
         fun normalizeBaseUrl(rawUrl: String): String {
             var cleaned = rawUrl.trim().trimEnd('/')
             if (cleaned.isEmpty()) {
@@ -208,6 +215,13 @@ class ChildRepository private constructor(context: Context) {
                 cleaned = "http://$cleaned"
             }
             return cleaned
+        }
+
+        internal fun versionHeaderInterceptor(): okhttp3.Interceptor = okhttp3.Interceptor { chain ->
+            val req = chain.request().newBuilder()
+                .header("X-SproutShield-Version", BuildConfig.VERSION_NAME)
+                .build()
+            chain.proceed(req)
         }
 
         /**
@@ -224,12 +238,7 @@ class ChildRepository private constructor(context: Context) {
                 }
             }
             val client = OkHttpClient.Builder()
-                .addInterceptor { chain ->
-                    val req = chain.request().newBuilder()
-                        .header("X-SproutShield-Version", BuildConfig.VERSION_NAME)
-                        .build()
-                    chain.proceed(req)
-                }
+                .addInterceptor(versionHeaderInterceptor())
                 .addInterceptor(logging)
                 .build()
 

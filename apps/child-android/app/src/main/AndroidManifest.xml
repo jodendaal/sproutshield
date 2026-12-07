@@ -84,6 +84,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- Report new app version and reschedule sync immediately after APK update -->
+        <receiver
+            android:name=".service.AppUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- FileProvider for in-app APK updates -->
         <provider
             android:name="androidx.core.content.FileProvider"
