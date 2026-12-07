@@ -237,12 +237,7 @@ public partial class App : Application
                 var msg = JsonSerializer.Deserialize<WebBlockToastMessage>(line);
                 if (msg is null || string.IsNullOrWhiteSpace(msg.Domain))
                     return;
-                Dispatcher.InvokeAsync(() =>
-                    _notifyIcon?.ShowBalloonTip(
-                        4000,
-                        "Blocked by SproutShield",
-                        $"{msg.Domain} is blocked by your family policy.",
-                        ToolTipIcon.Warning));
+                WebBlockToastWindow.ShowToast(msg.Domain, msg.Reason);
             }
             catch
             {
@@ -264,15 +259,38 @@ public partial class App : Application
     {
         while (!ct.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
             try
             {
-                using var server = new NamedPipeServerStream(
-                    pipeName,
-                    PipeDirection.In,
-                    NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte,
-                    PipeOptions.Asynchronous);
+                server = LocalTrayPipe.CreateServerStream(pipeName);
                 await server.WaitForConnectionAsync(ct);
+
+                var connected = server;
+                server = null; // Ownership transferred to reader task so a fresh listener opens immediately.
+                _ = Task.Run(() => ReadAndDispatchPipeMessageAsync(connected, onMessage, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                server?.Dispose();
+                break;
+            }
+            catch
+            {
+                server?.Dispose();
+                await Task.Delay(250, ct);
+            }
+        }
+    }
+
+    private static async Task ReadAndDispatchPipeMessageAsync(
+        NamedPipeServerStream server,
+        Action<string> onMessage,
+        CancellationToken ct)
+    {
+        await using (server)
+        {
+            try
+            {
                 using var reader = new StreamReader(server, Encoding.UTF8);
                 var line = await reader.ReadLineAsync(ct);
                 if (!string.IsNullOrWhiteSpace(line))
@@ -280,11 +298,10 @@ public partial class App : Application
             }
             catch (OperationCanceledException)
             {
-                break;
             }
             catch
             {
-                await Task.Delay(250, ct);
+                // Ignore disconnected or malformed client stream.
             }
         }
     }

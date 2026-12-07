@@ -1,4 +1,9 @@
+using System.IO.Pipes;
 using System.Net;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
@@ -195,5 +200,48 @@ public class LocalDnsFilteringTests
 
         Assert.False(PairingUriParser.TryParse("https://example.com/pair?code=123456", out _));
         Assert.False(PairingUriParser.TryParse("sproutshield://pair?server=https://api.example.com", out _));
+    }
+
+    [Fact]
+    public async Task LocalTrayPipe_CreateServerStream_GrantsLocalSystem_And_RoundTripsToast()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var pipeName = "SproutShield.PipeTest." + Guid.NewGuid().ToString("N");
+        using var server = LocalTrayPipe.CreateServerStream(pipeName, maxNumberOfServerInstances: 1);
+
+        var security = server.GetAccessControl();
+        var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var rules = security.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier))
+            .Cast<PipeAccessRule>()
+            .ToList();
+        Assert.Contains(rules, r =>
+            r.IdentityReference.Equals(systemSid) &&
+            r.AccessControlType == AccessControlType.Allow &&
+            r.PipeAccessRights.HasFlag(PipeAccessRights.ReadWrite));
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var readTask = Task.Run(async () =>
+        {
+            await server.WaitForConnectionAsync(cts.Token);
+            using var reader = new StreamReader(server, Encoding.UTF8);
+            return await reader.ReadLineAsync(cts.Token);
+        }, cts.Token);
+
+        var sent = await LocalTrayPipe.TrySendBlockToastToPipeAsync(
+            pipeName,
+            "bbc.co.uk",
+            "blocked_domain:bbc.co.uk",
+            NullLogger.Instance,
+            cts.Token);
+        Assert.True(sent);
+
+        var line = await readTask;
+        Assert.NotNull(line);
+        var payload = JsonSerializer.Deserialize<WebBlockToastMessage>(line!);
+        Assert.NotNull(payload);
+        Assert.Equal("bbc.co.uk", payload!.Domain);
+        Assert.Equal("blocked_domain:bbc.co.uk", payload.Reason);
     }
 }

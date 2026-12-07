@@ -16,12 +16,14 @@ namespace SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisposable
 {
     private static readonly TimeSpan BlockAlertCooldown = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan BlockToastCooldown = TimeSpan.FromSeconds(5);
 
     private readonly IDnsUpstreamResolver _upstreamResolver;
     private readonly IAlertReporter? _alertReporter;
     private readonly HostsFileWebBlocker? _hostsCleanup;
     private readonly ILogger<LocalDnsProxyWebBlocker> _logger;
     private readonly ConcurrentDictionary<string, DateTime> _recentBlockAlerts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTime> _recentToastAlerts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lifecycleLock = new();
 
     private volatile DnsPolicyEvaluator _evaluator = DnsPolicyEvaluator.Compile(new Policy());
@@ -215,14 +217,20 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         if (string.IsNullOrEmpty(normalized))
             return;
 
+        if (!_recentToastAlerts.TryGetValue(normalized, out var lastToast) || now - lastToast >= BlockToastCooldown)
+        {
+            if (_recentToastAlerts.Count > 512)
+                _recentToastAlerts.Clear();
+            _recentToastAlerts[normalized] = now;
+            _ = LocalTrayPipe.TrySendBlockToastAsync(normalized, reason, _logger);
+        }
+
         if (_recentBlockAlerts.TryGetValue(normalized, out var last) && now - last < BlockAlertCooldown)
             return;
 
         if (_recentBlockAlerts.Count > 512)
             _recentBlockAlerts.Clear();
         _recentBlockAlerts[normalized] = now;
-
-        _ = LocalTrayPipe.TrySendBlockToastAsync(normalized, reason);
 
         if (_alertReporter is not null && !string.Equals(reason, "cloudflare_family", StringComparison.Ordinal))
         {

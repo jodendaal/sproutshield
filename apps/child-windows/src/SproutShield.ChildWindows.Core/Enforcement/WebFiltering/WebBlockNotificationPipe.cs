@@ -1,6 +1,10 @@
 using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 
@@ -16,16 +20,74 @@ public static class LocalTrayPipe
     public const string BlockToastPipeName = "SproutShield.WebBlockToast";
     public const string UriActivationPipeName = "SproutShield.TrayUriActivation";
 
-    public static async Task TrySendBlockToastAsync(string domain, string reason, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Creates an inbound pipe server stream that explicitly grants the LocalSystem service
+    /// (Session 0) write access alongside the interactive user and local administrators.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static NamedPipeServerStream CreateServerStream(
+        string pipeName,
+        int maxNumberOfServerInstances = NamedPipeServerStream.MaxAllowedServerInstances)
+    {
+        var security = new PipeSecurity();
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity.User is not null)
+        {
+            security.AddAccessRule(new PipeAccessRule(
+                identity.User,
+                PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+        }
+
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.ReadWrite,
+            AccessControlType.Allow));
+
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+
+        return NamedPipeServerStreamAcl.Create(
+            pipeName,
+            PipeDirection.In,
+            maxNumberOfServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous,
+            inBufferSize: 4096,
+            outBufferSize: 4096,
+            security);
+    }
+
+    public static Task TrySendBlockToastAsync(
+        string domain,
+        string reason,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default) =>
+        TrySendBlockToastToPipeAsync(BlockToastPipeName, domain, reason, logger, cancellationToken);
+
+    internal static async Task<bool> TrySendBlockToastToPipeAsync(
+        string pipeName,
+        string domain,
+        string reason,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
     {
         try
         {
             var payload = JsonSerializer.Serialize(new WebBlockToastMessage(domain, reason));
-            await TryWriteLineAsync(BlockToastPipeName, payload, timeoutMs: 120, cancellationToken);
+            return await TryWriteLineAsync(pipeName, payload, timeoutMs: 1000, cancellationToken);
         }
-        catch
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
-            // Tray may not be logged in; ignore cleanly
+            logger?.LogDebug("Timed out sending block toast for {Domain} (tray may not be signed in).", domain);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Failed to send block toast for {Domain} over local pipe.", domain);
+            return false;
         }
     }
 
@@ -33,7 +95,7 @@ public static class LocalTrayPipe
     {
         try
         {
-            return await TryWriteLineAsync(UriActivationPipeName, uri, timeoutMs: 500, cancellationToken);
+            return await TryWriteLineAsync(UriActivationPipeName, uri, timeoutMs: 1000, cancellationToken);
         }
         catch
         {
@@ -51,9 +113,8 @@ public static class LocalTrayPipe
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeoutMs);
         await client.ConnectAsync(timeoutCts.Token);
-        await using var writer = new StreamWriter(client, Encoding.UTF8, leaveOpen: true);
-        await writer.WriteLineAsync(line.AsMemory(), timeoutCts.Token);
-        await writer.FlushAsync(timeoutCts.Token);
+        var payload = Encoding.UTF8.GetBytes(line + "\n");
+        await client.WriteAsync(payload, timeoutCts.Token);
         return true;
     }
 }
