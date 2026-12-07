@@ -67,14 +67,18 @@ public partial class UsageWindow : Window
         new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E)),
     };
 
-    private static readonly Brush ActiveBg = new SolidColorBrush(Color.FromRgb(0x0F, 0x76, 0x6E));
-    private static readonly Brush InactiveBg = Brushes.White;
-    private static readonly Brush InactiveBorder = new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB));
+    private static readonly Brush ActiveBg = Brushes.White;
+    private static readonly Brush ActiveFg = new SolidColorBrush(Color.FromRgb(0x0F, 0x17, 0x2A));
+    private static readonly Brush ActiveBorder = new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1));
+    private static readonly Brush InactiveBg = Brushes.Transparent;
+    private static readonly Brush InactiveFg = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+    private static readonly Brush InactiveBorder = Brushes.Transparent;
 
     private readonly ISproutShieldApiClient _apiClient;
     private readonly ICredentialStore _credentialStore;
     private int _rangeDays = 1;
     private bool _blockedExpanded;
+    private IReadOnlyList<SproutShield.ChildWindows.Core.Models.AppUsageDaily>? _lastDailyItems;
 
     public UsageWindow(ISproutShieldApiClient apiClient, ICredentialStore credentialStore)
     {
@@ -83,6 +87,11 @@ public partial class UsageWindow : Window
         InitializeComponent();
         VersionRun.Text = SproutShieldApiClient.ClientVersion;
         UpdateRangeButtonStyles();
+        DailyBarCanvas.SizeChanged += (_, _) =>
+        {
+            if (_rangeDays > 1 && DailyUsageCard.Visibility == Visibility.Visible && _lastDailyItems is not null)
+                RenderDailyChart(_lastDailyItems);
+        };
         Closing += (_, e) =>
         {
             e.Cancel = true;
@@ -115,7 +124,9 @@ public partial class UsageWindow : Window
                 : new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Local).AddDays(-(_rangeDays - 1));
 
             var items = await _apiClient.GetUsageAsync(credentials.DeviceId, fromDate, now);
-            var dailyItems = await _apiClient.GetUsageDailyAsync(credentials.DeviceId, fromDate, now);
+            var dailyItems = _rangeDays > 1
+                ? await _apiClient.GetUsageDailyAsync(credentials.DeviceId, fromDate, now)
+                : new List<SproutShield.ChildWindows.Core.Models.AppUsageDaily>();
             var ordered = items
                 .Where(i => i.TotalSeconds > 0)
                 .OrderByDescending(i => i.TotalSeconds)
@@ -127,6 +138,8 @@ public partial class UsageWindow : Window
 
             if (ordered.Count == 0)
             {
+                _lastDailyItems = null;
+                DailyBarCanvas.Children.Clear();
                 CategoryCard.Visibility = Visibility.Collapsed;
                 DailyUsageCard.Visibility = Visibility.Collapsed;
                 UsageItemsControl.Visibility = Visibility.Collapsed;
@@ -153,8 +166,18 @@ public partial class UsageWindow : Window
 
                 RenderCategoryChart(ordered, totalSeconds);
                 CategoryCard.Visibility = Visibility.Visible;
-                RenderDailyChart(dailyItems);
-                DailyUsageCard.Visibility = Visibility.Visible;
+                if (_rangeDays > 1 && dailyItems.Any(d => d.TotalSeconds > 0))
+                {
+                    _lastDailyItems = dailyItems;
+                    DailyUsageCard.Visibility = Visibility.Visible;
+                    RenderDailyChart(dailyItems);
+                }
+                else
+                {
+                    _lastDailyItems = null;
+                    DailyBarCanvas.Children.Clear();
+                    DailyUsageCard.Visibility = Visibility.Collapsed;
+                }
                 EmptyStateText.Visibility = Visibility.Collapsed;
                 UsageItemsControl.Visibility = Visibility.Visible;
             }
@@ -186,8 +209,8 @@ public partial class UsageWindow : Window
     private static void SetRangeButtonStyle(System.Windows.Controls.Button button, bool active)
     {
         button.Background = active ? ActiveBg : InactiveBg;
-        button.Foreground = active ? Brushes.White : Brushes.Black;
-        button.BorderBrush = active ? ActiveBg : InactiveBorder;
+        button.Foreground = active ? ActiveFg : InactiveFg;
+        button.BorderBrush = active ? ActiveBorder : InactiveBorder;
     }
 
     private async void TodayButton_Click(object sender, RoutedEventArgs e)

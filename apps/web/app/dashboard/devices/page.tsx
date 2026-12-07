@@ -531,7 +531,8 @@ export default function DevicesPage() {
           style={{
             position: "fixed",
             inset: 0,
-            backgroundColor: "rgba(0,0,0,0.4)",
+            backgroundColor: "rgba(15, 23, 42, 0.45)",
+            backdropFilter: "blur(2px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -545,8 +546,8 @@ export default function DevicesPage() {
           aria-modal="true"
           aria-labelledby="pair-device-title"
         >
-          <div className="card" style={{ width: "100%", maxWidth: 440, maxHeight: "90vh", overflowY: "auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+          <div className={`card pair-modal-card${code ? " has-code" : ""}`}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.35rem" }}>
               <h2 id="pair-device-title" style={{ margin: 0 }}>Quick pair a device</h2>
               <button
                 onClick={closeModal}
@@ -556,70 +557,74 @@ export default function DevicesPage() {
                 ✕
               </button>
             </div>
-            <p style={{ marginTop: 0, marginBottom: "0.9rem", color: "var(--muted)", fontSize: "0.85rem" }}>
+            <p style={{ marginTop: 0, marginBottom: "1rem", color: "var(--muted)", fontSize: "0.85rem" }}>
               You&apos;ll get an 8-character code and QR code to enter into the SproutShield app on their phone or PC.
             </p>
 
-            <form onSubmit={generateCode}>
-              <div className="form-group">
-                <label htmlFor="deviceName">Device name</label>
-                <input
-                  id="deviceName"
-                  type="text"
-                  required
-                  value={deviceName}
-                  onChange={(e) => setDeviceName(e.target.value)}
-                  placeholder="e.g. Leo's phone or Gran's laptop"
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="platform">Device type</label>
-                <select id="platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
-                  <option value="android">Android Phone / Tablet</option>
-                  <option value="windows">Windows PC</option>
-                </select>
-              </div>
-              {children.length > 0 && (
-                <div className="form-group">
-                  <label htmlFor="pairChild">Who uses this device? (optional)</label>
-                  <select id="pairChild" value={childUserId} onChange={(e) => setChildUserId(e.target.value)}>
-                    <option value="">Unassigned</option>
-                    {children.map((child) => (
-                      <option key={child.user_id} value={child.user_id}>
-                        {child.name}
-                      </option>
-                    ))}
-                  </select>
+            <div className={`pair-modal-body${code ? " has-code" : ""}`}>
+              <form onSubmit={generateCode} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+                <div>
+                  <div className="form-group">
+                    <label htmlFor="deviceName">Device name</label>
+                    <input
+                      id="deviceName"
+                      type="text"
+                      required
+                      value={deviceName}
+                      onChange={(e) => setDeviceName(e.target.value)}
+                      placeholder="e.g. Leo's phone or Gran's laptop"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="platform">Device type</label>
+                    <select id="platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+                      <option value="android">Android Phone / Tablet</option>
+                      <option value="windows">Windows PC</option>
+                    </select>
+                  </div>
+                  {children.length > 0 && (
+                    <div className="form-group">
+                      <label htmlFor="pairChild">Who uses this device? (optional)</label>
+                      <select id="pairChild" value={childUserId} onChange={(e) => setChildUserId(e.target.value)}>
+                        <option value="">Unassigned</option>
+                        {children.map((child) => (
+                          <option key={child.user_id} value={child.user_id}>
+                            {child.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {profiles.length > 0 && (
+                    <div className="form-group">
+                      <label htmlFor="pairProfile">Shared Safety Profile (optional)</label>
+                      <select
+                        id="pairProfile"
+                        value={policyProfileId}
+                        onChange={(e) => setPolicyProfileId(e.target.value)}
+                      >
+                        <option value="">Automatic for this person (recommended)</option>
+                        {profiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
-              )}
-              {profiles.length > 0 && (
-                <div className="form-group">
-                  <label htmlFor="pairProfile">Shared Safety Profile (optional)</label>
-                  <select
-                    id="pairProfile"
-                    value={policyProfileId}
-                    onChange={(e) => setPolicyProfileId(e.target.value)}
-                  >
-                    <option value="">Automatic for this person (recommended)</option>
-                    {profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem", marginTop: "0.75rem" }}>
+                  <button type="button" className="secondary" onClick={closeModal}>
+                    {code ? "Done" : "Cancel"}
+                  </button>
+                  <button type="submit" disabled={creating}>
+                    {creating ? "Generating…" : code ? "Generate new code" : "Generate pairing code"}
+                  </button>
                 </div>
-              )}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem", marginTop: "0.5rem" }}>
-                <button type="button" className="secondary" onClick={closeModal}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={creating}>
-                  {creating ? "Generating…" : "Generate pairing code"}
-                </button>
-              </div>
-            </form>
+              </form>
 
-            {code && <PairingInstructionsCard code={code} deviceName={deviceName} platform={platform} />}
+              {code && <PairingInstructionsCard code={code} deviceName={deviceName} platform={platform} embedded />}
+            </div>
           </div>
         </div>
       )}

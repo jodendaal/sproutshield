@@ -36,6 +36,9 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     private bool _isUpdateBusy;
     private string _updateStatus = string.Empty;
     private UpdateManifest? _availableUpdate;
+    private bool _showPairingForm = true;
+    private bool _showServerEditor;
+    private bool _showDiagnostics;
 
     public PairingViewModel(
         ISproutShieldApiClient apiClient,
@@ -63,6 +66,21 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         OpenDebugLogCommand = new RelayCommand(_ =>
         {
             App.ShowDebugWindow(requirePin: false);
+            return Task.CompletedTask;
+        });
+        TogglePairingFormCommand = new RelayCommand(_ =>
+        {
+            ShowPairingForm = !ShowPairingForm;
+            return Task.CompletedTask;
+        });
+        ToggleServerEditorCommand = new RelayCommand(_ =>
+        {
+            ShowServerEditor = !ShowServerEditor;
+            return Task.CompletedTask;
+        });
+        ToggleDiagnosticsCommand = new RelayCommand(_ =>
+        {
+            ShowDiagnostics = !ShowDiagnostics;
             return Task.CompletedTask;
         });
         SetParentPinCommand = new RelayCommand(_ =>
@@ -94,6 +112,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
 
     public bool HasParentPin => _settingsStore.HasParentPin();
     public string ParentPinButtonText => HasParentPin ? "Change parent PIN" : "Set parent PIN";
+    public string ParentPinPillText => HasParentPin ? "Set" : "Recommended";
+    public string TopLockButtonText => HasParentPin ? "Lock" : "Set PIN";
     public string ParentPinStatusText => HasParentPin
         ? "PIN lock enabled — required to open settings, debug logs, or exit from the tray."
         : "No PIN set — anyone on this PC can open settings from the system tray.";
@@ -102,6 +122,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasParentPin)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentPinButtonText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentPinPillText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TopLockButtonText)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentPinStatusText)));
         ((RelayCommand)ClearParentPinCommand).RaiseCanExecuteChanged();
     }
@@ -127,8 +149,17 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public string UpdateStatus
     {
         get => _updateStatus;
-        private set => SetProperty(ref _updateStatus, value);
+        private set
+        {
+            if (SetProperty(ref _updateStatus, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UpdateSubtitleText)));
+            }
+        }
     }
+
+    public string UpdateSubtitleText =>
+        string.IsNullOrWhiteSpace(UpdateStatus) ? $"Installed version {VersionText}" : UpdateStatus;
 
     public bool IsUpdateBusy
     {
@@ -144,12 +175,18 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     }
 
     public bool HasAvailableUpdate => _availableUpdate is { UpdateAvailable: true };
+    public bool IsUpdateRequired => _availableUpdate is { UpdateAvailable: true, Required: true };
+    public string UpdateBannerTitle => IsUpdateRequired
+        ? $"Required update: v{_availableUpdate?.LatestVersion}"
+        : $"Update available: v{_availableUpdate?.LatestVersion}";
     public string InstallUpdateButtonText => $"Download & install v{_availableUpdate?.LatestVersion}";
 
     private void SetAvailableUpdate(UpdateManifest? manifest)
     {
         _availableUpdate = manifest;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasAvailableUpdate)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUpdateRequired)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UpdateBannerTitle)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InstallUpdateButtonText)));
         ((RelayCommand)InstallUpdateCommand).RaiseCanExecuteChanged();
     }
@@ -193,8 +230,16 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public string StatusMessage
     {
         get => _statusMessage;
-        set => SetProperty(ref _statusMessage, value);
+        set
+        {
+            if (SetProperty(ref _statusMessage, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasStatusMessage)));
+            }
+        }
     }
+
+    public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
 
     public string TestText
     {
@@ -205,7 +250,33 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public string AnalysisResult
     {
         get => _analysisResult;
-        set => SetProperty(ref _analysisResult, value);
+        set
+        {
+            if (SetProperty(ref _analysisResult, value))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasAnalysisResult)));
+            }
+        }
+    }
+
+    public bool HasAnalysisResult => !string.IsNullOrWhiteSpace(AnalysisResult);
+
+    public bool ShowPairingForm
+    {
+        get => _showPairingForm;
+        set => SetProperty(ref _showPairingForm, value);
+    }
+
+    public bool ShowServerEditor
+    {
+        get => _showServerEditor;
+        set => SetProperty(ref _showServerEditor, value);
+    }
+
+    public bool ShowDiagnostics
+    {
+        get => _showDiagnostics;
+        set => SetProperty(ref _showDiagnostics, value);
     }
 
     public bool IsBusy
@@ -234,6 +305,9 @@ public sealed class PairingViewModel : INotifyPropertyChanged
     public ICommand OpenDebugLogCommand { get; }
     public ICommand SetParentPinCommand { get; }
     public ICommand ClearParentPinCommand { get; }
+    public ICommand TogglePairingFormCommand { get; }
+    public ICommand ToggleServerEditorCommand { get; }
+    public ICommand ToggleDiagnosticsCommand { get; }
 
     private async Task CheckForUpdatesAsync()
     {
@@ -306,12 +380,14 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         {
             _apiClient.SetAccessToken(credentials.AccessToken);
             IsPaired = true;
+            ShowPairingForm = false;
             PairedDeviceId = credentials.DeviceId;
             StatusMessage = $"Paired as {credentials.DeviceId}";
         }
         else
         {
             IsPaired = false;
+            ShowPairingForm = true;
             PairedDeviceId = string.Empty;
             StatusMessage = "Not paired. Enter a pairing code from the parent dashboard.";
         }
@@ -363,6 +439,7 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         if (!string.IsNullOrWhiteSpace(parsed.ServerUrl))
             ServerUrl = parsed.ServerUrl;
         PairingCode = parsed.Code;
+        ShowPairingForm = true;
         StatusMessage = "Pairing link loaded. Review device name and click Pair device.";
         return true;
     }
@@ -399,6 +476,7 @@ public sealed class PairingViewModel : INotifyPropertyChanged
 
             _apiClient.SetAccessToken(result.AccessToken);
             IsPaired = true;
+            ShowPairingForm = false;
             PairedDeviceId = result.DeviceId;
 
             if (!HasParentPin && PromptRequiredPin is not null)
@@ -433,6 +511,7 @@ public sealed class PairingViewModel : INotifyPropertyChanged
             await _credentialStore.ClearAsync();
             SproutShield.ChildWindows.Core.Enforcement.WebFiltering.BlockedSiteTracker.ClearSharedStore();
             IsPaired = false;
+            ShowPairingForm = true;
             PairedDeviceId = string.Empty;
             StatusMessage = "Unpaired. Local credentials removed.";
         }

@@ -374,3 +374,40 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+.pair-modal-card {
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  border-radius: 1rem;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.16), 0 8px 10px -6px rgba(15, 23, 42, 0.08);
+  transition: max-width 0.18s ease;
+}
+
+.pair-modal-card.has-code {
+  max-width: 820px;
+}
+
+.pair-modal-card .form-group {
+  margin-bottom: 0.75rem;
+}
+
+.pair-modal-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+.pair-modal-body.has-code {
+  grid-template-columns: minmax(270px, 1fr) minmax(300px, 1.08fr);
+  gap: 1.4rem;
+}
+
+@media (max-width: 720px) {
+  .pair-modal-body.has-code {
+    grid-template-columns: 1fr;
+  }
+}
