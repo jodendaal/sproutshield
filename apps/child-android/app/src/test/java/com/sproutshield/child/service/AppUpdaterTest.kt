@@ -8,17 +8,22 @@ import java.io.File
 
 class AppUpdaterTest {
 
+    private fun manifest(downloadUrl: String?, sha256: String?) = UpdateManifestDto(
+        platform = "android",
+        latestVersion = "0.1.94",
+        minSupportedVersion = "0.1.0",
+        updateAvailable = true,
+        required = false,
+        downloadUrl = downloadUrl,
+        sha256 = sha256
+    )
+
     @Test
     fun `validateManifest accepts HTTPS URL and 64-char hex SHA-256`() {
         val sha = "A".repeat(64)
-        val manifest = UpdateManifestDto(
-            latestVersion = "0.1.94",
-            updateAvailable = true,
-            downloadUrl = "https://sproutshield.org/releases/app.apk",
-            sha256 = "  $sha  "
+        val (url, normalizedSha) = AppUpdater.validateManifest(
+            manifest(downloadUrl = "https://sproutshield.org/releases/app.apk", sha256 = "  $sha  ")
         )
-
-        val (url, normalizedSha) = AppUpdater.validateManifest(manifest)
         assertEquals("https://sproutshield.org/releases/app.apk", url)
         assertEquals("a".repeat(64), normalizedSha)
     }
@@ -26,19 +31,13 @@ class AppUpdaterTest {
     @Test
     fun `validateManifest rejects missing URL, insecure HTTP, or invalid SHA-256`() {
         assertThrows(IllegalArgumentException::class.java) {
-            AppUpdater.validateManifest(
-                UpdateManifestDto(latestVersion = "0.1.94", updateAvailable = true, downloadUrl = null, sha256 = "a".repeat(64))
-            )
+            AppUpdater.validateManifest(manifest(downloadUrl = null, sha256 = "a".repeat(64)))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            AppUpdater.validateManifest(
-                UpdateManifestDto(latestVersion = "0.1.94", updateAvailable = true, downloadUrl = "http://example.com/app.apk", sha256 = "a".repeat(64))
-            )
+            AppUpdater.validateManifest(manifest(downloadUrl = "http://example.com/app.apk", sha256 = "a".repeat(64)))
         }
         assertThrows(IllegalArgumentException::class.java) {
-            AppUpdater.validateManifest(
-                UpdateManifestDto(latestVersion = "0.1.94", updateAvailable = true, downloadUrl = "https://example.com/app.apk", sha256 = "not-valid-hex")
-            )
+            AppUpdater.validateManifest(manifest(downloadUrl = "https://example.com/app.apk", sha256 = "not-valid-hex"))
         }
     }
 
