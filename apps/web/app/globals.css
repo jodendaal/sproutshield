@@ -469,7 +469,9 @@ input[type="range"] {
   box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.08);
 }
 
-.dropdown-item {
+.dropdown-item,
+button.dropdown-item,
+a.dropdown-item {
   width: 100%;
   display: flex;
   align-items: center;
@@ -487,16 +489,21 @@ input[type="range"] {
   cursor: pointer;
 }
 
-.dropdown-item:hover {
+.dropdown-item:hover,
+button.dropdown-item:hover,
+a.dropdown-item:hover {
   background: #f1f5f9;
   color: var(--text);
 }
 
-.dropdown-item.danger {
+.dropdown-item.danger,
+button.dropdown-item.danger {
+  background: transparent;
   color: var(--danger);
 }
 
-.dropdown-item.danger:hover {
+.dropdown-item.danger:hover,
+button.dropdown-item.danger:hover {
   background: #fef2f2;
   color: #b91c1c;
 }
@@ -505,4 +512,110 @@ input[type="range"] {
   height: 1px;
   background: #f1f5f9;
   margin: 0.3rem 0.25rem;
+}
+
+button.ghost-danger,
+.button.ghost-danger {
+  background: white;
+  color: var(--danger);
+  border: 1px solid var(--border);
+}
+
+button.ghost-danger:hover,
+.button.ghost-danger:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.schedule-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 0.65rem;
+  background: white;
+  overflow: hidden;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.schedule-card.disabled {
+  border-left-color: #cbd5e1;
+  opacity: 0.72;
+}
+
+.schedule-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  flex-wrap: wrap;
+}
+
+.schedule-mode-grid {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+}
+
+button.schedule-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 0.25rem;
+  padding: 0.75rem 0.85rem;
+  border: 1.5px solid var(--border);
+  border-radius: 0.55rem;
+  background: white;
+  color: var(--text);
+  font-weight: 400;
+}
+
+button.schedule-mode-card:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+button.schedule-mode-card.active {
+  background: #f0fdfa;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.toggle-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  padding: 2px;
+  border: 0;
+  background: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.toggle-switch:hover {
+  background: #94a3b8;
+}
+
+.toggle-switch.on {
+  background: var(--primary);
+  justify-content: flex-end;
+}
+
+.toggle-switch.on:hover {
+  background: var(--primary-dark);
+}
+
+.toggle-switch-knob {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: white;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
 }
