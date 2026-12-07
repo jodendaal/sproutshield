@@ -13,7 +13,7 @@ namespace SproutShield.ChildWindows.Core.ML;
 public sealed class UiAutomationTextSource : IScreenTextSource
 {
     private const int MaxTreeDepth = 35;
-    private const int MaxVisitedElements = 1500;
+    private const int MaxVisitedElements = 600;
     private const int MaxBackgroundWindows = 3;
     private const int MinWindowWidth = 150;
     private const int MinWindowHeight = 100;
@@ -95,6 +95,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
 
     private int _maxTextLength = 2000;
     private volatile IReadOnlyCollection<string> _extraBackgroundSources = Array.Empty<string>();
+    private volatile Func<string, bool>? _sourceFilter;
 
     public int MaxTextLength
     {
@@ -108,14 +109,21 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         set => _extraBackgroundSources = value ?? Array.Empty<string>();
     }
 
+    public Func<string, bool>? SourceFilter
+    {
+        get => _sourceFilter;
+        set => _sourceFilter = value;
+    }
+
     public Task<TextSnapshot?> CaptureAsync(CancellationToken cancellationToken = default)
     {
         if (!OperatingSystem.IsWindows())
             return Task.FromResult<TextSnapshot?>(null);
 
         var maxLength = _maxTextLength;
+        var sourceFilter = _sourceFilter;
 
-        return Task.Run(() => CaptureForegroundInternal(maxLength, cancellationToken), cancellationToken);
+        return Task.Run(() => CaptureForegroundInternal(maxLength, sourceFilter, cancellationToken), cancellationToken);
     }
 
     public Task<IReadOnlyList<TextSnapshot>> CaptureVisibleAsync(CancellationToken cancellationToken = default)
@@ -125,17 +133,18 @@ public sealed class UiAutomationTextSource : IScreenTextSource
 
         var maxLength = _maxTextLength;
         var extraSources = _extraBackgroundSources;
+        var sourceFilter = _sourceFilter;
 
         return Task.Run<IReadOnlyList<TextSnapshot>>(() =>
         {
             var results = new List<TextSnapshot>();
             var foregroundHwnd = GetForegroundWindow();
 
-            var fgSnapshot = CaptureForegroundInternal(maxLength, cancellationToken);
+            var fgSnapshot = CaptureForegroundInternal(maxLength, sourceFilter, cancellationToken);
             if (fgSnapshot is not null)
                 results.Add(fgSnapshot);
 
-            var backgroundWindows = EnumerateVisibleBackgroundWindows(foregroundHwnd, extraSources, MaxBackgroundWindows);
+            var backgroundWindows = EnumerateVisibleBackgroundWindows(foregroundHwnd, extraSources, sourceFilter, MaxBackgroundWindows);
             foreach (var (hwnd, processName) in backgroundWindows)
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -167,17 +176,40 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         return false;
     }
 
-    private static TextSnapshot? CaptureForegroundInternal(int maxLength, CancellationToken cancellationToken)
+    private static TextSnapshot? CaptureForegroundInternal(
+        int maxLength,
+        Func<string, bool>? sourceFilter,
+        CancellationToken cancellationToken)
     {
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            var foregroundHwnd = GetForegroundWindow();
+            if (foregroundHwnd != IntPtr.Zero)
+            {
+                _ = GetWindowThreadProcessId(foregroundHwnd, out var fgPid);
+                if (fgPid != 0)
+                {
+                    var fgName = ResolveProcessName((int)fgPid);
+                    if (string.Equals(fgName, "SproutShield.ChildWindows.Tray", StringComparison.OrdinalIgnoreCase) ||
+                        (sourceFilter is not null && !sourceFilter(fgName)))
+                    {
+                        return null;
+                    }
+                }
+            }
 
             var (root, processId) = GetCaptureRoot();
             if (root is null)
                 return null;
 
             var processName = ResolveProcessName(processId);
+            if (string.Equals(processName, "SproutShield.ChildWindows.Tray", StringComparison.OrdinalIgnoreCase) ||
+                (sourceFilter is not null && !sourceFilter(processName)))
+            {
+                return null;
+            }
             var sb = new StringBuilder();
             var seenLines = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var visited = 0;
@@ -265,30 +297,76 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     {
         try
         {
-            var edits = root.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
-
-            foreach (AutomationElement edit in edits)
-            {
-                try
-                {
-                    if (edit.TryGetCurrentPattern(ValuePattern.Pattern, out var obj) && obj is ValuePattern vp)
-                    {
-                        var domain = ParseDomainOnly(vp.Current.Value);
-                        if (domain is not null)
-                            return domain;
-                    }
-                }
-                catch
-                {
-                    // Ignore inaccessible edit controls.
-                }
-            }
+            var visited = 0;
+            return FindAddressBarDomain(root, depth: 0, ref visited);
         }
         catch
         {
             // Ignore UIA traversal errors.
+        }
+
+        return null;
+    }
+
+    private static string? FindAddressBarDomain(AutomationElement element, int depth, ref int visited)
+    {
+        if (depth > 6 || visited >= 80)
+            return null;
+
+        visited++;
+        ControlType? controlType;
+        try
+        {
+            controlType = element.Current.ControlType;
+            if (controlType == ControlType.Document)
+                return null;
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (controlType == ControlType.Edit)
+        {
+            try
+            {
+                if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var obj) && obj is ValuePattern vp)
+                {
+                    var domain = ParseDomainOnly(vp.Current.Value);
+                    if (domain is not null)
+                        return domain;
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible edit controls.
+            }
+        }
+
+        var walker = TreeWalker.ControlViewWalker;
+        AutomationElement? child;
+        try
+        {
+            child = walker.GetFirstChild(element);
+        }
+        catch
+        {
+            return null;
+        }
+
+        while (child is not null && visited < 80)
+        {
+            var domain = FindAddressBarDomain(child, depth + 1, ref visited);
+            if (domain is not null)
+                return domain;
+            try
+            {
+                child = walker.GetNextSibling(child);
+            }
+            catch
+            {
+                break;
+            }
         }
 
         return null;
@@ -321,6 +399,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     private static List<(IntPtr Hwnd, string ProcessName)> EnumerateVisibleBackgroundWindows(
         IntPtr foregroundHwnd,
         IReadOnlyCollection<string> extraSources,
+        Func<string, bool>? sourceFilter,
         int maxCount)
     {
         var candidates = new List<(IntPtr Hwnd, string ProcessName)>();
@@ -354,6 +433,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
                 {
                     var processName = ResolveProcessName((int)pid);
                     if (ShouldScanBackgroundProcess(processName, extraSources) &&
+                        (sourceFilter is null || sourceFilter(processName)) &&
                         HasVisibleArea(rect, occluders) &&
                         seenProcesses.Add(processName))
                     {

@@ -80,10 +80,12 @@ internal fun FeedbackSettings(
     val scope = rememberCoroutineScope()
     val revision by InteractiveFeedback.revision.collectAsState()
     val entries = remember(revision) { storage.feedbackEntries }
-    val enabled = storage.feedbackEnabled
+    val enabled = remember(revision) { storage.feedbackEnabled }
+    val autoLogEnabled = remember(revision) { storage.llmAutoFeedbackEnabled }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var inbox by remember { mutableStateOf(false) }
     var confirmEnable by remember { mutableStateOf(false) }
+    var confirmEnableAutoLog by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
 
@@ -131,7 +133,27 @@ internal fun FeedbackSettings(
             iconTone = if (enabled) StatusTone.Primary else StatusTone.Neutral
         )
 
-        if (enabled || entries.isNotEmpty()) {
+        SproutRowDivider()
+        SproutSwitchRow(
+            title = "Auto-log AI verdicts for training",
+            subtitle = if (autoLogEnabled) {
+                "Auto-labeling AI-reviewed checks (${entries.count { it.FeedbackTag != null }} rated)"
+            } else {
+                "Save AI second-opinion labels (alerts & false alarms) locally"
+            },
+            checked = autoLogEnabled,
+            onCheckedChange = { wantEnabled ->
+                if (!wantEnabled) {
+                    authorizeToggle { InteractiveFeedback.setLlmAutoLogEnabled(context, false) }
+                } else {
+                    confirmEnableAutoLog = true
+                }
+            },
+            iconRes = R.drawable.ic_sliders,
+            iconTone = if (autoLogEnabled) StatusTone.Primary else StatusTone.Neutral
+        )
+
+        if (enabled || autoLogEnabled || entries.isNotEmpty()) {
             SproutRowDivider()
             SproutSettingsRow(
                 title = "Review captured alerts",
@@ -252,6 +274,31 @@ internal fun FeedbackSettings(
         )
     }
 
+    if (confirmEnableAutoLog) {
+        AlertDialog(
+            onDismissRequest = { confirmEnableAutoLog = false },
+            title = { Text("Enable AI training feedback?") },
+            text = {
+                Text(
+                    "When Extra AI second-opinion check evaluates text, save up to 512 characters and the AI's verdict " +
+                        "(true positive, wrong category, or suppressed false positive) in encrypted local storage without notifications. " +
+                        "Export via Parent Settings as feedback.jsonl for model training."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    authorizeToggle { InteractiveFeedback.setLlmAutoLogEnabled(context, true) }
+                    confirmEnableAutoLog = false
+                }) {
+                    Text("Enable", color = SproutPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEnableAutoLog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     val secure = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
     if (inbox && selected == null) {
         AlertDialog(
@@ -318,7 +365,7 @@ internal fun FeedbackSettings(
 
     val entry = entries.find { it.Id == selected }
     if (entry != null) {
-        FeedbackRatingDialog(entry, enabled) { selected = null }
+        FeedbackRatingDialog(entry, enabled || autoLogEnabled) { selected = null }
     } else if (selected != null) {
         LaunchedEffect(selected) { selected = null }
     }

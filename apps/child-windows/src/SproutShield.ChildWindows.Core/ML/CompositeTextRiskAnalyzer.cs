@@ -11,7 +11,12 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
 {
     private const float RiskDominanceMargin = 0.12f;
 
+    private const int ChunkCacheCapacity = 256;
+
     private readonly IReadOnlyList<ITextRiskAnalyzer> _analyzers;
+    private readonly object _cacheLock = new();
+    private readonly Dictionary<string, LinkedListNode<(string Key, RiskResult? Result)>> _chunkCache = new(StringComparer.Ordinal);
+    private readonly LinkedList<(string Key, RiskResult? Result)> _chunkLru = new();
     private float _minRisk = LighthouseConfig.DefaultMinRisk;
     private float? _alertThreshold;
     private IReadOnlyDictionary<string, CategoryRiskSetting>? _categorySettings;
@@ -30,9 +35,13 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         get => _minRisk;
         set
         {
-            _minRisk = Math.Clamp(value, 0f, 1f);
+            var clamped = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(_minRisk - clamped) < 1e-6f)
+                return;
+            _minRisk = clamped;
             foreach (var analyzer in _analyzers)
                 analyzer.MinRisk = _minRisk;
+            ClearChunkCache();
         }
     }
 
@@ -45,12 +54,16 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         get => _alertThreshold;
         set
         {
-            _alertThreshold = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
+            float? clamped = value is { } v ? Math.Clamp(v, 0f, 1f) : null;
+            if (_alertThreshold == clamped)
+                return;
+            _alertThreshold = clamped;
             foreach (var analyzer in _analyzers)
             {
                 if (analyzer is TextRiskAnalyzer tra)
                     tra.DefaultThreshold = _alertThreshold;
             }
+            ClearChunkCache();
         }
     }
 
@@ -65,6 +78,16 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 if (analyzer is TextRiskAnalyzer tra)
                     tra.CategorySettings = value;
             }
+            ClearChunkCache();
+        }
+    }
+
+    private void ClearChunkCache()
+    {
+        lock (_cacheLock)
+        {
+            _chunkCache.Clear();
+            _chunkLru.Clear();
         }
     }
 
@@ -90,19 +113,66 @@ public sealed class CompositeTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
 
         foreach (var chunk in chunks)
         {
-            foreach (var analyzer in _analyzers)
+            RiskResult? chunkBest;
+            bool cacheHit;
+            lock (_cacheLock)
             {
-                var result = analyzer.Analyze(chunk);
-                if (result is null)
-                    continue;
-
-                if (!IsCategoryEnabled(result.Category))
-                    continue;
-
-                totalMs += result.Ms;
-                if (best is null || IsHigherPriority(result, best))
-                    best = result;
+                if (_chunkCache.TryGetValue(chunk, out var node))
+                {
+                    _chunkLru.Remove(node);
+                    _chunkLru.AddFirst(node);
+                    chunkBest = node.Value.Result;
+                    cacheHit = true;
+                }
+                else
+                {
+                    chunkBest = null;
+                    cacheHit = false;
+                }
             }
+
+            if (!cacheHit)
+            {
+                long chunkMs = 0;
+                foreach (var analyzer in _analyzers)
+                {
+                    var result = analyzer.Analyze(chunk);
+                    if (result is null)
+                        continue;
+
+                    if (!IsCategoryEnabled(result.Category))
+                        continue;
+
+                    chunkMs += result.Ms;
+                    if (chunkBest is null || IsHigherPriority(result, chunkBest))
+                        chunkBest = result;
+                }
+
+                if (chunkBest is not null)
+                    chunkBest = chunkBest with { Ms = chunkMs };
+
+                lock (_cacheLock)
+                {
+                    if (!_chunkCache.ContainsKey(chunk))
+                    {
+                        var node = new LinkedListNode<(string Key, RiskResult? Result)>((chunk, chunkBest));
+                        _chunkLru.AddFirst(node);
+                        _chunkCache[chunk] = node;
+                        if (_chunkLru.Count > ChunkCacheCapacity && _chunkLru.Last is { } oldest)
+                        {
+                            _chunkLru.RemoveLast();
+                            _chunkCache.Remove(oldest.Value.Key);
+                        }
+                    }
+                }
+            }
+
+            if (chunkBest is null)
+                continue;
+
+            totalMs += chunkBest.Ms;
+            if (best is null || IsHigherPriority(chunkBest, best))
+                best = chunkBest;
         }
 
         return best is null ? null : best with { Ms = totalMs };

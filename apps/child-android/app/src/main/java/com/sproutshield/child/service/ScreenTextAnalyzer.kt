@@ -52,6 +52,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
     @Volatile
     private var lastAnalyzedAt = 0L
+    @Volatile
+    private var lastScreenOnSyncAt = 0L
     private var lastScamWarningAt = 0L
     private var lastScamWarningFingerprint: String? = null
     @Volatile
@@ -63,7 +65,20 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> screenOn = false
-                Intent.ACTION_SCREEN_ON -> screenOn = true
+                Intent.ACTION_SCREEN_ON -> {
+                    screenOn = true
+                    val now = System.currentTimeMillis()
+                    if (com.sproutshield.child.data.local.SecureStorage.getInstance(this@ScreenTextAnalyzer.context).isPaired &&
+                        now - lastScreenOnSyncAt >= 30_000L
+                    ) {
+                        lastScreenOnSyncAt = now
+                        scope.launch(Dispatchers.IO) {
+                            repository.syncPolicy().onSuccess { response ->
+                                PolicyCache.persistAndUpdate(this@ScreenTextAnalyzer.context, response)
+                            }
+                        }
+                    }
+                }
                 Intent.ACTION_BATTERY_LOW -> lowBattery = true
                 Intent.ACTION_BATTERY_OKAY -> lowBattery = false
                 Intent.ACTION_BATTERY_CHANGED -> {
@@ -180,6 +195,16 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
                             if (triage != null && triage.triaged) {
                                 triageGate.record(packageName, fingerprint, triage.alertCreated, nowMs)
+                                InteractiveFeedback.captureLlmVerdict(
+                                    context = context,
+                                    localCategory = result.category,
+                                    localSeverity = result.severity,
+                                    text = windowResult.windowText,
+                                    alertCreated = triage.alertCreated,
+                                    llmCategory = triage.category,
+                                    llmSeverity = triage.severity,
+                                    alertId = triage.alertId
+                                )
                                 if (triage.alertCreated &&
                                     settings.showScamWarningBanner &&
                                     triage.category.equals("scams", ignoreCase = true) &&

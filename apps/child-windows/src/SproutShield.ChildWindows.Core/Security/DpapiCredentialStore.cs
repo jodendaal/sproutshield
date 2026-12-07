@@ -17,6 +17,10 @@ public sealed class DpapiCredentialStore : ICredentialStore
 {
     private readonly string _filePath;
     private readonly ILogger<DpapiCredentialStore>? _logger;
+    private readonly object _cacheLock = new();
+    private CredentialSet? _cached;
+    private DateTime _cachedWriteUtc;
+    private bool _cachedExists;
 
     public DpapiCredentialStore(string filePath, ILogger<DpapiCredentialStore>? logger = null)
     {
@@ -43,6 +47,12 @@ public sealed class DpapiCredentialStore : ICredentialStore
         var tmpPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
         await File.WriteAllBytesAsync(tmpPath, encrypted, cancellationToken);
         File.Move(tmpPath, _filePath, overwrite: true);
+        lock (_cacheLock)
+        {
+            _cached = credentials;
+            _cachedExists = true;
+            _cachedWriteUtc = File.GetLastWriteTimeUtc(_filePath);
+        }
     }
 
     public Task<CredentialSet?> LoadAsync(CancellationToken cancellationToken = default)
@@ -50,8 +60,20 @@ public sealed class DpapiCredentialStore : ICredentialStore
         if (!IsAvailable)
             throw new PlatformNotSupportedException("DPAPI is only available on Windows.");
 
-        if (!File.Exists(_filePath))
-            return Task.FromResult<CredentialSet?>(null);
+        lock (_cacheLock)
+        {
+            var exists = File.Exists(_filePath);
+            var writeUtc = exists ? File.GetLastWriteTimeUtc(_filePath) : DateTime.MinValue;
+            if (exists == _cachedExists && writeUtc == _cachedWriteUtc)
+                return Task.FromResult(_cached);
+            if (!exists)
+            {
+                _cached = null;
+                _cachedExists = false;
+                _cachedWriteUtc = DateTime.MinValue;
+                return Task.FromResult<CredentialSet?>(null);
+            }
+        }
 
         return Task.Run(() =>
         {
@@ -59,12 +81,20 @@ public sealed class DpapiCredentialStore : ICredentialStore
             {
                 try
                 {
+                    var writeUtc = File.GetLastWriteTimeUtc(_filePath);
                     var encrypted = File.ReadAllBytes(_filePath);
 #pragma warning disable CA1416 // Validate platform compatibility
                     var decrypted = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
 #pragma warning restore CA1416
                     var json = Encoding.UTF8.GetString(decrypted);
-                    return JsonSerializer.Deserialize<CredentialSet>(json);
+                    var parsed = JsonSerializer.Deserialize<CredentialSet>(json);
+                    lock (_cacheLock)
+                    {
+                        _cached = parsed;
+                        _cachedExists = true;
+                        _cachedWriteUtc = writeUtc;
+                    }
+                    return parsed;
                 }
                 catch (IOException) when (attempt < 2)
                 {
@@ -84,6 +114,13 @@ public sealed class DpapiCredentialStore : ICredentialStore
     {
         if (!IsAvailable)
             throw new PlatformNotSupportedException("DPAPI is only available on Windows.");
+
+        lock (_cacheLock)
+        {
+            _cached = null;
+            _cachedExists = false;
+            _cachedWriteUtc = DateTime.MinValue;
+        }
 
         if (File.Exists(_filePath))
             File.Delete(_filePath);

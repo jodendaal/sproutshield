@@ -177,6 +177,10 @@ class RiskEnsembleTest {
 
         gate.record("Discord", "fp_danger", alertCreated = true, t0 + 10_000L)
         assertEquals(TriageGateDecision.SKIP_CACHED_ALERTED, gate.evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0 + 20_000L))
+
+        gate.record("Discord", "fp_high_fp", alertCreated = false, t0 + 10_000L)
+        assertEquals(TriageGateDecision.SKIP_CACHED_SUPPRESSED, gate.evaluate("Discord", "fp_high_fp", 0.88f, 0.80f, cooldown, t0 + 20_000L))
+        assertEquals(TriageGateDecision.PROCEED, gate.evaluate("Discord", "fp_other_high", 0.92f, 0.80f, cooldown, t0 + 20_000L))
         assertEquals("keeper_v1", MlSettings().mlModel)
     }
 

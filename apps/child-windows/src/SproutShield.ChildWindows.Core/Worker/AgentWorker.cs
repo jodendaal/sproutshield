@@ -244,7 +244,9 @@ public sealed class AgentWorker : BackgroundService
     {
         try
         {
-            var dailyUsage = OperatingSystem.IsWindows()
+            var hasLimits = (_cachedPolicy.ScreenTime?.DailyLimitMinutes is > 0) ||
+                            (_cachedPolicy.ScreenTime?.AppLimits.Count > 0);
+            var dailyUsage = OperatingSystem.IsWindows() && hasLimits
                 ? DailyUsageSnapshotStore.ReadForDate(DateTime.Now.ToString("yyyy-MM-dd"))
                 : null;
             _appBlocker.EnforcePolicy(_cachedPolicy, dailyUsage);

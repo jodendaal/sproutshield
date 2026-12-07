@@ -12,6 +12,7 @@ public static class TrayWatchdog
 {
     public const string TaskName = "SproutShieldChildTrayWatchdog";
     public const string TrayProcessName = "SproutShield.ChildWindows.Tray";
+    private static DateTime _lastTaskVerifyUtc = DateTime.MinValue;
 
     public static void EnsureTrayRunning(ILogger? logger = null)
     {
@@ -20,26 +21,28 @@ public static class TrayWatchdog
 
         try
         {
-            // 1. Ensure the scheduled task exists and is enabled (re-enables it if disabled).
-            var enableExit = RunHidden("schtasks.exe", $"/Change /TN \"{TaskName}\" /ENABLE");
-            if (enableExit != 0)
+            var trayRunning = IsProcessRunning(TrayProcessName);
+            var now = DateTime.UtcNow;
+
+            // 1. Ensure the scheduled task exists and is enabled (every 15 min when healthy, or immediately if tray is down).
+            if (!trayRunning || (now - _lastTaskVerifyUtc) >= TimeSpan.FromMinutes(15))
             {
-                var trayExe = Path.Combine(AppContext.BaseDirectory, $"{TrayProcessName}.exe");
-                if (File.Exists(trayExe))
+                _lastTaskVerifyUtc = now;
+                var enableExit = RunHidden("schtasks.exe", $"/Change /TN \"{TaskName}\" /ENABLE");
+                if (enableExit != 0)
                 {
-                    logger?.LogWarning("Scheduled task {TaskName} missing or disabled (exit {ExitCode}); re-registering.", TaskName, enableExit);
-                    RegisterWatchdogTask(trayExe);
+                    var trayExe = Path.Combine(AppContext.BaseDirectory, $"{TrayProcessName}.exe");
+                    if (File.Exists(trayExe))
+                    {
+                        logger?.LogWarning("Scheduled task {TaskName} missing or disabled (exit {ExitCode}); re-registering.", TaskName, enableExit);
+                        RegisterWatchdogTask(trayExe);
+                    }
                 }
             }
 
             // 2. If a user desktop session is active (explorer.exe running) and the tray app
             //    is not running, trigger the scheduled task immediately.
-            var hasInteractiveSession = Process.GetProcessesByName("explorer").Length > 0;
-            if (!hasInteractiveSession)
-                return;
-
-            var trayRunning = Process.GetProcessesByName(TrayProcessName).Length > 0;
-            if (!trayRunning)
+            if (!trayRunning && IsProcessRunning("explorer"))
             {
                 logger?.LogWarning("Tray process {Process} is not running; triggering {TaskName}.", TrayProcessName, TaskName);
                 RunHidden("schtasks.exe", $"/Run /TN \"{TaskName}\"");
@@ -48,6 +51,20 @@ public static class TrayWatchdog
         catch (Exception ex)
         {
             logger?.LogWarning(ex, "Tray watchdog check failed.");
+        }
+    }
+
+    private static bool IsProcessRunning(string processName)
+    {
+        var processes = Process.GetProcessesByName(processName);
+        try
+        {
+            return processes.Length > 0;
+        }
+        finally
+        {
+            foreach (var p in processes)
+                p.Dispose();
         }
     }
 

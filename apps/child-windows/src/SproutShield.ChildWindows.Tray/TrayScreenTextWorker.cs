@@ -63,6 +63,13 @@ public sealed class TrayScreenTextWorker : IDisposable
 
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        if (_textSource is UiAutomationTextSource uiSource)
+        {
+            uiSource.SourceFilter = src =>
+                !string.Equals(src, "SproutShield.ChildWindows.Tray", StringComparison.OrdinalIgnoreCase) &&
+                _policy.ShouldScanSource(src);
+        }
     }
 
     public void Start() => _timer.Start();
@@ -308,6 +315,9 @@ public sealed class TrayScreenTextWorker : IDisposable
             {
                 uiSource.MaxTextLength = policy.MlSettings.MaxTextLength;
                 uiSource.ExtraBackgroundSources = policy.MlSettings.ScanPackages;
+                uiSource.SourceFilter = src =>
+                    !string.Equals(src, "SproutShield.ChildWindows.Tray", StringComparison.OrdinalIgnoreCase) &&
+                    _policy.ShouldScanSource(src);
             }
 
             if (_analyzer is not null)
@@ -413,6 +423,21 @@ public sealed class TrayScreenTextWorker : IDisposable
         }
 
         _triageGate.Record(snapshot.Source, fingerprint, triage.AlertCreated, now);
+
+        _debugLog.TryAutoLogLlmFeedback(
+            snapshot.Source,
+            windowText,
+            localResult.Category,
+            localResult.Severity,
+            localResult.Confidence,
+            localResult.Ms,
+            triage.AlertCreated,
+            triage.Category,
+            triage.Severity,
+            triage.Confidence,
+            triage.AlertId,
+            fingerprint,
+            activeProfile);
 
         if (triage.AlertCreated)
         {

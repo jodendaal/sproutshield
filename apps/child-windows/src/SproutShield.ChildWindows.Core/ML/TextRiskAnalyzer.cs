@@ -202,17 +202,18 @@ public sealed class TextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 return null;
             }
 
-            var onnx = File.ReadAllBytes(onnxPath);
             var spm = File.ReadAllBytes(spmPath);
             var minRisk = ReadMinRisk(metaPath);
 
-            var options = new SessionOptions
+            using var options = new SessionOptions
             {
                 InterOpNumThreads = 1,
                 IntraOpNumThreads = 1,
-                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL
+                GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                EnableCpuMemArena = false,
+                EnableMemoryPattern = false,
             };
-            var session = new InferenceSession(onnx, options);
+            var session = new InferenceSession(onnxPath, options);
             var tokenizer = new KeeperTokenizer(spm);
 
             // Smoke test.

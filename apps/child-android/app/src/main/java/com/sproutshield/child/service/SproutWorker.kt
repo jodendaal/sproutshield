@@ -58,16 +58,7 @@ class SproutWorker(
             return@withContext runPostUpdateCheckIn()
         }
 
-        val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val keyguardManager = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        val isScreenOff = powerManager != null && !powerManager.isInteractive
-        val isLocked = keyguardManager != null && keyguardManager.isKeyguardLocked
-        if (isScreenOff || isLocked) {
-            maybePostIdleLocation()
-            return@withContext Result.success()
-        }
-
-        // 1. Sync policy
+        // 1. Sync policy even when locked/screen-off so notifications and unlock scans use fresh rules.
         repository.syncPolicy().onSuccess { response ->
             val policy = PolicyCache.persistAndUpdate(applicationContext, response)
             Log.i(TAG, "Policy synced (version ${policy.version})")
@@ -76,6 +67,15 @@ class SproutWorker(
         }
 
         SproutVpnService.startIfEnabledAndPrepared(applicationContext)
+
+        val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguardManager = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isScreenOff = powerManager != null && !powerManager.isInteractive
+        val isLocked = keyguardManager != null && keyguardManager.isKeyguardLocked
+        if (isScreenOff || isLocked) {
+            maybePostIdleLocation()
+            return@withContext Result.success()
+        }
 
         // 2. Post location (best-effort)
         try {

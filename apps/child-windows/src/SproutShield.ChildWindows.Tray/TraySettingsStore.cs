@@ -16,6 +16,10 @@ public sealed class TraySettingsStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private readonly string _path;
+    private readonly object _cacheLock = new();
+    private TraySettings? _cached;
+    private DateTime _cachedWriteUtc;
+    private bool _cachedExists;
 
     public TraySettingsStore(string path)
     {
@@ -30,19 +34,45 @@ public sealed class TraySettingsStore
 
     public TraySettings Load()
     {
-        if (!File.Exists(_path))
-            return new TraySettings { ServerUrl = ReadServiceBaseUrlFallback() ?? "http://localhost:8000" };
+        lock (_cacheLock)
+        {
+            var exists = File.Exists(_path);
+            var writeUtc = exists ? File.GetLastWriteTimeUtc(_path) : DateTime.MinValue;
+            if (_cached is not null && exists == _cachedExists && writeUtc == _cachedWriteUtc)
+                return CloneSettings(_cached);
 
-        try
-        {
-            var json = File.ReadAllText(_path);
-            return JsonSerializer.Deserialize<TraySettings>(json, JsonOptions) ?? new TraySettings();
-        }
-        catch
-        {
-            return new TraySettings();
+            TraySettings loaded;
+            if (!exists)
+            {
+                loaded = new TraySettings { ServerUrl = ReadServiceBaseUrlFallback() ?? "http://localhost:8000" };
+            }
+            else
+            {
+                try
+                {
+                    var json = File.ReadAllText(_path);
+                    loaded = JsonSerializer.Deserialize<TraySettings>(json, JsonOptions) ?? new TraySettings();
+                }
+                catch
+                {
+                    loaded = new TraySettings();
+                }
+            }
+
+            _cached = CloneSettings(loaded);
+            _cachedExists = exists;
+            _cachedWriteUtc = writeUtc;
+            return loaded;
         }
     }
+
+    private static TraySettings CloneSettings(TraySettings s) => new()
+    {
+        ServerUrl = s.ServerUrl,
+        DebugModeEnabled = s.DebugModeEnabled,
+        AutoLogLlmFeedbackEnabled = s.AutoLogLlmFeedbackEnabled,
+        ParentPinHash = s.ParentPinHash,
+    };
 
     private static string? ReadServiceBaseUrlFallback()
     {
@@ -68,7 +98,13 @@ public sealed class TraySettingsStore
             Directory.CreateDirectory(directory);
 
         var json = JsonSerializer.Serialize(settings, JsonOptions);
-        File.WriteAllText(_path, json);
+        lock (_cacheLock)
+        {
+            File.WriteAllText(_path, json);
+            _cached = CloneSettings(settings);
+            _cachedExists = true;
+            _cachedWriteUtc = File.GetLastWriteTimeUtc(_path);
+        }
     }
 
     public bool HasParentPin() => !string.IsNullOrWhiteSpace(Load().ParentPinHash);
@@ -107,5 +143,6 @@ public sealed class TraySettings
 {
     public string ServerUrl { get; set; } = "http://localhost:8000";
     public bool DebugModeEnabled { get; set; }
+    public bool AutoLogLlmFeedbackEnabled { get; set; }
     public string? ParentPinHash { get; set; }
 }

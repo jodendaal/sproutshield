@@ -38,6 +38,35 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         }
     }
 
+    private SelectableTextRiskAnalyzer(
+        Func<ITextRiskAnalyzer> standardFactory,
+        IDictionary<string, Func<ITextRiskAnalyzer?>> optionalFactories,
+        string initialProfile)
+    {
+        _fallback = new CompositeTextRiskAnalyzer(new ITextRiskAnalyzer[] { new SafetyPatternAnalyzer() });
+        _factories = new Dictionary<string, Func<ITextRiskAnalyzer?>>(StringComparer.OrdinalIgnoreCase)
+        {
+            [StandardProfile] = standardFactory,
+        };
+        foreach (var kv in optionalFactories)
+            _factories[kv.Key] = kv.Value;
+
+        var initial = _factories.TryGetValue(initialProfile, out var f) ? f() : null;
+        if (initial is not null)
+        {
+            _activeProfile = initialProfile;
+            _activeAnalyzer = initial;
+            _loaded[initialProfile] = initial;
+        }
+        else
+        {
+            var std = standardFactory();
+            _activeProfile = StandardProfile;
+            _activeAnalyzer = std;
+            _loaded[StandardProfile] = std;
+        }
+    }
+
     public string ActiveProfile
     {
         get { lock (_lock) return _activeProfile; }
@@ -106,48 +135,62 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             if (string.Equals(_activeProfile, normalized, StringComparison.OrdinalIgnoreCase))
                 return true;
 
-            if (normalized == StandardProfile)
-            {
-                _activeProfile = StandardProfile;
-                _activeAnalyzer = _fallback;
-                _activeAnalyzer.MinRisk = _minRisk;
-                if (_activeAnalyzer is CompositeTextRiskAnalyzer stdComp)
-                {
-                    stdComp.AlertThreshold = _alertThreshold;
-                    stdComp.CategorySettings = _categorySettings;
-                }
-                return true;
-            }
+            var prevProfile = _activeProfile;
+            var prevAnalyzer = _activeAnalyzer;
 
             if (!_loaded.TryGetValue(normalized, out var candidate))
             {
                 candidate = _factories.TryGetValue(normalized, out var factory) ? factory() : null;
+                if (normalized == StandardProfile && candidate is null)
+                    candidate = _fallback;
                 _loaded[normalized] = candidate;
             }
 
             if (candidate is null)
             {
-                _activeProfile = StandardProfile;
-                _activeAnalyzer = _fallback;
-                _activeAnalyzer.MinRisk = _minRisk;
-                if (_activeAnalyzer is CompositeTextRiskAnalyzer fbComp)
+                if (!_loaded.TryGetValue(StandardProfile, out var std) || std is null)
                 {
-                    fbComp.AlertThreshold = _alertThreshold;
-                    fbComp.CategorySettings = _categorySettings;
+                    std = _factories.TryGetValue(StandardProfile, out var stdFactory) ? stdFactory() : null;
+                    std ??= _fallback;
+                    _loaded[StandardProfile] = std;
                 }
+                _activeProfile = StandardProfile;
+                _activeAnalyzer = std;
+                ApplySettingsLocked(_activeAnalyzer);
+                if (!ReferenceEquals(prevAnalyzer, _activeAnalyzer) && _factories.ContainsKey(prevProfile))
+                    DisposeProfileLocked(prevProfile, prevAnalyzer);
                 return false;
             }
 
             _activeProfile = normalized;
             _activeAnalyzer = candidate;
-            _activeAnalyzer.MinRisk = _minRisk;
-            if (_activeAnalyzer is CompositeTextRiskAnalyzer candComp)
-            {
-                candComp.AlertThreshold = _alertThreshold;
-                candComp.CategorySettings = _categorySettings;
-            }
+            ApplySettingsLocked(_activeAnalyzer);
+            if (!ReferenceEquals(prevAnalyzer, _activeAnalyzer) && _factories.ContainsKey(prevProfile))
+                DisposeProfileLocked(prevProfile, prevAnalyzer);
             return true;
         }
+    }
+
+    private void ApplySettingsLocked(ITextRiskAnalyzer target)
+    {
+        target.MinRisk = _minRisk;
+        if (target is CompositeTextRiskAnalyzer comp)
+        {
+            comp.AlertThreshold = _alertThreshold;
+            comp.CategorySettings = _categorySettings;
+        }
+        else if (target is TextRiskAnalyzer tra)
+        {
+            tra.DefaultThreshold = _alertThreshold;
+            tra.CategorySettings = _categorySettings;
+        }
+    }
+
+    private void DisposeProfileLocked(string profile, ITextRiskAnalyzer analyzer)
+    {
+        _loaded.Remove(profile);
+        if (!ReferenceEquals(analyzer, _fallback) && analyzer is IDisposable d)
+            d.Dispose();
     }
 
     public RiskResult? Analyze(string text)
@@ -162,17 +205,20 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
         ILogger<TextRiskAnalyzer>? keeperLogger = null,
         ILogger<ToxicityRiskAnalyzer>? toxicLogger = null)
     {
-        var standardAnalyzers = new List<ITextRiskAnalyzer>();
-        var keeper = TextRiskAnalyzer.Create(modelDirectory, keeperLogger);
-        if (keeper is not null)
-            standardAnalyzers.Add(keeper);
+        Func<ITextRiskAnalyzer> standardFactory = () =>
+        {
+            var standardAnalyzers = new List<ITextRiskAnalyzer>();
+            var keeper = TextRiskAnalyzer.Create(modelDirectory, keeperLogger);
+            if (keeper is not null)
+                standardAnalyzers.Add(keeper);
 
-        var toxic = ToxicityRiskAnalyzer.Create(modelDirectory, toxicLogger);
-        if (toxic is not null)
-            standardAnalyzers.Add(toxic);
+            var toxic = ToxicityRiskAnalyzer.Create(modelDirectory, toxicLogger);
+            if (toxic is not null)
+                standardAnalyzers.Add(toxic);
 
-        standardAnalyzers.Add(new SafetyPatternAnalyzer());
-        var standard = new CompositeTextRiskAnalyzer(standardAnalyzers);
+            standardAnalyzers.Add(new SafetyPatternAnalyzer());
+            return new CompositeTextRiskAnalyzer(standardAnalyzers);
+        };
 
         var optional = new Dictionary<string, Func<ITextRiskAnalyzer?>>(StringComparer.OrdinalIgnoreCase)
         {
@@ -190,9 +236,10 @@ public sealed class SelectableTextRiskAnalyzer : ITextRiskAnalyzer, IDisposable
             },
         };
 
-        var selectable = new SelectableTextRiskAnalyzer(standard, optional);
-        selectable.SelectProfile(KeeperV1Profile);
-        return selectable;
+        var hasV1 = File.Exists(Path.Combine(modelDirectory, "keeper-v1.onnx")) &&
+                    File.Exists(Path.Combine(modelDirectory, "keeper.spm"));
+        var initialProfile = hasV1 ? KeeperV1Profile : StandardProfile;
+        return new SelectableTextRiskAnalyzer(standardFactory, optional, initialProfile);
     }
 
     public void Dispose()

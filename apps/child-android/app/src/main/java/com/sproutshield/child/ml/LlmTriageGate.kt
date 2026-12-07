@@ -33,8 +33,11 @@ class LlmTriageGate {
         val cached = triagedFingerprints[fpKey]
         if (cached != null) {
             if (nowMs - cached.triagedAtMs < fpTtlMs) {
-                if (cached.alertCreated) return TriageGateDecision.SKIP_CACHED_ALERTED
-                if (risk < actionableThreshold) return TriageGateDecision.SKIP_CACHED_SUPPRESSED
+                return if (cached.alertCreated) {
+                    TriageGateDecision.SKIP_CACHED_ALERTED
+                } else {
+                    TriageGateDecision.SKIP_CACHED_SUPPRESSED
+                }
             } else {
                 triagedFingerprints.remove(fpKey)
             }

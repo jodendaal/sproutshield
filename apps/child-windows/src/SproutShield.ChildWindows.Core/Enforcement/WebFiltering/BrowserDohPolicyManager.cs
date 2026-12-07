@@ -137,6 +137,13 @@ public static class BrowserDohPolicyManager
 
         if (disableDoh)
         {
+            if (policiesObj["DNSOverHTTPS"] is JsonObject existingDoh &&
+                existingDoh["Enabled"]?.GetValue<bool>() == false &&
+                existingDoh["Locked"]?.GetValue<bool>() == true)
+            {
+                return;
+            }
+
             policiesObj["DNSOverHTTPS"] = new JsonObject
             {
                 ["Enabled"] = false,

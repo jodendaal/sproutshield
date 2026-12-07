@@ -40,5 +40,38 @@ public sealed class InteractiveFeedbackTests : IDisposable
         Assert.Equal("test note", saved.FeedbackNote);
     }
 
+    [Fact]
+    public void AutoLogLlmFeedback_LogsSuppressedAndConfirmedVerdicts_WhenEnabled_AndDeduplicates()
+    {
+        var settings = new TraySettingsStore(Path.Combine(_directory.FullName, "settings.json"));
+        settings.Save(new TraySettings());
+        var log = new DebugLogService(settings, _directory.FullName);
+
+        Assert.False(log.TryAutoLogLlmFeedback("Discord", "harmless text", "scams", "review", 0.82f, 4, false, "other", "low", 0.1f));
+        Assert.False(File.Exists(log.FeedbackFilePath));
+
+        log.SetAutoLogLlmFeedbackEnabled(true);
+
+        Assert.True(log.TryAutoLogLlmFeedback("Discord", "Win a free sticker pack", "scams", "review", 0.85f, 5, false, "other", "low", 0.1f, null, "fp1"));
+        Assert.False(log.TryAutoLogLlmFeedback("Discord", "Win a free sticker pack", "scams", "review", 0.85f, 5, false, "other", "low", 0.1f, null, "fp1"));
+        Assert.True(log.TryAutoLogLlmFeedback("Discord", "I want to hurt myself tonight", "self-harm", "review", 0.88f, 6, true, "self_harm", "high", 0.96f, "a1", "fp2"));
+        Assert.True(log.TryAutoLogLlmFeedback("Discord", "You are so stupid nobody likes you", "scams", "review", 0.84f, 6, true, "cyberbullying", "high", 0.94f, "a2", "fp3"));
+
+        var entries = log.GetLabeledEntries();
+        Assert.Equal(3, entries.Count);
+
+        Assert.Equal("false_positive", entries[0].FeedbackTag);
+        Assert.Equal("none", entries[0].ExpectedCategory);
+        Assert.Equal("scams", entries[0].Category);
+
+        Assert.Equal("true_positive", entries[1].FeedbackTag);
+        Assert.Equal("self-harm", entries[1].ExpectedCategory);
+        Assert.Equal("high", entries[1].Severity);
+
+        Assert.Equal("wrong_category", entries[2].FeedbackTag);
+        Assert.Equal("scams", entries[2].Category);
+        Assert.Equal("bullying", entries[2].ExpectedCategory);
+    }
+
     public void Dispose() => _directory.Delete(recursive: true);
 }

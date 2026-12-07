@@ -36,10 +36,9 @@ public sealed class LlmTriageGate
         {
             if (now - cached.TriagedAt < fpTtl)
             {
-                if (cached.AlertCreated)
-                    return TriageGateDecision.SkipCachedAlerted;
-                if (risk < actionableThreshold)
-                    return TriageGateDecision.SkipCachedSuppressed;
+                return cached.AlertCreated
+                    ? TriageGateDecision.SkipCachedAlerted
+                    : TriageGateDecision.SkipCachedSuppressed;
             }
             else
             {

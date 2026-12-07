@@ -80,6 +80,7 @@ import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.R
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.remote.model.AlertRequest
+import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.repository.ChildRepository
 import com.sproutshield.child.ml.ITextRiskAnalyzer
@@ -93,6 +94,7 @@ import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeEvaluator
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutVpnService
+import com.sproutshield.child.service.TextScanDeduplicator
 import com.sproutshield.child.service.dns.BlockedSiteEntry
 import com.sproutshield.child.service.dns.BlockedSiteTracker
 import com.sproutshield.child.ui.components.SproutIconBadge
@@ -421,37 +423,84 @@ fun HomeScreen(
         isAnalyzing = true
         riskStatus = null
         scope.launch {
+            val ml = PolicyCache.current().mlSettings
+            val preScreenThreshold = if (ml.llmAnalysisEnabled) ml.minPreScreenThreshold() else ml.riskThreshold
             val result = withContext(Dispatchers.IO) {
-                val ml = PolicyCache.current().mlSettings
                 if (currentAnalyzer is SelectableTextRiskAnalyzer) {
                     currentAnalyzer.analyzeConfigured(
                         text = input,
                         profileId = ml.mlModel,
                         alertThreshold = ml.riskThreshold,
                         categorySettings = ml.categorySettings,
-                        minRisk = ml.riskThreshold
+                        minRisk = preScreenThreshold
                     )
                 } else {
-                    currentAnalyzer.minRisk = ml.riskThreshold
+                    currentAnalyzer.minRisk = preScreenThreshold
                     currentAnalyzer.analyze(input)
                 }
             }
-            isAnalyzing = false
-            riskStatus = if (result != null) {
-                if (result.severity == "high" || result.severity == "review") {
-                    alertReporter.report(
-                        category = result.category,
-                        severity = result.severity,
-                        summary = "${result.category.replaceFirstChar { it.uppercase() }} detected via manual test",
-                        details = "Confidence: ${"%.1f".format(result.confidence * 100)}%, inference: ${result.ms}ms",
-                        confidence = result.confidence,
-                        feedbackText = input
-                    )
+            var finalStatus: String
+            if (result != null && (result.severity == "high" || result.severity == "review") && ml.isCategoryEnabled(result.category)) {
+                val triage = if (ml.llmAnalysisEnabled && storage.isPaired) {
+                    withContext(Dispatchers.IO) {
+                        repository.postTriage(
+                            DeviceTriageRequest(
+                                text = input,
+                                source = "manual_test",
+                                domain = null,
+                                localCategory = result.category,
+                                localSeverity = result.severity,
+                                localConfidence = result.confidence,
+                                fingerprint = TextScanDeduplicator.fingerprint(input)
+                            )
+                        ).getOrNull()
+                    }
+                } else {
+                    null
                 }
-                "${result.category} — ${result.severity} (${"%.1f".format(result.confidence * 100)}%) in ${result.ms}ms"
+                if (triage != null && triage.triaged) {
+                    InteractiveFeedback.captureLlmVerdict(
+                        context = context,
+                        localCategory = result.category,
+                        localSeverity = result.severity,
+                        text = input,
+                        alertCreated = triage.alertCreated,
+                        llmCategory = triage.category,
+                        llmSeverity = triage.severity,
+                        alertId = triage.alertId
+                    )
+                    if (triage.alertCreated) {
+                        InteractiveFeedback.capture(
+                            context = context,
+                            category = triage.category ?: result.category,
+                            severity = triage.severity ?: result.severity,
+                            text = input,
+                            alertId = triage.alertId
+                        )
+                        finalStatus = "AI confirmed: ${triage.category ?: result.category} — ${triage.severity ?: result.severity} (local ${"%.1f".format(result.confidence * 100)}% in ${result.ms}ms)"
+                    } else {
+                        finalStatus = "Suppressed by AI review (local: ${result.category} ${"%.1f".format(result.confidence * 100)}% in ${result.ms}ms)"
+                    }
+                } else {
+                    if (result.risk >= ml.effectiveThreshold(result.category)) {
+                        alertReporter.report(
+                            category = result.category,
+                            severity = result.severity,
+                            summary = "${result.category.replaceFirstChar { it.uppercase() }} detected via manual test",
+                            details = "Confidence: ${"%.1f".format(result.confidence * 100)}%, inference: ${result.ms}ms",
+                            confidence = result.confidence,
+                            feedbackText = input
+                        )
+                    }
+                    finalStatus = "${result.category} — ${result.severity} (${"%.1f".format(result.confidence * 100)}%) in ${result.ms}ms"
+                }
+            } else if (result != null) {
+                finalStatus = "${result.category} — ${result.severity} (${"%.1f".format(result.confidence * 100)}%) in ${result.ms}ms"
             } else {
-                "No risk detected"
+                finalStatus = "No risk detected"
             }
+            isAnalyzing = false
+            riskStatus = finalStatus
         }
     }
 

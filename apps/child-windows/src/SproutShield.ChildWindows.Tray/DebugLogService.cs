@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using SproutShield.ChildWindows.Core.ML;
 
 namespace SproutShield.ChildWindows.Tray;
 
@@ -37,6 +38,8 @@ public sealed class DebugLogService
 
     public bool IsEnabled => _settingsStore.Load().DebugModeEnabled;
 
+    public bool IsAutoLogLlmFeedbackEnabled => _settingsStore.Load().AutoLogLlmFeedbackEnabled;
+
     public bool UniqueTextOnly
     {
         get => _uniqueTextOnly;
@@ -50,6 +53,129 @@ public sealed class DebugLogService
         var settings = _settingsStore.Load();
         settings.DebugModeEnabled = enabled;
         _settingsStore.Save(settings);
+    }
+
+    public void SetAutoLogLlmFeedbackEnabled(bool enabled)
+    {
+        var settings = _settingsStore.Load();
+        settings.AutoLogLlmFeedbackEnabled = enabled;
+        _settingsStore.Save(settings);
+    }
+
+    public static string? MapLlmCategoryToKeeper(string? llmCategory, string? localCategory)
+    {
+        var localNorm = localCategory?.Trim().ToLowerInvariant() ?? string.Empty;
+        var raw = llmCategory?.Trim().ToLowerInvariant().Replace(' ', '_');
+        var mapped = raw switch
+        {
+            "grooming" => "grooming",
+            "sextortion" => "sextortion",
+            "self_harm" or "self-harm" => "self-harm",
+            "violence" => "violence",
+            "sexual" or "sexual_content" or "sexual-content" => "sexual-content",
+            "scams" => "scams",
+            "cyberbullying" or "bullying" => "bullying",
+            "drugs" or "substance_use" or "substance-use" => "substance-use",
+            "hate" or "hate_speech" or "hate-speech" => "hate-speech",
+            "eating_disorders" or "eating-disorders" => "eating-disorders",
+            "gambling" => "gambling",
+            "graphic_content" or "graphic-content" => "graphic-content",
+            "privacy_threats" or "privacy-threats" => "privacy-threats",
+            "extremism" => localNorm is "violence" or "hate-speech" ? localNorm : "hate-speech",
+            "other" or null or "" => LighthouseConfig.Categories.Contains(localNorm, StringComparer.OrdinalIgnoreCase) ? localNorm : null,
+            _ => LighthouseConfig.Categories.FirstOrDefault(c => string.Equals(c, raw.Replace('_', '-'), StringComparison.OrdinalIgnoreCase))
+                 ?? (LighthouseConfig.Categories.Contains(localNorm, StringComparer.OrdinalIgnoreCase) ? localNorm : null),
+        };
+        return mapped is not null && LighthouseConfig.Categories.Contains(mapped, StringComparer.OrdinalIgnoreCase)
+            ? mapped
+            : null;
+    }
+
+    public bool TryAutoLogLlmFeedback(
+        string source,
+        string text,
+        string localCategory,
+        string localSeverity,
+        float localConfidence,
+        long inferenceMs,
+        bool alertCreated,
+        string? llmCategory,
+        string? llmSeverity,
+        float? llmConfidence,
+        string? alertId = null,
+        string? fingerprint = null,
+        string? modelProfile = null)
+    {
+        if (!IsAutoLogLlmFeedbackEnabled || string.IsNullOrWhiteSpace(text))
+            return false;
+
+        var localNorm = localCategory.Trim().ToLowerInvariant();
+        string tag;
+        string expectedCategory;
+        string effectiveSeverity;
+
+        if (!alertCreated)
+        {
+            tag = "false_positive";
+            expectedCategory = "none";
+            effectiveSeverity = string.IsNullOrWhiteSpace(localSeverity) ? "review" : localSeverity.Trim().ToLowerInvariant();
+        }
+        else
+        {
+            var mapped = MapLlmCategoryToKeeper(llmCategory, localNorm);
+            if (mapped is null)
+                return false;
+
+            tag = string.Equals(mapped, localNorm, StringComparison.OrdinalIgnoreCase)
+                ? "true_positive"
+                : "wrong_category";
+            expectedCategory = mapped;
+            var normLlmSev = llmSeverity?.Trim().ToLowerInvariant();
+            var normLocalSev = localSeverity.Trim().ToLowerInvariant();
+            effectiveSeverity = normLlmSev is "high" or "review"
+                ? normLlmSev
+                : (normLocalSev is "high" or "review" ? normLocalSev : "review");
+        }
+
+        if (!FirstReviewOf(text))
+            return false;
+
+        const int previewLimit = 300;
+        var preview = text.Length <= previewLimit ? text : text[..previewLimit] + "…";
+        preview = preview.Replace('\r', ' ').Replace('\n', ' ').Trim();
+
+        var entry = new DebugLogEntry
+        {
+            Timestamp = DateTime.Now,
+            Source = source,
+            ModelProfile = modelProfile,
+            TextPreview = preview,
+            FullText = text,
+            TextLength = text.Length,
+            Category = localNorm,
+            Severity = effectiveSeverity,
+            Confidence = llmConfidence ?? localConfidence,
+            InferenceMs = inferenceMs,
+            AlertSent = alertCreated,
+            Details = alertCreated
+                ? $"LLM triage alert created (id={alertId}); fingerprint={fingerprint}"
+                : $"Suppressed by LLM triage; fingerprint={fingerprint}",
+            FeedbackTag = tag,
+            ExpectedCategory = expectedCategory,
+            FeedbackNote = alertCreated
+                ? $"auto:llm_confirmed(llm={llmCategory ?? localNorm})"
+                : $"auto:llm_suppressed(llm={llmCategory ?? "low"})",
+        };
+
+        try
+        {
+            File.AppendAllText(_feedbackFilePath, JsonSerializer.Serialize(entry) + Environment.NewLine);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public ReadOnlyObservableCollection<DebugLogEntry> Entries { get; }

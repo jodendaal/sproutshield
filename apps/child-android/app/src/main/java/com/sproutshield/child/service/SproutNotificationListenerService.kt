@@ -139,6 +139,16 @@ class SproutNotificationListenerService : NotificationListenerService() {
 
                             if (triage != null && triage.triaged) {
                                 triageGate.record(packageName, windowFingerprint, triage.alertCreated, nowMs)
+                                InteractiveFeedback.captureLlmVerdict(
+                                    context = applicationContext,
+                                    localCategory = result.category,
+                                    localSeverity = result.severity,
+                                    text = windowResult.windowText,
+                                    alertCreated = triage.alertCreated,
+                                    llmCategory = triage.category,
+                                    llmSeverity = triage.severity,
+                                    alertId = triage.alertId
+                                )
                                 if (triage.alertCreated &&
                                     settings.showScamWarningBanner &&
                                     triage.category.equals("scams", ignoreCase = true) &&

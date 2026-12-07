@@ -31,6 +31,22 @@ public static class WindowsNrptManager
             if (ruleKey is null)
                 return false;
 
+            var currentVersion = ruleKey.GetValue("Version") as int?;
+            var currentNames = ruleKey.GetValue("Name") as string[];
+            var currentServers = ruleKey.GetValue("GenericDNSServers") as string;
+            var currentOptions = ruleKey.GetValue("ConfigOptions") as int?;
+            var currentCa = ruleKey.GetValue("IPSECCARestriction") as string;
+
+            if (currentVersion == 2 &&
+                currentNames is ["."] &&
+                string.Equals(currentServers, dnsServerIp, StringComparison.OrdinalIgnoreCase) &&
+                currentOptions == unchecked((int)NrptConfigGenericDnsServer) &&
+                string.Equals(currentCa, string.Empty, StringComparison.Ordinal))
+            {
+                IsActive = true;
+                return true;
+            }
+
             ruleKey.SetValue("Version", 2, RegistryValueKind.DWord);
             ruleKey.SetValue("Name", new[] { "." }, RegistryValueKind.MultiString);
             ruleKey.SetValue("GenericDNSServers", dnsServerIp, RegistryValueKind.String);
@@ -57,6 +73,16 @@ public static class WindowsNrptManager
 
         try
         {
+            using (var readBase = Registry.LocalMachine.OpenSubKey(DnsPolicyConfigPath, writable: false))
+            using (var readRule = readBase?.OpenSubKey(RuleGuid, writable: false))
+            {
+                if (readRule is null)
+                {
+                    IsActive = false;
+                    return true;
+                }
+            }
+
             using var baseKey = Registry.LocalMachine.OpenSubKey(DnsPolicyConfigPath, writable: true);
             if (baseKey?.OpenSubKey(RuleGuid) is not null)
             {

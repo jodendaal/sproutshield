@@ -70,22 +70,6 @@ public static class Program
             return new SqliteOfflineAlertStore(dbPath, logger);
         });
         builder.Services.AddSingleton<IAlertReporter, AlertReporter>();
-        builder.Services.AddSingleton<ITextRiskAnalyzer>(sp =>
-        {
-            var modelPath = Path.Combine(AppContext.BaseDirectory, "keeper");
-            var keeperLogger = sp.GetService<ILogger<TextRiskAnalyzer>>();
-            var toxicLogger = sp.GetService<ILogger<ToxicityRiskAnalyzer>>();
-            return SelectableTextRiskAnalyzer.Create(modelPath, keeperLogger, toxicLogger);
-        });
-        builder.Services.AddSingleton<IScreenTextSource, NoOpScreenTextSource>();
-        builder.Services.AddSingleton<ScreenTextAnalyzer>(sp =>
-        {
-            var analyzer = sp.GetService<ITextRiskAnalyzer>();
-            var textSource = sp.GetRequiredService<IScreenTextSource>();
-            var reporter = sp.GetRequiredService<IAlertReporter>();
-            var logger = sp.GetService<ILogger<ScreenTextAnalyzer>>();
-            return new ScreenTextAnalyzer(analyzer, textSource, reporter, logger);
-        });
         builder.Services.AddSingleton<ILocationProvider>(sp =>
         {
             var providers = new List<ILocationProvider>();
@@ -108,7 +92,17 @@ public static class Program
             });
         }
 
-        builder.Services.AddHostedService<AgentWorker>();
+        builder.Services.AddHostedService(sp => new AgentWorker(
+            sp.GetRequiredService<IOptions<AgentSettings>>(),
+            sp.GetRequiredService<IOptions<AgentWorkerOptions>>(),
+            sp.GetRequiredService<ISproutShieldApiClient>(),
+            sp.GetRequiredService<ICredentialStore>(),
+            sp.GetRequiredService<ILocationProvider>(),
+            sp.GetRequiredService<IAppBlocker>(),
+            sp.GetRequiredService<IWebBlocker>(),
+            sp.GetRequiredService<IAlertReporter>(),
+            null,
+            sp.GetRequiredService<ILogger<AgentWorker>>()));
 
         var host = builder.Build();
         host.Run();

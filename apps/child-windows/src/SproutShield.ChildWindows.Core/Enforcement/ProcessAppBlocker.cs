@@ -50,30 +50,29 @@ public sealed class ProcessAppBlocker : IAppBlocker
         if (_blockedProcesses.Count == 0)
             return result;
 
-        var candidates = Process.GetProcesses()
-            .Select(p => new { Process = p, Name = SafeGetProcessName(p) })
-            .Where(x => _blockedProcesses.Contains(x.Name))
-            .ToList();
-
-        foreach (var candidate in candidates)
+        foreach (var process in Process.GetProcesses())
         {
             try
             {
-                _logger.LogInformation("Terminating blocked process {ProcessName} ({ProcessId})",
-                    candidate.Name,
-                    candidate.Process.Id);
+                var name = SafeGetProcessName(process);
+                if (!_blockedProcesses.Contains(name))
+                    continue;
 
-                candidate.Process.Kill(entireProcessTree: true);
+                _logger.LogInformation("Terminating blocked process {ProcessName} ({ProcessId})",
+                    name,
+                    process.Id);
+
+                process.Kill(entireProcessTree: true);
                 result.ActionsTaken++;
-                result.Messages.Add($"Terminated {candidate.Name}");
+                result.Messages.Add($"Terminated {name}");
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to terminate process {ProcessName}", candidate.Name);
+                _logger.LogWarning(ex, "Failed to terminate blocked process ({ProcessId})", process.Id);
             }
             finally
             {
-                candidate.Process.Dispose();
+                process.Dispose();
             }
         }
 
@@ -96,6 +95,9 @@ public sealed class ProcessAppBlocker : IAppBlocker
         {
             RulesEvaluated = policy.AppRules.Count + (policy.ScreenTime?.Schedules.Count ?? 0) + (policy.ScreenTime?.AppLimits.Count ?? 0),
         };
+
+        if (!CanAnyRuleBlockNow(policy, dailyUsage, nowLocal))
+            return result;
 
         foreach (var process in Process.GetProcesses())
         {
@@ -150,6 +152,36 @@ public sealed class ProcessAppBlocker : IAppBlocker
         }
 
         return result;
+    }
+
+    private static bool CanAnyRuleBlockNow(Policy policy, DailyUsageSnapshot? dailyUsage, DateTime nowLocal)
+    {
+        if (policy.AppRules.Any(r => string.Equals(r.Action, "block", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        if (policy.Rules.Any(r =>
+            string.Equals(r.Type, "app", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(r.Action, "block", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        var st = policy.ScreenTime;
+        if (st is null)
+            return false;
+
+        if (st.Schedules.Any(s => ScreenTimeEvaluator.IsScheduleActive(s, nowLocal)))
+            return true;
+
+        var today = nowLocal.ToString("yyyy-MM-dd");
+        if (dailyUsage is not null && string.Equals(dailyUsage.Date, today, StringComparison.Ordinal))
+        {
+            if (st.DailyLimitMinutes is int dailyCap && dailyCap > 0 && dailyUsage.TotalSeconds >= dailyCap * 60)
+                return true;
+
+            if (st.AppLimits.Any(l => l.DailyMinutes > 0) && dailyUsage.TotalSeconds > 0)
+                return true;
+        }
+
+        return false;
     }
 
     private static string SafeGetProcessName(Process process)

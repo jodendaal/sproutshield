@@ -61,4 +61,46 @@ class AlertFeedbackTest {
         val corrected = b.rate("wrong_category", "violence")!!
         assertEquals(listOf(a, corrected), AlertFeedback.upsert(rated, corrected, limit = 1))
     }
+
+    @Test fun llmVerdictAutoFeedbackLabelsConfirmedWrongCategoryAndSuppressedFalsePositive() {
+        val suppressed = AlertFeedback.fromLlmVerdict(
+            localCategory = "scams",
+            localSeverity = "review",
+            text = "Win a free sticker pack in class today",
+            alertCreated = false,
+            llmCategory = "other",
+            llmSeverity = "low",
+            alertId = null
+        )!!
+        assertEquals("false_positive", suppressed.FeedbackTag)
+        assertEquals("none", suppressed.ExpectedCategory)
+        assertEquals("scams", suppressed.Category)
+
+        val confirmedSame = AlertFeedback.fromLlmVerdict(
+            localCategory = "self-harm",
+            localSeverity = "review",
+            text = "I want to hurt myself tonight",
+            alertCreated = true,
+            llmCategory = "self_harm",
+            llmSeverity = "high",
+            alertId = "alert-1"
+        )!!
+        assertEquals("true_positive", confirmedSame.FeedbackTag)
+        assertEquals("self-harm", confirmedSame.ExpectedCategory)
+        assertEquals("high", confirmedSame.Severity)
+        assertEquals("alert-1", confirmedSame.AlertId)
+
+        val confirmedWrongCat = AlertFeedback.fromLlmVerdict(
+            localCategory = "scams",
+            localSeverity = "review",
+            text = "You are so stupid nobody likes you",
+            alertCreated = true,
+            llmCategory = "cyberbullying",
+            llmSeverity = "high",
+            alertId = "alert-2"
+        )!!
+        assertEquals("wrong_category", confirmedWrongCat.FeedbackTag)
+        assertEquals("scams", confirmedWrongCat.Category)
+        assertEquals("bullying", confirmedWrongCat.ExpectedCategory)
+    }
 }

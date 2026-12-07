@@ -89,6 +89,10 @@ class SecureStorage(context: Context) {
         get() = prefs.getBoolean("interactive_feedback", false)
         set(value) = prefs.edit().putBoolean("interactive_feedback", value).apply()
 
+    internal var llmAutoFeedbackEnabled: Boolean
+        get() = prefs.getBoolean("llm_auto_feedback", false)
+        set(value) = prefs.edit().putBoolean("llm_auto_feedback", value).apply()
+
     internal var feedbackEntries: List<AlertFeedback>
         get() = prefs.getString("alert_feedback", null)?.let {
             AlertFeedback.gson.fromJson(it, Array<AlertFeedback>::class.java).toList()

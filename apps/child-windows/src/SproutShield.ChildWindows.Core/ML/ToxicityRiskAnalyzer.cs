@@ -166,11 +166,13 @@ public sealed class ToxicityRiskAnalyzer : ITextRiskAnalyzer, IDisposable
                 return null;
             }
 
-            var options = new SessionOptions
+            using var options = new SessionOptions
             {
                 InterOpNumThreads = 1,
                 IntraOpNumThreads = 1,
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
+                EnableCpuMemArena = false,
+                EnableMemoryPattern = false,
             };
 
             var session = new InferenceSession(onnxPath, options);

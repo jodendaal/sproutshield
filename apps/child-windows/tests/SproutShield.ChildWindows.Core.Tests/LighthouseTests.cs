@@ -324,6 +324,11 @@ public class LighthouseTests
 
         // Same alerted fingerprint skips duplicate LLM escalation inside cache TTL.
         Assert.Equal(TriageGateDecision.SkipCachedAlerted, gate.Evaluate("Discord", "fp_danger", 0.97f, 0.80f, cooldown, t0.AddSeconds(20)));
+
+        // High-risk false positive suppressed by LLM also skips duplicate LLM calls inside cache TTL.
+        Assert.Equal(TriageGateDecision.Proceed, gate.Evaluate("Discord", "fp_high_fp", 0.91f, 0.80f, cooldown, t0.AddSeconds(25)));
+        gate.Record("Discord", "fp_high_fp", alertCreated: false, t0.AddSeconds(25));
+        Assert.Equal(TriageGateDecision.SkipCachedSuppressed, gate.Evaluate("Discord", "fp_high_fp", 0.91f, 0.80f, cooldown, t0.AddSeconds(35)));
     }
 
     [Fact]

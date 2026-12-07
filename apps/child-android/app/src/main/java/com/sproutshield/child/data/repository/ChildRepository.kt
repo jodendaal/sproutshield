@@ -33,6 +33,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
 
 /**
  * Single entry point for backend communication.
@@ -235,8 +236,14 @@ class ChildRepository private constructor(context: Context) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
                 val response = executeWithRefresh { api.postTriage(deviceId, authHeader(), request) }
-                response.body()?.let { Result.success(it) }
-                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+                val body = response.body()
+                if (body != null) {
+                    Result.success(body)
+                } else {
+                    val errBody = response.errorBody()?.string()
+                    Log.w(TAG, "postTriage HTTP ${response.code()}: $errBody")
+                    Result.failure(ApiException(response.code(), errBody))
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "postTriage failed", e)
                 Result.failure(e)
@@ -344,6 +351,10 @@ class ChildRepository private constructor(context: Context) {
                 }
             }
             val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .writeTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(45, TimeUnit.SECONDS)
+                .callTimeout(55, TimeUnit.SECONDS)
                 .addInterceptor(versionHeaderInterceptor())
                 .apply {
                     if (keySigner != null) {

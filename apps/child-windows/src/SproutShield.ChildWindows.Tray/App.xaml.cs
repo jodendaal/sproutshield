@@ -404,6 +404,23 @@ public partial class App : Application
             }
         };
         contextMenu.Items.Add(interactiveItem);
+        var autoLogItem = new ToolStripMenuItem("Auto-log AI verdicts for training")
+        {
+            Checked = Services.GetRequiredService<DebugLogService>().IsAutoLogLlmFeedbackEnabled,
+        };
+        autoLogItem.Click += (_, _) =>
+        {
+            if (!VerifyParentPinIfSet("change AI training feedback logging"))
+                return;
+            var next = !autoLogItem.Checked;
+            if (next && System.Windows.MessageBox.Show(
+                "Automatically save AI second-opinion verdicts (confirmed alerts and suppressed false alarms) with captured text to local feedback.jsonl for model training? Use while testing to build an on-device training dataset.",
+                "Auto-log AI verdicts", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+                return;
+            autoLogItem.Checked = next;
+            Services.GetRequiredService<DebugLogService>().SetAutoLogLlmFeedbackEnabled(next);
+        };
+        contextMenu.Items.Add(autoLogItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(exitItem);
 

@@ -11,18 +11,32 @@ namespace SproutShield.ChildWindows.Core.Reporting;
 /// </summary>
 public sealed class SqliteOfflineAlertStore : IOfflineAlertStore, IDisposable
 {
+    private readonly string _dbPath;
     private readonly string _connectionString;
     private readonly ILogger<SqliteOfflineAlertStore>? _logger;
+    private readonly object _stateLock = new();
+    private bool _knownEmpty;
+    private DateTime _knownEmptyDbWriteUtc;
+    private DateTime _knownEmptyWalWriteUtc;
 
     public SqliteOfflineAlertStore(string dbPath, ILogger<SqliteOfflineAlertStore>? logger = null)
     {
         _logger = logger;
-        var directory = Path.GetDirectoryName(Path.GetFullPath(dbPath));
+        _dbPath = Path.GetFullPath(dbPath);
+        var directory = Path.GetDirectoryName(_dbPath);
         if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
             Directory.CreateDirectory(directory);
 
         _connectionString = $"Data Source={dbPath};Mode=ReadWriteCreate;Cache=Shared";
         InitializeAsync().GetAwaiter().GetResult();
+    }
+
+    private (DateTime DbUtc, DateTime WalUtc) GetDbTimestamps()
+    {
+        var dbUtc = File.Exists(_dbPath) ? File.GetLastWriteTimeUtc(_dbPath) : DateTime.MinValue;
+        var walPath = _dbPath + "-wal";
+        var walUtc = File.Exists(walPath) ? File.GetLastWriteTimeUtc(walPath) : DateTime.MinValue;
+        return (dbUtc, walUtc);
     }
 
     private async Task InitializeAsync()
@@ -43,6 +57,8 @@ public sealed class SqliteOfflineAlertStore : IOfflineAlertStore, IDisposable
 
     public async Task EnqueueAsync(AlertPayload alert, CancellationToken cancellationToken = default)
     {
+        lock (_stateLock)
+            _knownEmpty = false;
         var queued = new QueuedAlert { Payload = alert };
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -57,6 +73,12 @@ public sealed class SqliteOfflineAlertStore : IOfflineAlertStore, IDisposable
 
     public async Task<IReadOnlyList<QueuedAlert>> DequeueAsync(CancellationToken cancellationToken = default)
     {
+        lock (_stateLock)
+        {
+            if (_knownEmpty && GetDbTimestamps() == (_knownEmptyDbWriteUtc, _knownEmptyWalWriteUtc))
+                return Array.Empty<QueuedAlert>();
+        }
+
         var alerts = new List<QueuedAlert>();
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -75,6 +97,19 @@ public sealed class SqliteOfflineAlertStore : IOfflineAlertStore, IDisposable
                 CreatedAt = DateTimeOffset.Parse(reader.GetString(2), null, DateTimeStyles.RoundtripKind)
             });
         }
+
+        lock (_stateLock)
+        {
+            if (alerts.Count == 0)
+            {
+                _knownEmpty = true;
+                (_knownEmptyDbWriteUtc, _knownEmptyWalWriteUtc) = GetDbTimestamps();
+            }
+            else
+            {
+                _knownEmpty = false;
+            }
+        }
         return alerts;
     }
 
@@ -90,6 +125,12 @@ public sealed class SqliteOfflineAlertStore : IOfflineAlertStore, IDisposable
 
     public async Task PruneAsync(TimeSpan maxAge, CancellationToken cancellationToken = default)
     {
+        lock (_stateLock)
+        {
+            if (_knownEmpty && GetDbTimestamps() == (_knownEmptyDbWriteUtc, _knownEmptyWalWriteUtc))
+                return;
+        }
+
         var cutoff = DateTimeOffset.UtcNow.Subtract(maxAge);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);

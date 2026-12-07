@@ -32,7 +32,7 @@ internal object InteractiveFeedback {
             if (AlertFeedback.alreadyCaptured(previous, key)) return
             val entry = AlertFeedback(Category = category, Severity = severity, TextPreview = text.orEmpty().take(512),
                 AlertId = alertId, textDigest = key)
-            val updated = AlertFeedback.upsert(previous, entry)
+            val updated = AlertFeedback.upsert(previous, entry, limit = 100, ratedLimit = 500)
             storage.feedbackEntries = updated
             revision.value++
             val nm = context.getSystemService(NotificationManager::class.java)
@@ -74,12 +74,54 @@ internal object InteractiveFeedback {
     }
 
     @Synchronized
+    fun setLlmAutoLogEnabled(context: Context, enabled: Boolean) {
+        val storage = SecureStorage.getInstance(context)
+        storage.llmAutoFeedbackEnabled = enabled
+        revision.value++
+    }
+
+    @Synchronized
+    fun captureLlmVerdict(
+        context: Context,
+        localCategory: String,
+        localSeverity: String,
+        text: String?,
+        alertCreated: Boolean,
+        llmCategory: String?,
+        llmSeverity: String?,
+        alertId: String? = null
+    ) {
+        try {
+            val storage = SecureStorage.getInstance(context)
+            if (!storage.llmAutoFeedbackEnabled) return
+            val rawText = text.orEmpty()
+            if (rawText.isBlank()) return
+            val previous = storage.feedbackEntries
+            val key = AlertFeedback.digest(rawText)
+            if (AlertFeedback.alreadyCaptured(previous, key)) return
+            val entry = AlertFeedback.fromLlmVerdict(
+                localCategory = localCategory,
+                localSeverity = localSeverity,
+                text = rawText,
+                alertCreated = alertCreated,
+                llmCategory = llmCategory,
+                llmSeverity = llmSeverity,
+                alertId = alertId
+            ) ?: return
+            storage.feedbackEntries = AlertFeedback.upsert(previous, entry, limit = 100, ratedLimit = 500)
+            revision.value++
+        } catch (_: Exception) {
+            // Never interfere with alert delivery.
+        }
+    }
+
+    @Synchronized
     fun rate(context: Context, id: String, tag: String, expected: String?): Boolean {
         val storage = SecureStorage.getInstance(context)
-        if (!storage.feedbackEnabled) return false
+        if (!storage.feedbackEnabled && !storage.llmAutoFeedbackEnabled) return false
         val entries = storage.feedbackEntries
         val entry = entries.find { it.Id == id }?.rate(tag, expected) ?: return false
-        storage.feedbackEntries = AlertFeedback.upsert(entries, entry)
+        storage.feedbackEntries = AlertFeedback.upsert(entries, entry, limit = 100, ratedLimit = 500)
         revision.value++
         context.getSystemService(NotificationManager::class.java).cancel(id, 0)
         return true

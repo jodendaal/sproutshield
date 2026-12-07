@@ -41,6 +41,8 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
     private Task? _tcpLoopTask;
     private string? _boundIp;
     private bool _steeringApplied;
+    private bool _hostsCleanedUp;
+    private string? _lastAppliedStamp;
     private bool _disposed;
 
     public LocalDnsProxyWebBlocker(
@@ -94,25 +96,50 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
     {
         ArgumentNullException.ThrowIfNull(policy);
         var prevPolicy = _currentPolicy;
+        var prevStamp = _lastAppliedStamp;
+        var nextStamp = ComputePolicyStamp(policy, _controlPlaneHost);
+
+        if (OperatingSystem.IsWindows() && string.Equals(nextStamp, prevStamp, StringComparison.Ordinal))
+        {
+            var shouldRun = policy.ShouldRunWebShield();
+            var wfEnabled = policy.WebFiltering?.Enabled ?? false;
+            var healthy = !shouldRun || (IsRunning && (!wfEnabled || WindowsNrptManager.IsActive));
+            if (healthy)
+            {
+                _currentPolicy = policy;
+                return new EnforcementResult
+                {
+                    RulesEvaluated = policy.WebRules.Count,
+                    ActionsTaken = IsRunning ? 1 : 0,
+                    Messages = { IsRunning ? $"DNS proxy active on {_boundIp}:53 (NRPT={(WindowsNrptManager.IsActive ? "on" : "off")})" : "DNS proxy unavailable" },
+                };
+            }
+        }
+
         var prevEvaluator = _evaluator;
         var nextEvaluator = DnsPolicyEvaluator.Compile(policy, _controlPlaneHost);
 
         _currentPolicy = policy;
         _evaluator = nextEvaluator;
+        _lastAppliedStamp = nextStamp;
 
         if (!OperatingSystem.IsWindows())
         {
             return new EnforcementResult { RulesEvaluated = policy.WebRules.Count };
         }
 
-        // Remove legacy hosts-file managed markers so allowed domains are never left poisoned.
-        try
+        // Remove legacy hosts-file managed markers once so allowed domains are never left poisoned.
+        if (!_hostsCleanedUp)
         {
-            _hostsCleanup?.ApplyRules(Array.Empty<WebRule>());
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Hosts file cleanup skipped");
+            try
+            {
+                _hostsCleanup?.ApplyRules(Array.Empty<WebRule>());
+                _hostsCleanedUp = true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Hosts file cleanup skipped");
+            }
         }
 
         var wf = nextEvaluator.Settings;
@@ -127,14 +154,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
             BrowserDohPolicyManager.ClearDohPolicies(_logger);
         }
 
-        if (prevEvaluator.Settings.Enabled != wf.Enabled ||
-            prevPolicy.ShouldRunWebShield() != policy.ShouldRunWebShield() ||
-            prevPolicy.ScreenTime.InternetPaused != policy.ScreenTime.InternetPaused ||
-            prevEvaluator.Settings.SafesearchEnabled != wf.SafesearchEnabled ||
-            !string.Equals(prevEvaluator.Settings.DnsProfile, wf.DnsProfile, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(prevEvaluator.Settings.LocalDnsServer, wf.LocalDnsServer, StringComparison.OrdinalIgnoreCase) ||
-            prevEvaluator.Settings.YoutubeRestrictedMode != wf.YoutubeRestrictedMode ||
-            policy.Version != prevPolicy.Version)
+        if (prevStamp is not null && !string.Equals(prevStamp, nextStamp, StringComparison.Ordinal))
         {
             WindowsNrptManager.FlushDnsCache();
         }
@@ -145,6 +165,60 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
             ActionsTaken = IsRunning ? 1 : 0,
             Messages = { IsRunning ? $"DNS proxy active on {_boundIp}:53 (NRPT={(WindowsNrptManager.IsActive ? "on" : "off")})" : "DNS proxy unavailable" },
         };
+    }
+
+    private static string ComputePolicyStamp(Policy policy, string? controlPlaneHost)
+    {
+        var sb = new System.Text.StringBuilder(256);
+        var wf = policy.WebFiltering ?? new WebFilteringSettings();
+        var st = policy.ScreenTime;
+        var nowUtc = DateTimeOffset.UtcNow;
+        var nowLocal = DateTime.Now;
+
+        sb.Append(controlPlaneHost ?? string.Empty).Append('|')
+            .Append(policy.Version).Append('|')
+            .Append(policy.ShouldRunWebShield()).Append('|')
+            .Append(ScreenTimeEvaluator.IsInternetPaused(st, nowUtc)).Append('|')
+            .Append(wf.Enabled).Append('|')
+            .Append(wf.DnsProfile).Append('|')
+            .Append(wf.LocalDnsServer).Append('|')
+            .Append(wf.SafesearchEnabled).Append('|')
+            .Append(wf.YoutubeRestrictedMode).Append('|')
+            .Append(wf.BlockDohBypass).Append('|')
+            .Append(wf.FriendlyBlockAlerts).Append('|');
+
+        if (wf.BlockedCategories is not null)
+        {
+            foreach (var c in wf.BlockedCategories)
+                sb.Append(c).Append(',');
+        }
+        sb.Append('|');
+
+        foreach (var r in policy.WebRules)
+            sb.Append(r.Action).Append(':').Append(r.Host).Append(';');
+        sb.Append('|');
+
+        foreach (var r in policy.Rules)
+        {
+            if (string.Equals(r.Type, "web", StringComparison.OrdinalIgnoreCase))
+                sb.Append(r.Action).Append(':').Append(r.Target).Append(';');
+        }
+        sb.Append('|');
+
+        if (st?.Schedules is not null)
+        {
+            foreach (var s in st.Schedules)
+            {
+                sb.Append(s.Id).Append(':')
+                    .Append(s.Enabled).Append(':')
+                    .Append(s.Mode).Append(':')
+                    .Append(ScreenTimeEvaluator.IsScheduleActive(s, nowLocal)).Append(':')
+                    .Append(string.Join(",", s.BlockedCategories)).Append(':')
+                    .Append(string.Join(",", s.BlockedDomains)).Append(';');
+            }
+        }
+
+        return sb.ToString();
     }
 
     public ProtectionStatus GetProtectionStatus(bool parentPinSet)
