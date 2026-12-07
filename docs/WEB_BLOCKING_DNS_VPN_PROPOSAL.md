@@ -1,6 +1,6 @@
 # Architecture & UX Proposal: Zero-Friction Website Blocking, DNS & VPN Filtering
 
-- **Status:** Exploratory Proposal (Awaiting Approval)
+- **Status:** Design Decisions Approved (Ready for Phase 1 Implementation)
 - **Date:** 2026-12-07
 - **Branch:** `explore/website-blocking-dns-vpn`
 - **Scope:** `apps/child-android`, `apps/child-windows`, `services/server`, `apps/web`
@@ -195,14 +195,14 @@ Both platforms intentionally **reject TLS MITM / local Root CA injection** for w
 | --- | --- |
 | Parent types server URL (`10.0.2.2:8000` / `localhost:8000`) and 6-char code manually. | **QR Code + Deep Link Pairing:** Web dashboard pairing modal displays a QR code and clickable link encoding `sproutshield://pair?code=ABC123&server=https%3A%2F%2F...` alongside the 6-char fallback code. |
 | Release builds default to emulator/localhost URLs. | Support optional build-time default server URL (`DEFAULT_BASE_URL` / CI env) for hosted deployments while keeping custom URL override tucked under "Advanced / Self-hosted server". |
-| Device starts with empty policy (`version = 1`, no web blocking). | **Role-Based Automatic Policy Provisioning:** When `POST /devices/pairing-code` or `POST /devices/pair` associates a device with a member role (`child`, `teen`, `elder`), server auto-populates an active initial `Policy`:<br>• `child`: `family` DoH + SafeSearch ON + YouTube Moderate + DoH guard ON<br>• `teen`: `family` DoH + SafeSearch ON + YouTube Off + DoH guard ON<br>• `elder`: `malware` DoH (phishing/scam protection) + Scam Shield banner ON + SafeSearch OFF |
+| Device starts with empty policy (`version = 1`, no web blocking). | **Role-Based Automatic Policy Provisioning:** When `POST /devices/pairing-code` or `POST /devices/pair` associates a device with a member role (`child`, `teen`, `elder`), server auto-populates an active initial `Policy`:<br>• `child`: `family` Cloudflare DoH + SafeSearch ON + YouTube Off + DoH guard ON<br>• `teen`: `family` Cloudflare DoH + SafeSearch ON + YouTube Off + DoH guard ON<br>• `elder`: `malware` Cloudflare DoH (phishing/scam protection) + Scam Shield banner ON + SafeSearch OFF |
 
 ### 6.2 Windows Parent Experience (~60 Seconds, Zero Network Settings)
 
 1. Parent downloads and runs `sproutshield-child-agent-<version>-setup.exe` (1 Windows UAC click).
 2. Inno Setup (`PrivilegesRequired=admin`) installs `SproutShieldChild` (`LocalSystem`), registers the `sproutshield://` URI handler in `HKLM\Software\Classes\sproutshield`, configures the Tray watchdog, and launches `SproutShield.ChildWindows.Tray.exe --setup`.
 3. Parent clicks **"Pair this PC"** in the browser dashboard on that PC (triggers `sproutshield://pair?...`) **or** enters the 6-char code.
-4. Tray immediately prompts **"Create a 4-digit Parent PIN"** (strongly encouraged, prevents child from closing Tray or uninstalling casually).
+4. Tray requires **"Create a 4-digit Parent PIN"** to complete setup (prevents closing Tray or disabling settings casually).
 5. `SproutShieldChild` receives the role-default policy and **automatically** enables:
    - Loopback DNS Proxy (`127.0.0.1:53`)
    - Global Windows NRPT rule + DNS cache flush
@@ -217,7 +217,7 @@ Android forbids apps from silently enabling VPN, Accessibility, Usage Access, or
 1. **Pair in 1 Scan:** Scan QR code (using CameraX/ML Kit barcode or tap `sproutshield://pair` link) -> pairs device & syncs/persists role-default policy immediately.
 2. **Card 1 — Web & SafeSearch Shield (1 Tap):** Plain-English card (*"Blocks unsafe & blocked websites across all browsers and apps"*). Tapping **"Turn On"** calls `VpnService.prepare()` -> **1 system "OK" tap** -> `SproutVpnService` starts immediately. *(Crucially, `VpnService` does NOT hit Android 13+ "Restricted settings" even on sideloaded APKs!)*
 3. **Card 2 — App Limits & Risk Alerts (Accessibility + Usage Access):** Deep-links directly to SproutShield's Accessibility & Usage Access pages. If installed via sideloaded APK on Android 13+, automatically shows a 2-step visual guide (*"Tap App Info -> 3-dot menu -> Allow restricted settings"*).
-4. **Card 3 — Lock It Down (Parent PIN + Optional Hardening):** Prompts to set the 4-digit Parent PIN right away, offers a 1-tap shortcut to enable **Device Admin** (`AdminReceiver`), and shows an optional **"Make Web Shield tamper-proof (Always-On VPN)"** deep-link (`Settings.ACTION_VPN_SETTINGS`) for older children.
+4. **Card 3 — Lock It Down (Required Parent PIN + Optional Hardening):** Requires setting a 4-digit Parent PIN to complete onboarding, offers a 1-tap shortcut to enable **Device Admin** (`AdminReceiver`), and shows an optional **"Make Web Shield tamper-proof (Always-On VPN)"** deep-link (`Settings.ACTION_VPN_SETTINGS`) for older children. *(Play Console disclosure pre-prompts are omitted for Phase 1 since distribution uses sideloaded APKs.)*
 5. **HomeScreen Status Pill:** Child `My Activity` home screen shows a clean `"Protected"` badge (or `"Action needed — ask parent"` if VPN or Accessibility is off), while the parent dashboard shows real-time capability health per device.
 
 ---
@@ -244,7 +244,7 @@ Keep `rules` and `web_rules` fully backward-compatible while adding a structured
     "dns_profile": "family",          // "off" | "malware" | "family" | "quad9" | "adguard_family" | "clean"
     "blocked_categories": ["adult", "malware_phishing", "gambling"],
     "safesearch_enabled": true,
-    "youtube_restricted_mode": "moderate", // "off" | "moderate" | "strict"
+    "youtube_restricted_mode": "off",       // "off" | "moderate" | "strict"
     "block_doh_bypass": true,
     "friendly_block_alerts": true
   }
@@ -258,9 +258,9 @@ Keep `rules` and `web_rules` fully backward-compatible while adding a structured
 
 Replace the bare domain box with a clear, non-technical **Web & Search Safety** card:
 1. **Simple Protection Preset Selector (Top-Level):**
-   - **Strict Child** (Family DoH + SafeSearch + YouTube Moderate + Adult/Gambling/Social/AI presets)
-   - **Balanced Teen** (Family DoH + SafeSearch + Adult/Malware/Gambling)
-   - **Scam & Phishing Shield (Elder / General)** (Malware/Phishing DoH only, SafeSearch off)
+   - **Strict Child** (Cloudflare Family DoH + SafeSearch + YouTube Off by default + Adult/Gambling/Social/AI presets)
+   - **Balanced Teen** (Cloudflare Family DoH + SafeSearch + Adult/Malware/Gambling)
+   - **Scam & Phishing Shield (Elder / General)** (Cloudflare Security Malware/Phishing DoH only, SafeSearch off)
    - **Custom / Off**
 2. **Simple Toggles:** SafeSearch (`On/Off`), YouTube Restricted Mode (`Off / Moderate / Strict`), Category chips (`Adult`, `Malware & Phishing`, `Social Media`, `Gaming`, `Video Streaming`, `Gambling`), and Bypass Guard (`Block Private/Secure DNS workarounds`).
 3. **Custom Exceptions (`Always Allow` & `Always Block`):** Two clear lists so parents can unblock a false positive (`allow`) just as easily as blocking a site (`block`).
@@ -295,10 +295,10 @@ Replace the bare domain box with a clear, non-technical **Web & Search Safety** 
 
 ---
 
-## 9. Open Decisions for Approval Before Implementation
+## 9. Approved Architecture Decisions
 
-1. **Default Upstream Protective DNS Provider:** Prefer **Cloudflare for Families** (`family.cloudflare-dns.com` / `security.cloudflare-dns.com`) or **AdGuard DNS** (`family.adguard-dns.com` / `dns.adguard-dns.com`) as SproutShield's default upstream DoH? *(Cloudflare has lowest global latency; AdGuard also blocks trackers/ads, which can occasionally break affiliate/shopping links.)*
-2. **YouTube Restricted Mode Default for `child` Role:** Should **Strict Child** default YouTube Restricted Mode to `moderate` (blocks mature videos while allowing most kid/school content) or `off` (less likely to surprise parents when benign videos disappear)?
-3. **Google Play vs Sideload Distribution Priority on Android:** Publishing `VpnService` (`specialUse`) + `AccessibilityService` on Google Play requires strict Play Console disclosures, demo videos, and prominent in-app disclosure dialogs before permission prompts. Confirm whether to include Play-compliant pre-prompt disclosure screens in Phase 1.
-4. **Parent PIN Enforcement During Initial Setup:** Should setting a 4-digit Parent PIN be **mandatory** to finish onboarding on child devices, or **strongly prompted with a "Skip for now"** option (e.g. for `elder` / trusted family use)?
-5. **Windows Browser `"Managed by your organization"` Trade-Off:** Confirm approval to write `HKLM\SOFTWARE\Policies\...` (`DnsOverHttpsMode = "off"`) and Firefox `policies.json` during setup (causes browsers to display `"Managed by your organization"`, cleanly reverted on uninstall), paired with Phase 2 dynamic WFP rules.
+1. **Default Upstream Protective DNS Provider:** **Cloudflare for Families** (`family.cloudflare-dns.com` / `security.cloudflare-dns.com` / `cloudflare-dns.com`).
+2. **YouTube Restricted Mode Default (`child` role):** **`off`** (the `Off / Moderate / Strict` selector remains available in the parent dashboard).
+3. **Android Distribution Priority:** **Sideloaded APK UX first** — keep the 3-tap checklist + Android 13+ "Restricted settings" helper streamlined without Google Play Console pre-prompt disclosure dialogs in Phase 1.
+4. **Parent PIN During Initial Setup:** **Required** during onboarding to finish device setup.
+5. **Windows Browser `HKLM` DoH Policy:** **Approved** — automatically apply `DnsOverHttpsMode = "off"` (Chrome/Edge/Brave) and Firefox `policies.json`, cleanly reverted on uninstall, paired with Phase 2 dynamic WFP rules.
