@@ -1,0 +1,199 @@
+using System.Net;
+using Microsoft.Extensions.Logging.Abstractions;
+using SproutShield.ChildWindows.Core.Configuration;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
+using SproutShield.ChildWindows.Core.Models;
+
+namespace SproutShield.ChildWindows.Core.Tests;
+
+public class LocalDnsFilteringTests
+{
+    private sealed class FakeUpstreamResolver : IDnsUpstreamResolver
+    {
+        public readonly List<(string Profile, string QName, ushort QType)> Calls = new();
+
+        public Task<byte[]?> ResolveAsync(byte[] queryPacket, string profile, CancellationToken cancellationToken = default)
+        {
+            DnsWireCodec.TryParseQuestion(queryPacket, out var q);
+            Calls.Add((profile, q.QName, q.QType));
+            var ip = q.QType == DnsWireCodec.TypeAaaa
+                ? IPAddress.Parse("2001:db8::1")
+                : IPAddress.Parse("93.184.216.34");
+            return Task.FromResult<byte[]?>(DnsWireCodec.BuildAddressResponse(queryPacket, q, new[] { ip }, 120));
+        }
+
+        public Task<IReadOnlyList<IPAddress>> ResolveTargetAddressesAsync(
+            string targetHost,
+            ushort qtype,
+            string profile,
+            CancellationToken cancellationToken = default)
+        {
+            Calls.Add((profile, targetHost, qtype));
+            IReadOnlyList<IPAddress> ips = qtype == DnsWireCodec.TypeAaaa
+                ? new[] { IPAddress.Parse("2001:4860:4802:32::78") }
+                : new[] { IPAddress.Parse("216.239.38.120") };
+            return Task.FromResult(ips);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    [Fact]
+    public void DomainTrie_Matches_Exact_And_Subdomains_Without_False_Sibling_Match()
+    {
+        var trie = new DomainTrie();
+        trie.Add("https://www.Example.com/path");
+
+        Assert.True(trie.Matches("example.com"));
+        Assert.True(trie.Matches("www.example.com."));
+        Assert.True(trie.Matches("cdn.sub.example.com"));
+        Assert.False(trie.Matches("notexample.com"));
+        Assert.False(trie.Matches("example.org"));
+    }
+
+    [Fact]
+    public void Evaluator_Honours_Strict_Precedence_And_SafeSearch_Https_Suppression()
+    {
+        var policy = new Policy
+        {
+            WebRules =
+            {
+                new WebRule { Host = "reddit.com", Action = "block" },
+                new WebRule { Host = "docs.reddit.com", Action = "allow" },
+            },
+            WebFiltering = new WebFilteringSettings
+            {
+                Enabled = true,
+                DnsProfile = "family",
+                BlockedCategories = new() { "gaming", "social_media" },
+                SafesearchEnabled = true,
+                YoutubeRestrictedMode = "moderate",
+                BlockDohBypass = true,
+            },
+        };
+
+        var evaluator = DnsPolicyEvaluator.Compile(policy);
+
+        Assert.Equal(DnsDecisionKind.BypassUpstream, evaluator.Evaluate("connectivitycheck.gstatic.com", DnsWireCodec.TypeA).Kind);
+        Assert.Equal(DnsDecisionKind.BypassUpstream, evaluator.Evaluate("printer.local", DnsWireCodec.TypeA).Kind);
+        Assert.Equal(DnsDecisionKind.BlockNxDomain, evaluator.Evaluate("use-application-dns.net", DnsWireCodec.TypeA).Kind);
+        Assert.Equal(DnsDecisionKind.AllowClean, evaluator.Evaluate("docs.reddit.com", DnsWireCodec.TypeA).Kind);
+        Assert.Equal(DnsDecisionKind.BlockNxDomain, evaluator.Evaluate("old.reddit.com", DnsWireCodec.TypeA).Kind);
+        Assert.Equal(DnsDecisionKind.BlockNxDomain, evaluator.Evaluate("www.roblox.com", DnsWireCodec.TypeA).Kind);
+
+        var googleA = evaluator.Evaluate("www.google.com", DnsWireCodec.TypeA);
+        Assert.Equal(DnsDecisionKind.SafeSearchRewrite, googleA.Kind);
+        Assert.Equal("forcesafesearch.google.com", googleA.TargetCname);
+
+        var googleHttps = evaluator.Evaluate("www.google.com", DnsWireCodec.TypeHttps);
+        Assert.Equal(DnsDecisionKind.BlockHttpsNoData, googleHttps.Kind);
+
+        var yt = evaluator.Evaluate("www.youtube.com", DnsWireCodec.TypeA);
+        Assert.Equal(DnsDecisionKind.SafeSearchRewrite, yt.Kind);
+        Assert.Equal("restrictmoderate.youtube.com", yt.TargetCname);
+
+        var normal = evaluator.Evaluate("wikipedia.org", DnsWireCodec.TypeA);
+        Assert.Equal(DnsDecisionKind.ForwardProtective, normal.Kind);
+        Assert.Equal("family", normal.DnsProfile);
+    }
+
+    [Fact]
+    public async Task LocalDnsProxyWebBlocker_Processes_Wire_Queries_End_To_End()
+    {
+        var upstream = new FakeUpstreamResolver();
+        using var blocker = new LocalDnsProxyWebBlocker(upstream, NullLogger<LocalDnsProxyWebBlocker>.Instance);
+
+        var policy = new Policy
+        {
+            Version = 2,
+            WebRules =
+            {
+                new WebRule { Host = "blocked-site.test", Action = "block" },
+                new WebRule { Host = "bbc.co.uk", Action = "allow" },
+            },
+            WebFiltering = new WebFilteringSettings
+            {
+                Enabled = true,
+                DnsProfile = "family",
+                SafesearchEnabled = true,
+                BlockDohBypass = true,
+                FriendlyBlockAlerts = false,
+            },
+        };
+
+        // Update internal evaluator cleanly (on Windows ApplyPolicy also touches registry if enabled; test evaluator via Reflection or disabled ApplyRules)
+        blocker.GetType()
+            .GetField("_evaluator", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(blocker, DnsPolicyEvaluator.Compile(policy));
+
+        // 1. Blocked domain -> NXDOMAIN (RCODE=3) without touching upstream
+        var blockedQuery = DnsWireCodec.BuildEncodedQuery("sub.blocked-site.test", DnsWireCodec.TypeA, transactionId: 0x4242);
+        var blockedReply = await blocker.HandleDnsPacketAsync(blockedQuery);
+        Assert.Equal((byte)0x42, blockedReply[0]);
+        Assert.Equal((byte)0x42, blockedReply[1]);
+        Assert.Equal(3, blockedReply[3] & 0x0F); // NXDOMAIN
+        Assert.Empty(upstream.Calls);
+
+        // 2. Explicit allow -> clean Cloudflare upstream
+        var allowQuery = DnsWireCodec.BuildEncodedQuery("news.bbc.co.uk", DnsWireCodec.TypeA, transactionId: 0x1111);
+        var allowReply = await blocker.HandleDnsPacketAsync(allowQuery);
+        Assert.Equal(0, allowReply[3] & 0x0F);
+        Assert.Single(upstream.Calls);
+        Assert.Equal("clean", upstream.Calls[0].Profile);
+
+        // 3. SafeSearch rewrite -> resolved VIP + HTTPS NODATA
+        var searchQuery = DnsWireCodec.BuildEncodedQuery("www.google.com", DnsWireCodec.TypeA);
+        var searchReply = await blocker.HandleDnsPacketAsync(searchQuery);
+        var ips = DnsWireCodec.ExtractAnswerAddresses(searchReply, out _);
+        Assert.Contains(IPAddress.Parse("216.239.38.120"), ips);
+
+        var httpsQuery = DnsWireCodec.BuildEncodedQuery("www.google.com", DnsWireCodec.TypeHttps);
+        var httpsReply = await blocker.HandleDnsPacketAsync(httpsQuery);
+        Assert.Equal(0, httpsReply[3] & 0x0F);
+        Assert.Empty(DnsWireCodec.ExtractAnswerAddresses(httpsReply, out _));
+    }
+
+    [Fact]
+    public void BrowserDohPolicyManager_Updates_And_Cleans_Firefox_Policy_Json()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "sproutshield-ff-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var distDir = Path.Combine(tempDir, "distribution");
+            Directory.CreateDirectory(distDir);
+            var jsonPath = Path.Combine(distDir, "policies.json");
+            File.WriteAllText(jsonPath, """{"policies":{"DisableTelemetry":true}}""");
+
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: true);
+            var enabledText = File.ReadAllText(jsonPath);
+            Assert.Contains("DNSOverHTTPS", enabledText);
+            Assert.Contains("DisableTelemetry", enabledText);
+
+            BrowserDohPolicyManager.ApplyFirefoxPolicy(tempDir, disableDoh: false);
+            var clearedText = File.ReadAllText(jsonPath);
+            Assert.DoesNotContain("DNSOverHTTPS", clearedText);
+            Assert.Contains("DisableTelemetry", clearedText);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PairingUriParser_Extracts_Code_And_Server()
+    {
+        Assert.True(PairingUriParser.TryParse("sproutshield://pair?code=ab12cd&server=https%3A%2F%2Fapi.example.com%2F", out var parsed));
+        Assert.Equal("AB12CD", parsed.Code);
+        Assert.Equal("https://api.example.com", parsed.ServerUrl);
+
+        Assert.False(PairingUriParser.TryParse("https://example.com/pair?code=123456", out _));
+        Assert.False(PairingUriParser.TryParse("sproutshield://pair?server=https://api.example.com", out _));
+    }
+}

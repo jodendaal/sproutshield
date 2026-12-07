@@ -91,12 +91,24 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return true;
     }
 
-    public async Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default)
+    public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>
+        CheckInAsync(deviceId, null, cancellationToken);
+
+    public async Task<bool> CheckInAsync(
+        string deviceId,
+        ProtectionStatus? protectionStatus,
+        CancellationToken cancellationToken = default)
     {
-        var response = await SendAuthorizedAsync(
-            HttpMethod.Post,
-            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/check-in",
-            cancellationToken);
+        var response = protectionStatus is null
+            ? await SendAuthorizedAsync(
+                HttpMethod.Post,
+                $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/check-in",
+                cancellationToken)
+            : await SendAuthorizedAsync(
+                HttpMethod.Post,
+                $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/check-in",
+                new CheckInRequest { ProtectionStatus = protectionStatus },
+                cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {

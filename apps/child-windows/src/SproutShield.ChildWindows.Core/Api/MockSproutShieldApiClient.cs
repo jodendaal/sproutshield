@@ -67,9 +67,12 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         return Task.FromResult(true);
     }
 
-    public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default)
+    public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>
+        CheckInAsync(deviceId, null, cancellationToken);
+
+    public Task<bool> CheckInAsync(string deviceId, ProtectionStatus? protectionStatus, CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation("Mock check-in for {DeviceId}", deviceId);
+        _logger.LogInformation("Mock check-in for {DeviceId} (webShield={WebShield})", deviceId, protectionStatus?.WebShield ?? "none");
         return Task.FromResult(true);
     }
 

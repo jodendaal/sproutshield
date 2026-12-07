@@ -54,6 +54,9 @@ Name: "{group}\Uninstall SproutShield Agent"; Filename: "{uninstallexe}"
 
 [Registry]
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "SproutShieldChildTray"; ValueData: """{app}\SproutShield.ChildWindows.Tray.exe"""; Flags: uninsdeletevalue; Tasks: startuptray
+Root: HKLM; Subkey: "Software\Classes\sproutshield"; ValueType: string; ValueName: ""; ValueData: "URL:SproutShield Pairing Protocol"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\sproutshield"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Classes\sproutshield\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\SproutShield.ChildWindows.Tray.exe"" ""%1"""; Flags: uninsdeletekey
 
 [Run]
 ; Create the shared data directory and grant the logged-in user (and service) write access
@@ -70,20 +73,27 @@ Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}\appsettings.json"" /gr
 Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"; Description: "Open SproutShield setup"; Flags: nowait postinstall skipifsilent unchecked; StatusMsg: "Opening SproutShield setup..."
 
 [UninstallRun]
-; Remove tray watchdog task and stop/remove the service
+; Remove tray watchdog task, stop/remove service, and revert NRPT + browser DoH policies
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""SproutShieldChildTrayWatchdog"" /F"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "stop {#ServiceName}"; Flags: runhidden
 Filename: "{sys}\sc.exe"; Parameters: "delete {#ServiceName}"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}"" /f"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Google\Chrome"" /v DnsOverHttpsMode /f"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\Microsoft\Edge"" /v DnsOverHttpsMode /f"; Flags: runhidden
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKLM\SOFTWARE\Policies\BraveSoftware\Brave"" /v DnsOverHttpsMode /f"; Flags: runhidden
+Filename: "{sys}\ipconfig.exe"; Parameters: "/flushdns"; Flags: runhidden
 
 [Code]
 function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
 begin
-  // Disable the watchdog task, stop the service, and close the tray app before
+  // Disable the watchdog task, stop the service, flush NRPT, and close the tray app before
   // replacing files so the installer does not need a reboot.
   Exec(ExpandConstant('{sys}\schtasks.exe'), '/Change /TN "SproutShieldChildTrayWatchdog" /DISABLE', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\reg.exe'), 'delete "HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig\{7E2E9E11-8B3B-4A7C-B4A2-5D4F0C1A9001}" /f', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\ipconfig.exe'), '/flushdns', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM SproutShield.ChildWindows.Tray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;
 end;

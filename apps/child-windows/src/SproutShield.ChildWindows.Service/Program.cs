@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Enforcement;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Location;
 using SproutShield.ChildWindows.Core.ML;
 using SproutShield.ChildWindows.Core.Reporting;
@@ -45,7 +46,10 @@ public static class Program
         });
 
         builder.Services.AddSingleton<IAppBlocker, ProcessAppBlocker>();
-        builder.Services.AddSingleton<IWebBlocker, HostsFileWebBlocker>();
+        builder.Services.AddSingleton<IDnsUpstreamResolver, CloudflareDohClient>();
+        builder.Services.AddSingleton<LocalDnsProxyWebBlocker>();
+        builder.Services.AddSingleton<IWebBlocker>(sp => sp.GetRequiredService<LocalDnsProxyWebBlocker>());
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<LocalDnsProxyWebBlocker>());
         builder.Services.AddSingleton<IOfflineAlertStore>(sp =>
         {
             SharedStoragePaths.MigrateFromLocalAppData("alerts.db");

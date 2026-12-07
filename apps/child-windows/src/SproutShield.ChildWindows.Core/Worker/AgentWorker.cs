@@ -191,7 +191,8 @@ public sealed class AgentWorker : BackgroundService
     {
         try
         {
-            await _apiClient.CheckInAsync(deviceId, cancellationToken);
+            var protectionStatus = _webBlocker.GetProtectionStatus(ReadParentPinSet());
+            await _apiClient.CheckInAsync(deviceId, protectionStatus, cancellationToken);
             _logger.LogDebug("Check-in posted for {DeviceId}", deviceId);
         }
         catch (Exception ex)
@@ -205,7 +206,7 @@ public sealed class AgentWorker : BackgroundService
         try
         {
             _appBlocker.Enforce(_cachedPolicy.AppRules);
-            _webBlocker.ApplyRules(_cachedPolicy.WebRules);
+            _webBlocker.ApplyPolicy(_cachedPolicy);
         }
         catch (PlatformNotSupportedException ex)
         {
@@ -214,6 +215,24 @@ public sealed class AgentWorker : BackgroundService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Policy enforcement failed.");
+        }
+    }
+
+    private static bool ReadParentPinSet()
+    {
+        if (!OperatingSystem.IsWindows())
+            return false;
+        try
+        {
+            var settingsPath = SharedStoragePaths.SettingsFilePath;
+            if (!File.Exists(settingsPath))
+                return false;
+            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(settingsPath));
+            return !string.IsNullOrWhiteSpace(node?["ParentPinHash"]?.GetValue<string>());
+        }
+        catch
+        {
+            return false;
         }
     }
 

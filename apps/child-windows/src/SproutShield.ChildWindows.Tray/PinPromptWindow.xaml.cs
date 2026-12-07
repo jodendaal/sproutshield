@@ -7,20 +7,37 @@ public partial class PinPromptWindow : Window
 {
     private readonly Func<string, bool>? _validator;
     private readonly bool _isSetMode;
+    private readonly bool _required;
 
     public string? EnteredPin { get; private set; }
 
-    private PinPromptWindow(string title, string subtitle, string submitText, bool isSetMode, Func<string, bool>? validator)
+    private PinPromptWindow(
+        string title,
+        string subtitle,
+        string submitText,
+        bool isSetMode,
+        Func<string, bool>? validator,
+        bool required = false)
     {
         InitializeComponent();
         _isSetMode = isSetMode;
         _validator = validator;
+        _required = required;
         Title = title;
         TitleText.Text = title;
         SubtitleText.Text = subtitle;
         SubmitButton.Content = submitText;
         ConfirmPanel.Visibility = isSetMode ? Visibility.Visible : Visibility.Collapsed;
+        CancelButton.Visibility = required ? Visibility.Collapsed : Visibility.Visible;
         PrimaryLabel.Text = isSetMode ? "New PIN (at least 4 digits)" : "Parent PIN";
+        if (required)
+        {
+            Closing += (_, args) =>
+            {
+                if (DialogResult != true)
+                    args.Cancel = true;
+            };
+        }
         Loaded += (_, _) => PinBox.Focus();
     }
 
@@ -35,14 +52,17 @@ public partial class PinPromptWindow : Window
         return dialog.ShowDialog() == true;
     }
 
-    public static string? PromptSetPin(bool isChanging)
+    public static string? PromptSetPin(bool isChanging, bool required = false)
     {
         var dialog = new PinPromptWindow(
             title: isChanging ? "Change Parent PIN" : "Set Parent PIN",
-            subtitle: "Choose a PIN (at least 4 digits) to protect SproutShield settings and debug controls in the system tray.",
+            subtitle: required
+                ? "Create a 4+ digit Parent PIN to finish setup and protect SproutShield settings and controls."
+                : "Choose a PIN (at least 4 digits) to protect SproutShield settings and debug controls in the system tray.",
             submitText: "Save PIN",
             isSetMode: true,
-            validator: null);
+            validator: null,
+            required: required);
         return dialog.ShowDialog() == true ? dialog.EnteredPin : null;
     }
 
@@ -53,7 +73,7 @@ public partial class PinPromptWindow : Window
             Submit();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape)
+        else if (e.Key == Key.Escape && !_required)
         {
             DialogResult = false;
             Close();
