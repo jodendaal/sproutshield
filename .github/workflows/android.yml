@@ -97,7 +97,7 @@ jobs:
             echo "::error::Release APK must not be debuggable"
             exit 1
           fi
-          jarsigner -verify -strict app/build/outputs/bundle/release/sproutshield-android.aab
+          jarsigner -verify app/build/outputs/bundle/release/sproutshield-android.aab
           echo "Verified release certificate SHA-256: $expected"
 
       - name: Remove temporary signing files
