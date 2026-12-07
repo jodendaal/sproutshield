@@ -23,7 +23,7 @@ echo "=== Cloning SproutShield ==="
 mkdir -p /opt
 cd /opt
 if [ ! -d sproutshield ]; then
-  git clone https://github.com/jodendaal/sproutshield.git
+  git clone https://github.com/sproutshield/sproutshield.git
 fi
 cd sproutshield
 git pull

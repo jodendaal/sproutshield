@@ -13,7 +13,7 @@ SproutShield protects children online, so we take security seriously.
 
 Please do **not** open a public issue for security problems.
 
-Instead, report privately via [GitHub Security Advisories](https://github.com/jodendaal/sproutshield/security/advisories/new).
+Instead, report privately via [GitHub Security Advisories](https://github.com/sproutshield/sproutshield/security/advisories/new).
 
 We will:
 1. Acknowledge the report within 72 hours.

@@ -14,7 +14,7 @@ class RiskEnsembleTest {
     fun sanitizerStripsBenignUiAndUrls() {
         assertEquals("", ScreenTextSanitizer.clean("Verify your email address to complete registration"))
         assertEquals("", ScreenTextSanitizer.clean("Forgot your password? Reset it here"))
-        assertEquals("", ScreenTextSanitizer.clean("https://github.com/jodendaal/sproutshield"))
+        assertEquals("", ScreenTextSanitizer.clean("https://github.com/sproutshield/sproutshield"))
         assertEquals("", ScreenTextSanitizer.clean("OK"))
 
         val cleaned = ScreenTextSanitizer.clean("14:22 UserA: hey wanna play roblox?\nAccept all cookies")

@@ -41,7 +41,7 @@ Answer questions in issues and discussions. It's a great way to contribute witho
 The fastest way to get started:
 
 ```bash
-git clone https://github.com/jodendaal/sproutshield.git
+git clone https://github.com/sproutshield/sproutshield.git
 cd sproutshield
 ./scripts/setup.sh
 ```
@@ -66,6 +66,6 @@ For detailed setup, see [docs/SETUP.md](./docs/SETUP.md).
 
 ## Questions?
 
-Open a [Discussion](https://github.com/jodendaal/sproutshield/discussions) or ask in an issue.
+Open a [Discussion](https://github.com/sproutshield/sproutshield/discussions) or ask in an issue.
 
 Thank you for helping families stay safe online!

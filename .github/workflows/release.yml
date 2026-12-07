@@ -165,7 +165,7 @@ jobs:
             - The Android APK is a debug build for local testing.
             - The Windows installer requires Administrator rights and installs the SproutShield Child Agent as a Windows Service.
             - The standalone zip is useful if you prefer to install the service manually.
-            - See [docs/REAL_DEVICE_TEST.md](https://github.com/jodendaal/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md) for setup instructions.
+            - See [docs/REAL_DEVICE_TEST.md](https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md) for setup instructions.
           prerelease: ${{ steps.resolve.outputs.prerelease == 'true' }}
           files: ./release/*
           fail_on_unmatched_files: true

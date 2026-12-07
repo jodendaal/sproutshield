@@ -151,7 +151,7 @@ public class LighthouseTests
     {
         Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("Verify your email address to complete registration"));
         Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("Forgot your password? Reset it here"));
-        Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("https://github.com/jodendaal/sproutshield"));
+        Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("https://github.com/sproutshield/sproutshield"));
         Assert.Equal(string.Empty, ScreenTextSanitizer.Clean("OK"));
 
         var cleaned = ScreenTextSanitizer.Clean("14:22 UserA: hey wanna play roblox?\nAccept all cookies");

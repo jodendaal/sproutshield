@@ -38,7 +38,7 @@ These are active open-source projects in the same space. They are not competitor
 
 ## Suggested outreach message (for GitHub issues / discussions)
 
-> Hi! I'm building SproutShield — a free, open-source parental control app for Android (https://github.com/jodendaal/sproutshield). We're taking a privacy-first, self-hosted approach with Docker and optional local LLMs. I really admire the work you've done on [project name], especially [specific feature]. Would you be open to a quick chat about lessons learned or potential collaboration? No pressure — happy to just say thanks for the great work either way.
+> Hi! I'm building SproutShield — a free, open-source parental control app for Android (https://github.com/sproutshield/sproutshield). We're taking a privacy-first, self-hosted approach with Docker and optional local LLMs. I really admire the work you've done on [project name], especially [specific feature]. Would you be open to a quick chat about lessons learned or potential collaboration? No pressure — happy to just say thanks for the great work either way.
 
 ## Good first issues to create
 

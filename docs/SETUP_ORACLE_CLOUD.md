@@ -65,13 +65,13 @@ ssh -i /path/to/your-key.key ubuntu@<PUBLIC_IP>
 Inside the VM:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jodendaal/sproutshield/main/scripts/setup-oracle-cloud.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sproutshield/sproutshield/main/scripts/setup-oracle-cloud.sh | bash
 ```
 
 Or clone and run it manually:
 
 ```bash
-git clone https://github.com/jodendaal/sproutshield.git ~/sproutshield
+git clone https://github.com/sproutshield/sproutshield.git ~/sproutshield
 cd ~/sproutshield
 bash scripts/setup-oracle-cloud.sh
 ```

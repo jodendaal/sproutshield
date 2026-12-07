@@ -1,9 +1,9 @@
 # SproutShield 🌱🛡️
 
-[![Android CI](https://github.com/jodendaal/sproutshield/actions/workflows/android.yml/badge.svg)](https://github.com/jodendaal/sproutshield/actions/workflows/android.yml)
-[![Windows CI](https://github.com/jodendaal/sproutshield/actions/workflows/windows.yml/badge.svg)](https://github.com/jodendaal/sproutshield/actions/workflows/windows.yml)
-[![Web / Server CI](https://github.com/jodendaal/sproutshield/actions/workflows/web.yml/badge.svg)](https://github.com/jodendaal/sproutshield/actions/workflows/web.yml)
-[![GitHub Pages](https://img.shields.io/badge/Website-sproutshield.github.io%2Fsproutshield-10b981)](https://jodendaal.github.io/sproutshield/)
+[![Android CI](https://github.com/sproutshield/sproutshield/actions/workflows/android.yml/badge.svg)](https://github.com/sproutshield/sproutshield/actions/workflows/android.yml)
+[![Windows CI](https://github.com/sproutshield/sproutshield/actions/workflows/windows.yml/badge.svg)](https://github.com/sproutshield/sproutshield/actions/workflows/windows.yml)
+[![Web / Server CI](https://github.com/sproutshield/sproutshield/actions/workflows/web.yml/badge.svg)](https://github.com/sproutshield/sproutshield/actions/workflows/web.yml)
+[![GitHub Pages](https://img.shields.io/badge/Website-sproutshield.github.io%2Fsproutshield-10b981)](https://sproutshield.github.io/sproutshield/)
 
 > **Stay safe online. Together.**
 
@@ -25,7 +25,7 @@ This project started as a self-hostable, auditable alternative to apps like [Bar
 ## 🐳 Quick start
 
 ```bash
-git clone https://github.com/jodendaal/sproutshield.git
+git clone https://github.com/sproutshield/sproutshield.git
 cd sproutshield
 ./scripts/setup.sh minimal
 ```
@@ -49,7 +49,7 @@ Every successful build on `main` is published as a rolling **latest** release:
 - **Android debug APK** — install directly on a phone/tablet for testing.
 - **Windows agent** — run on a child's Windows PC.
 
-Get them from the [Releases](https://github.com/jodendaal/sproutshield/releases) page. Tagged releases (`v*.*.*`) are marked stable; `latest` is a prerelease snapshot.
+Get them from the [Releases](https://github.com/sproutshield/sproutshield/releases) page. Tagged releases (`v*.*.*`) are marked stable; `latest` is a prerelease snapshot.
 
 ## 🌐 Hosting options
 

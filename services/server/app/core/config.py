@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     notify_cooldown_seconds: int = 120
 
     # Client update manifest settings
-    update_github_repo: str = "jodendaal/sproutshield"
+    update_github_repo: str = "sproutshield/sproutshield"
     update_cache_ttl_seconds: int = 1800
     min_supported_windows_version: str = "0.1.48"
     min_supported_android_version: str = "0.1.48"

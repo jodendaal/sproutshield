@@ -3,7 +3,7 @@
 # Run as a normal user with passwordless sudo.
 set -euo pipefail
 
-REPO_URL="https://github.com/jodendaal/sproutshield.git"
+REPO_URL="https://github.com/sproutshield/sproutshield.git"
 INSTALL_DIR="$HOME/sproutshield"
 
 echo "==> Updating packages"

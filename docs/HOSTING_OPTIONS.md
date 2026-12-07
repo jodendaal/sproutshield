@@ -29,7 +29,7 @@ The simplest path if you already have a computer, NAS, or Raspberry Pi running a
 ### How it works
 
 ```bash
-git clone https://github.com/jodendaal/sproutshield.git
+git clone https://github.com/sproutshield/sproutshield.git
 cd sproutshield
 cp docker-compose.override.yml.example docker-compose.override.yml
 # edit docker-compose.override.yml to set a real JWT_SECRET

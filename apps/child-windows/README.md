@@ -1,6 +1,6 @@
 # SproutShield Child Agent for Windows
 
-A C# / .NET 8 Windows child agent for [SproutShield](https://github.com/jodendaal/sproutshield).
+A C# / .NET 8 Windows child agent for [SproutShield](https://github.com/sproutshield/sproutshield).
 
 It runs as a Windows Service that periodically syncs parental-control policy, reports approximate location, and checks in with the backend. A small WPF tray/settings app is included for initial pairing and on-demand configuration.
 
@@ -88,7 +88,7 @@ Use `--SproutShield:UseMockBackend true` to run against the in-memory mock backe
 
 ### Install with the setup wizard (recommended)
 
-1. Download `sproutshield-child-agent-X.Y.Z-setup.exe` from the [latest GitHub Release](https://github.com/jodendaal/sproutshield/releases/latest).
+1. Download `sproutshield-child-agent-X.Y.Z-setup.exe` from the [latest GitHub Release](https://github.com/sproutshield/sproutshield/releases/latest).
 2. Run it **as Administrator**.
 3. The installer will:
    - Copy the agent files to `C:\Program Files\SproutShield\ChildAgent`

@@ -1,6 +1,6 @@
 # SproutShield Keeper v1.0 — Full Technical Handover Pack
 
-**Prepared for:** SproutShield (`jodendaal/sproutshield`)  
+**Prepared for:** SproutShield (`sproutshield/sproutshield`)  
 **Artifact:** Drop-in ONNX text safety classifier (`keeper.onnx` + `keeper.spm` + `keeper.json`)  
 **License:** Apache 2.0 (see Section 8 for attribution)  
 **Drop-in Compatibility:** 100% compatible with both `apps/child-windows` (`TextRiskAnalyzer.cs` + `KeeperTokenizer.cs`) and `apps/child-android` (`TextRiskAnalyzer.kt` + `KeeperTokenizer.kt`) — **zero code changes required**.

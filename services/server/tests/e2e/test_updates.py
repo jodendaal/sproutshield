@@ -43,7 +43,7 @@ def test_updates_latest_manifest_parses_release_and_checksums(client, monkeypatc
 
     release_json = {
         "tag_name": "v0.1.60",
-        "html_url": "https://github.com/jodendaal/sproutshield/releases/tag/v0.1.60",
+        "html_url": "https://github.com/sproutshield/sproutshield/releases/tag/v0.1.60",
         "body": "Release notes here",
         "assets": [
             {

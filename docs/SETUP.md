@@ -11,7 +11,7 @@ The goal is **one command to a working stack**. All server-side components run i
 ## Quick start
 
 ```bash
-git clone https://github.com/jodendaal/sproutshield.git
+git clone https://github.com/sproutshield/sproutshield.git
 cd sproutshield
 ./scripts/setup.sh minimal
 ```

@@ -3,7 +3,7 @@
 > **Status:** Draft v0.1  
 > **Product name:** SproutShield  
 > **Tagline:** Grow safe. Stay connected.  
-> **Repository:** https://github.com/jodendaal/sproutshield
+> **Repository:** https://github.com/sproutshield/sproutshield
 
 ---
 
