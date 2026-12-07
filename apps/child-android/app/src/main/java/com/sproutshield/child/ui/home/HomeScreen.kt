@@ -161,6 +161,7 @@ fun HomeScreen(
     var isVpnActive by remember { mutableStateOf(SproutVpnService.isRunning) }
     var hasAccessibility by remember { mutableStateOf(ProtectionMonitor.isAccessibilityEnabled(context)) }
     var hasDeviceAdmin by remember { mutableStateOf(ProtectionMonitor.isDeviceAdminEnabled(context)) }
+    var hasNotificationAccess by remember { mutableStateOf(ProtectionMonitor.isNotificationListenerEnabled(context)) }
     var privateDnsInfo by remember { mutableStateOf(ProtectionMonitor.inspectPrivateDns(context)) }
     val activePolicy by PolicyCache.policy.collectAsState()
     val blockedSites by blockedSiteTracker.entries.collectAsState()
@@ -171,6 +172,7 @@ fun HomeScreen(
         isVpnActive = SproutVpnService.isRunning
         hasAccessibility = ProtectionMonitor.isAccessibilityEnabled(context)
         hasDeviceAdmin = ProtectionMonitor.isDeviceAdminEnabled(context)
+        hasNotificationAccess = ProtectionMonitor.isNotificationListenerEnabled(context)
         privateDnsInfo = ProtectionMonitor.inspectPrivateDns(context)
         hasParentPin = storage.hasParentPin
     }
@@ -477,6 +479,7 @@ fun HomeScreen(
                 hasAccessibility = hasAccessibility,
                 hasUsagePerm = hasUsagePerm,
                 hasDeviceAdmin = hasDeviceAdmin,
+                hasNotificationAccess = hasNotificationAccess,
                 privateDnsInfo = privateDnsInfo,
                 isSyncing = isSyncing,
                 syncStatus = syncStatus,
@@ -534,6 +537,7 @@ fun HomeScreen(
                 hasUsagePerm = hasUsagePerm,
                 hasParentPin = hasParentPin,
                 hasDeviceAdmin = hasDeviceAdmin,
+                hasNotificationAccess = hasNotificationAccess,
                 privateDnsInfo = privateDnsInfo,
                 rangeDays = rangeDays,
                 todayUsage = todayUsage,
@@ -721,6 +725,7 @@ private fun ChildActivityHome(
     hasUsagePerm: Boolean,
     hasParentPin: Boolean,
     hasDeviceAdmin: Boolean,
+    hasNotificationAccess: Boolean,
     privateDnsInfo: com.sproutshield.child.service.PrivateDnsInfo,
     rangeDays: Int,
     todayUsage: List<ScreenTimeTracker.AppUsageSummary>,
@@ -955,6 +960,7 @@ private fun ChildActivityHome(
                 hasUsagePerm = hasUsagePerm,
                 hasParentPin = hasParentPin,
                 hasDeviceAdmin = hasDeviceAdmin,
+                hasNotificationAccess = hasNotificationAccess,
                 privateDnsInfo = privateDnsInfo,
                 onEnableWebShield = onEnableWebShield,
                 onSetPin = onSetPin

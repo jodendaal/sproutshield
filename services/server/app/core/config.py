@@ -37,14 +37,15 @@ class Settings(BaseSettings):
     ip_geo_public_ip_echo_url: str = "https://api.ipify.org"
     ip_geo_trust_proxy_headers: bool = True
 
-    # Optional parent push notifications (ntfy / generic webhook)
+    # Optional generic outbound webhook + built-in VAPID Web Push notifications
     notify_enabled: bool = False
-    notify_ntfy_url: str = ""
-    notify_ntfy_token: str = ""
     notify_webhook_url: str = ""
     notify_min_severity: str = "high"
     notify_dashboard_url: str = ""
     notify_cooldown_seconds: int = 120
+    vapid_private_key: str = ""
+    vapid_public_key: str = ""
+    vapid_subject: str = "mailto:alerts@sproutshield.local"
 
     # Client update manifest settings
     update_github_repo: str = "sproutshield/sproutshield"

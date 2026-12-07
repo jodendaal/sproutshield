@@ -656,6 +656,7 @@ def update_location(
                 severity=alert.severity,
                 summary=alert.summary,
                 confidence=alert.confidence,
+                family_id=device.family_id,
             ),
         )
     return {"received": True, "source": "device"}
@@ -777,6 +778,7 @@ def child_location_check_in(
             severity=alert.severity,
             summary=alert.summary,
             confidence=None,
+            family_id=device.family_id,
         ),
     )
 
@@ -943,6 +945,7 @@ def ingest_alert(
             severity=alert.severity,
             summary=alert.summary,
             confidence=alert.confidence,
+            family_id=device.family_id,
         ),
     )
 
@@ -1051,6 +1054,7 @@ async def triage_device_content(
             severity=alert.severity,
             summary=alert.summary,
             confidence=alert.confidence,
+            family_id=device.family_id,
         ),
     )
 

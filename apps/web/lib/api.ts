@@ -294,7 +294,40 @@ export const api = {
     if (currentVersion) query.set("current_version", currentVersion);
     return fetchJson(`/api/v1/updates/latest?${query.toString()}`) as Promise<UpdateManifest>;
   },
+
+  // Push Notifications
+  getVapidPublicKey: () =>
+    fetchJson("/api/v1/notifications/vapid-public-key") as Promise<{ public_key: string }>,
+  listPushSubscriptions: () =>
+    fetchJson("/api/v1/notifications/subscriptions") as Promise<PushSubscriptionRecord[]>,
+  subscribePush: (data: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    min_severity?: "low" | "medium" | "review" | "high";
+    user_agent?: string;
+  }) =>
+    fetchJson("/api/v1/notifications/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }) as Promise<PushSubscriptionRecord>,
+  unsubscribePush: (endpoint: string) =>
+    fetchJson(`/api/v1/notifications/subscriptions?endpoint=${encodeURIComponent(endpoint)}`, {
+      method: "DELETE",
+    }) as Promise<{ removed: boolean }>,
+  sendTestPush: () =>
+    fetchJson("/api/v1/notifications/test", { method: "POST" }) as Promise<{
+      sent: number;
+      removed_stale: number;
+    }>,
 };
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  min_severity: "low" | "medium" | "review" | "high";
+  user_agent?: string | null;
+  created_at: string;
+}
 
 export interface UpdateManifest {
   platform: string;
@@ -386,6 +419,7 @@ export interface WebFilteringSettings {
 export interface ProtectionStatus {
   web_shield: "active" | "off" | "error" | "unknown";
   accessibility?: "active" | "off" | "unknown";
+  notification_listener?: "active" | "off" | "unknown";
   private_dns_conflict?: boolean;
   private_dns_mode?: string | null;
   always_on_vpn?: boolean;

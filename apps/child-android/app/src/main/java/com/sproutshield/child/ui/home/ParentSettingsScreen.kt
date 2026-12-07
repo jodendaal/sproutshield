@@ -85,6 +85,7 @@ internal fun ParentSettingsScreen(
     hasAccessibility: Boolean,
     hasUsagePerm: Boolean,
     hasDeviceAdmin: Boolean,
+    hasNotificationAccess: Boolean,
     privateDnsInfo: PrivateDnsInfo,
     isSyncing: Boolean,
     syncStatus: String?,
@@ -289,6 +290,20 @@ internal fun ParentSettingsScreen(
                         statusText = if (hasUsagePerm) "Granted" else "Allow",
                         statusTone = if (hasUsagePerm) StatusTone.Success else StatusTone.Warning,
                         onClick = { ProtectionIntents.openUsageAccessSettings(context) }
+                    )
+                    SproutRowDivider()
+                    SproutSettingsRow(
+                        title = "Background Message Protection",
+                        subtitle = if (hasNotificationAccess) {
+                            "Notification scanning active"
+                        } else {
+                            "Optional · Scan incoming DM/chat notifications"
+                        },
+                        iconRes = R.drawable.ic_message,
+                        iconTone = if (hasNotificationAccess) StatusTone.Success else StatusTone.Neutral,
+                        statusText = if (hasNotificationAccess) "Active" else "Optional",
+                        statusTone = if (hasNotificationAccess) StatusTone.Success else StatusTone.Neutral,
+                        onClick = { ProtectionIntents.openNotificationListenerSettings(context) }
                     )
                     SproutRowDivider()
                     SproutSettingsRow(

@@ -73,6 +73,9 @@ function renderDeviceStatus(
   if (ps?.parent_pin_set) {
     metaParts.push("PIN on");
   }
+  if (ps?.notification_listener === "active") {
+    metaParts.push("Msg scan on");
+  }
 
   return (
     <div>

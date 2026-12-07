@@ -173,6 +173,7 @@ data class CheckInResponse(
 data class ProtectionStatusRequest(
     @SerializedName("web_shield") val webShield: String = "unknown",
     val accessibility: String = "unknown",
+    @SerializedName("notification_listener") val notificationListener: String = "unknown",
     @SerializedName("private_dns_conflict") val privateDnsConflict: Boolean = false,
     @SerializedName("private_dns_mode") val privateDnsMode: String? = null,
     @SerializedName("always_on_vpn") val alwaysOnVpn: Boolean = false,

@@ -10,10 +10,8 @@ services:
       - LLM_BASE_URL=http://localhost:4000
       - LLM_MODEL=ollama/llama3.2
       - LLM_API_KEY=
-      # Optional instant parent push notifications (ntfy or generic webhook)
+      # Optional instant parent push notifications (built-in Web Push works automatically in the dashboard; optional generic webhook below)
       - NOTIFY_ENABLED=false
-      - NOTIFY_NTFY_URL=
-      - NOTIFY_NTFY_TOKEN=
       - NOTIFY_WEBHOOK_URL=
       - NOTIFY_MIN_SEVERITY=high
       - NOTIFY_DASHBOARD_URL=http://localhost:3000/dashboard/alerts

@@ -1,6 +1,6 @@
 # ADR 0008: Background Notification Scanning & Built-In PWA Web Push Alerts
 
-- **Status:** Proposed
+- **Status:** Accepted & Implemented
 - **Date:** 2026-12-07
 - **Scope:** `apps/child-android`, `services/server`, `apps/web`
 - **Related docs:** [SPEC.md](../../SPEC.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [ADR 0003](./0003-ephemeral-llm-alert-triage.md)
@@ -10,7 +10,7 @@
 Two operational gaps remain in SproutShield's alerting loop compared to Bark:
 
 1. **Unopened Incoming Messages on Android:** Currently, `ScreenTextAnalyzer` only inspects text when a window is open in the foreground via `AccessibilityService`. Incoming DMs, SMS, or social-media notifications that arrive while the child is on the lock screen or in another app are not scanned unless the child opens the notification.
-2. **Zero-Config Parent Push Notifications:** Today, instant push notifications from FastAPI require the self-hoster to configure an external `ntfy` topic or custom webhook (`services/server/app/core/notifications.py`). Non-technical parents using the Next.js web dashboard on their phones expect built-in push alerts without setting up third-party services.
+2. **Zero-Config Parent Push Notifications:** Previously, instant push notifications from FastAPI required the self-hoster to configure an external `ntfy` topic or custom webhook (`services/server/app/core/notifications.py`). Non-technical parents using the Next.js web dashboard on their phones expect built-in push alerts without setting up third-party services. `ntfy` support has been removed in favor of built-in VAPID Web Push, while optional generic `NOTIFY_WEBHOOK_URL` webhooks remain available for custom homelab integrations.
 
 ## Decision
 
@@ -21,7 +21,7 @@ Two operational gaps remain in SproutShield's alerting loop compared to Bark:
 2. **Built-In VAPID Web Push (RFC 8030 / RFC 8291):**
    - Add a `PushSubscription` table (`user_id`, `endpoint`, `p256dh`, `auth`, `user_agent`) and endpoints (`GET /api/v1/notifications/vapid-public-key`, `POST/DELETE /api/v1/notifications/subscriptions`) to `services/server`.
    - Auto-generate and persist a server VAPID EC keypair on startup when `VAPID_PRIVATE_KEY` is not provided in `.env`, so self-hosters get working Web Push out of the box.
-   - Add a Next.js Service Worker (`apps/web/public/sw.js`) and a **"Enable Push Alerts"** toggle in the web dashboard that subscribes the parent's browser/installed PWA and routes high-severity alerts (and child check-ins) alongside existing `ntfy`/webhook channels.
+   - Add a Next.js Service Worker (`apps/web/public/sw.js`) and a **"Enable Push Alerts"** toggle in the web dashboard that subscribes the parent's browser/installed PWA and routes alerts (and child check-ins) directly via Web Push (with optional `NOTIFY_WEBHOOK_URL` webhook support retained).
 
 ## Consequences
 

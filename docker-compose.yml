@@ -25,11 +25,10 @@ services:
       - LLM_MODEL=${LLM_MODEL:-ollama/llama3.2}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - NOTIFY_ENABLED=${NOTIFY_ENABLED:-false}
-      - NOTIFY_NTFY_URL=${NOTIFY_NTFY_URL:-}
-      - NOTIFY_NTFY_TOKEN=${NOTIFY_NTFY_TOKEN:-}
       - NOTIFY_WEBHOOK_URL=${NOTIFY_WEBHOOK_URL:-}
       - NOTIFY_MIN_SEVERITY=${NOTIFY_MIN_SEVERITY:-high}
       - NOTIFY_DASHBOARD_URL=${NOTIFY_DASHBOARD_URL:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-mailto:alerts@sproutshield.local}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

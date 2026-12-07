@@ -193,6 +193,7 @@ class WebFilteringSettings(BaseModel):
 class ProtectionStatus(BaseModel):
     web_shield: Literal["active", "off", "error", "unknown"] = "unknown"
     accessibility: Literal["active", "off", "unknown"] = "unknown"
+    notification_listener: Literal["active", "off", "unknown"] = "unknown"
     private_dns_conflict: bool = False
     private_dns_mode: str | None = None
     always_on_vpn: bool = False
@@ -439,3 +440,39 @@ class UsageSummary(BaseModel):
     top_apps: list[dict[str, Any]]
     daily_totals: list[dict[str, Any]]
     device_totals: list[dict[str, Any]]
+
+
+class VapidPublicKeyOut(BaseModel):
+    public_key: str
+
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str = Field(..., min_length=16, max_length=256)
+    auth: str = Field(..., min_length=8, max_length=128)
+
+
+class PushSubscriptionCreate(BaseModel):
+    endpoint: str = Field(..., min_length=12, max_length=2048)
+    keys: PushSubscriptionKeys
+    min_severity: Literal["low", "medium", "review", "high"] = "low"
+    user_agent: str | None = Field(None, max_length=512)
+
+
+class PushSubscriptionDelete(BaseModel):
+    endpoint: str = Field(..., min_length=12, max_length=2048)
+
+
+class PushSubscriptionOut(BaseModel):
+    id: str
+    endpoint: str
+    min_severity: str
+    user_agent: str | None = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class PushTestResponse(BaseModel):
+    sent: int
+    removed_stale: int = 0

@@ -67,6 +67,10 @@ internal object ProtectionIntents {
         context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent())
     }
 
+    fun openNotificationListenerSettings(context: Context) {
+        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
     fun openNetworkSettings(context: Context) {
         context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
     }
@@ -172,6 +176,7 @@ internal fun ProtectionSetupCard(
     hasUsagePerm: Boolean,
     hasParentPin: Boolean,
     hasDeviceAdmin: Boolean,
+    hasNotificationAccess: Boolean = false,
     privateDnsInfo: PrivateDnsInfo,
     onEnableWebShield: () -> Unit,
     onSetPin: () -> Unit,
@@ -328,6 +333,18 @@ internal fun ProtectionSetupCard(
                             }
                         }
                     } else null
+                )
+            }
+
+            if (!hasNotificationAccess) {
+                SetupStepCard(
+                    stepNumber = null,
+                    title = "Background Message Protection",
+                    subtitle = "Optional · Scans incoming chat notifications before they are opened",
+                    done = false,
+                    actionLabel = "Enable",
+                    outlinedAction = true,
+                    onAction = { ProtectionIntents.openNotificationListenerSettings(context) }
                 )
             }
 

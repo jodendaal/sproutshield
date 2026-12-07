@@ -7,6 +7,7 @@ import type { ColDef, SelectionChangedEvent, SortChangedEvent } from "ag-grid-co
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
 import ParentGuidanceCard from "@/components/ParentGuidanceCard";
+import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
 import { formatCategory, formatRelative } from "@/lib/format";
 
@@ -426,6 +427,8 @@ export default function AlertsPage() {
       </div>
 
       {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
+
+      <PushNotificationsCard />
 
       <div className="card" style={{ marginBottom: "1rem", padding: "0.85rem 1rem" }}>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>

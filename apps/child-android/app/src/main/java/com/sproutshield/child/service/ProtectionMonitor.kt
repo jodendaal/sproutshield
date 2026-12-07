@@ -34,6 +34,15 @@ object ProtectionMonitor {
         return dpm.isAdminActive(ComponentName(context, AdminReceiver::class.java))
     }
 
+    fun isNotificationListenerEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val expected = ComponentName(context, SproutNotificationListenerService::class.java).flattenToString()
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) || it.contains(context.packageName, ignoreCase = true) }
+    }
+
     fun inspectPrivateDns(context: Context): PrivateDnsInfo {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return PrivateDnsInfo(mode = "off", conflict = false)
@@ -59,12 +68,14 @@ object ProtectionMonitor {
             else -> "off"
         }
         val accessibilityState = if (isAccessibilityEnabled(context)) "active" else "off"
+        val notificationListenerState = if (isNotificationListenerEnabled(context)) "active" else "off"
         val privateDns = inspectPrivateDns(context)
         val storage = SecureStorage.getInstance(context)
 
         return ProtectionStatusRequest(
             webShield = webShieldState,
             accessibility = accessibilityState,
+            notificationListener = notificationListenerState,
             privateDnsConflict = privateDns.conflict,
             privateDnsMode = privateDns.mode,
             alwaysOnVpn = false,
