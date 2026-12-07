@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Float,
@@ -41,6 +42,7 @@ class Family(Base):
     members = relationship("FamilyMember", back_populates="family", cascade="all, delete-orphan")
     devices = relationship("Device", back_populates="family", cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="family", cascade="all, delete-orphan")
+    policy_profiles = relationship("PolicyProfile", back_populates="family", cascade="all, delete-orphan")
 
 
 class FamilyMember(Base):
@@ -80,8 +82,10 @@ class Device(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
     last_check_in = Column(DateTime, nullable=True)
     protection_status = Column(JSON, nullable=True, default=None)
+    policy_profile_id = Column(String, ForeignKey("policy_profiles.id", ondelete="SET NULL"), nullable=True)
 
     family = relationship("Family", back_populates="devices")
+    policy_profile = relationship("PolicyProfile", back_populates="devices")
     policy = relationship("Policy", back_populates="device", uselist=False, cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="device", cascade="all, delete-orphan")
     locations = relationship("Location", back_populates="device", cascade="all, delete-orphan")
@@ -101,9 +105,28 @@ class Policy(Base):
     location_rules = Column(JSON, default=list, nullable=False)
     ml_settings = Column(JSON, default=dict, nullable=False)
     web_filtering = Column(JSON, nullable=True, default=dict)
+    override_shared_web_filtering = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     device = relationship("Device", back_populates="policy")
+
+
+class PolicyProfile(Base):
+    """Reusable family Web Safety & shared web-rules profile assignable to multiple devices."""
+
+    __tablename__ = "policy_profiles"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    family_id = Column(String, ForeignKey("families.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    web_filtering = Column(JSON, nullable=False, default=dict)
+    web_rules = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    family = relationship("Family", back_populates="policy_profiles")
+    devices = relationship("Device", back_populates="policy_profile")
 
 
 class Alert(Base):

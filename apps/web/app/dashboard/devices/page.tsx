@@ -4,48 +4,63 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { Settings, BarChart3, Trash2, Copy, Check, Plus, ExternalLink } from "lucide-react";
-import { api, Family, getPublicServerUrl, ProtectionStatus, UpdateManifest } from "@/lib/api";
+import { api, Family, getPublicServerUrl, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
 
-function renderProtectionBadges(platform: string, isPaired?: boolean, ps?: ProtectionStatus | null) {
-  if (!isPaired && !ps) return null;
-  if (!ps) {
-    return (
-      <span className="badge badge-amber" title="Device has not reported Web Shield status yet">
-        Web Shield pending
-      </span>
-    );
-  }
+function renderProtectionBadges(
+  platform: string,
+  isPaired?: boolean,
+  ps?: ProtectionStatus | null,
+  policyProfileName?: string | null
+) {
+  if (!isPaired && !ps && !policyProfileName) return null;
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.25rem" }}>
-      {ps.private_dns_conflict ? (
-        <span className="badge badge-red" title={`Private DNS override: ${ps.private_dns_mode || "strict"}`}>
-          Private DNS conflict
-        </span>
-      ) : ps.web_shield === "active" ? (
+      {policyProfileName && (
         <span
           className="badge badge-green"
-          title={
-            ps.browser_doh_locked
-              ? "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH (browser DoH bypass locked off)"
-              : "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH"
-          }
+          title={`Inheriting Web Safety rules from shared profile "${policyProfileName}"`}
         >
-          Web Shield
-        </span>
-      ) : ps.web_shield === "error" ? (
-        <span className="badge badge-red" title="Web Shield local DNS filter or VPN reported an error">
-          Web Shield error
-        </span>
-      ) : (
-        <span className="badge badge-amber" title="Web Shield DNS filtering is currently paused by policy">
-          Web Shield off
+          Profile: {policyProfileName}
         </span>
       )}
-      {platform.toLowerCase() === "android" && ps.accessibility === "off" && (
-        <span className="badge badge-amber">Accessibility off</span>
+      {!ps && isPaired && (
+        <span className="badge badge-amber" title="Device has not reported Web Shield status yet">
+          Web Shield pending
+        </span>
       )}
-      {ps.parent_pin_set && <span className="badge badge-green">PIN lock</span>}
+      {ps && (
+        <>
+          {ps.private_dns_conflict ? (
+            <span className="badge badge-red" title={`Private DNS override: ${ps.private_dns_mode || "strict"}`}>
+              Private DNS conflict
+            </span>
+          ) : ps.web_shield === "active" ? (
+            <span
+              className="badge badge-green"
+              title={
+                ps.browser_doh_locked
+                  ? "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH (browser DoH bypass locked off)"
+                  : "Web Shield active: filtering DNS locally and forwarding encrypted DNS over Cloudflare DoH"
+              }
+            >
+              Web Shield
+            </span>
+          ) : ps.web_shield === "error" ? (
+            <span className="badge badge-red" title="Web Shield local DNS filter or VPN reported an error">
+              Web Shield error
+            </span>
+          ) : (
+            <span className="badge badge-amber" title="Web Shield DNS filtering is currently paused by policy">
+              Web Shield off
+            </span>
+          )}
+          {platform.toLowerCase() === "android" && ps.accessibility === "off" && (
+            <span className="badge badge-amber">Accessibility off</span>
+          )}
+          {ps.parent_pin_set && <span className="badge badge-green">PIN lock</span>}
+        </>
+      )}
     </div>
   );
 }
@@ -61,10 +76,12 @@ function compareSemver(a: string, b: string): number {
 
 export default function DevicesPage() {
   const [family, setFamily] = useState<Family | null>(null);
+  const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
   const [latestUpdates, setLatestUpdates] = useState<Record<string, UpdateManifest>>({});
   const [deviceName, setDeviceName] = useState("");
   const [platform, setPlatform] = useState("android");
   const [childUserId, setChildUserId] = useState("");
+  const [policyProfileId, setPolicyProfileId] = useState("");
   const [code, setCode] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
   const [copied, setCopied] = useState(false);
@@ -82,12 +99,14 @@ export default function DevicesPage() {
           const data = await api.getFamily(families[0].id);
           localStorage.setItem("sproutshield_family_id", data.id);
           setFamily(data);
+          api.listFamilyProfiles(data.id).then(setProfiles).catch(() => {});
           return;
         }
         const familyId = localStorage.getItem("sproutshield_family_id");
         if (familyId) {
           const data = await api.getFamily(familyId);
           setFamily(data);
+          api.listFamilyProfiles(data.id).then(setProfiles).catch(() => {});
         }
       } catch (err: any) {
         setError(err.message);
@@ -119,6 +138,7 @@ export default function DevicesPage() {
         name: deviceName,
         platform,
         child_user_id: childUserId || null,
+        policy_profile_id: policyProfileId || null,
       });
       setCode(data.pairing_code);
       const refreshed = await api.getFamily(family.id);
@@ -160,6 +180,7 @@ export default function DevicesPage() {
     setDeviceName("");
     setPlatform("android");
     setChildUserId("");
+    setPolicyProfileId("");
     setCode("");
     setQrDataUrl("");
     setCopied(false);
@@ -331,7 +352,7 @@ export default function DevicesPage() {
                         <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
                           {device.is_paired ? "paired" : "pending"}
                         </span>
-                        {renderProtectionBadges(device.platform, device.is_paired, device.protection_status)}
+                        {renderProtectionBadges(device.platform, device.is_paired, device.protection_status, device.policy_profile_name)}
                       </td>
                       <td>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
                       <td>
@@ -402,7 +423,7 @@ export default function DevicesPage() {
                   <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
                     {formatPlatform(device.platform)} · {device.last_check_in ? `Last contact ${formatRelative(device.last_check_in)}` : "No contact yet"}
                   </div>
-                  {renderProtectionBadges(device.platform, device.is_paired, device.protection_status)}
+                  {renderProtectionBadges(device.platform, device.is_paired, device.protection_status, device.policy_profile_name)}
                   <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                     <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
                       Assigned to:
@@ -513,6 +534,23 @@ export default function DevicesPage() {
                     {children.map((child) => (
                       <option key={child.user_id} value={child.user_id}>
                         {child.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {profiles.length > 0 && (
+                <div className="form-group">
+                  <label htmlFor="pairProfile">Shared Web Profile (optional)</label>
+                  <select
+                    id="pairProfile"
+                    value={policyProfileId}
+                    onChange={(e) => setPolicyProfileId(e.target.value)}
+                  >
+                    <option value="">Role default (standalone)</option>
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
                       </option>
                     ))}
                   </select>

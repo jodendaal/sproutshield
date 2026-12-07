@@ -76,9 +76,53 @@ export const api = {
       body: JSON.stringify({ name, role }),
     }),
 
+  // Shared Policy Profiles
+  listFamilyProfiles: (familyId: string) =>
+    fetchJson(`/api/v1/families/${familyId}/profiles`) as Promise<PolicyProfile[]>,
+  createFamilyProfile: (
+    familyId: string,
+    data: {
+      name: string;
+      description?: string | null;
+      web_filtering?: WebFilteringSettings;
+      web_rules?: SharedWebRule[];
+      copy_from_device_id?: string | null;
+    }
+  ) =>
+    fetchJson(`/api/v1/families/${familyId}/profiles`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }) as Promise<PolicyProfile>,
+  updateFamilyProfile: (
+    familyId: string,
+    profileId: string,
+    data: {
+      name?: string;
+      description?: string | null;
+      web_filtering?: WebFilteringSettings;
+      web_rules?: SharedWebRule[];
+    }
+  ) =>
+    fetchJson(`/api/v1/families/${familyId}/profiles/${profileId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }) as Promise<PolicyProfile>,
+  deleteFamilyProfile: (familyId: string, profileId: string) =>
+    fetchJson(`/api/v1/families/${familyId}/profiles/${profileId}`, { method: "DELETE" }),
+
   // Devices
-  generatePairingCode: (data: { family_id: string; name: string; platform: string; child_user_id?: string | null }) =>
-    fetchJson("/api/v1/devices/pairing-code", { method: "POST", body: JSON.stringify(data) }),
+  generatePairingCode: (data: {
+    family_id: string;
+    name: string;
+    platform: string;
+    child_user_id?: string | null;
+    policy_profile_id?: string | null;
+  }) => fetchJson("/api/v1/devices/pairing-code", { method: "POST", body: JSON.stringify(data) }),
+  assignDeviceProfile: (id: string, policyProfileId: string | null) =>
+    fetchJson(`/api/v1/devices/${id}/profile`, {
+      method: "PUT",
+      body: JSON.stringify({ policy_profile_id: policyProfileId }),
+    }),
   getDevice: (id: string) => fetchJson(`/api/v1/devices/${id}`),
   getDevicePolicy: (id: string) => fetchJson(`/api/v1/devices/${id}/policy/parent`),
   updateDevicePolicy: (id: string, policy: Policy) =>
@@ -310,6 +354,24 @@ export interface ProtectionStatus {
   updated_at?: string | null;
 }
 
+export interface SharedWebRule {
+  host: string;
+  action: "block" | "allow";
+  details?: Record<string, unknown>;
+}
+
+export interface PolicyProfile {
+  id: string;
+  family_id: string;
+  name: string;
+  description?: string | null;
+  web_filtering: WebFilteringSettings;
+  web_rules: SharedWebRule[];
+  device_count: number;
+  device_ids: string[];
+  updated_at?: string | null;
+}
+
 export interface Policy {
   version: number;
   rules: PolicyRule[];
@@ -319,6 +381,9 @@ export interface Policy {
   location_rules: Record<string, unknown>[];
   ml_settings: MlSettings;
   web_filtering?: WebFilteringSettings;
+  policy_profile_id?: string | null;
+  override_shared_web_filtering?: boolean;
+  policy_profile?: PolicyProfile | null;
 }
 
 export interface Family {
@@ -331,6 +396,8 @@ export interface Family {
     platform: string;
     app_version?: string | null;
     child_user_id?: string;
+    policy_profile_id?: string | null;
+    policy_profile_name?: string | null;
     is_paired?: boolean;
     last_check_in?: string;
     protection_status?: ProtectionStatus | null;

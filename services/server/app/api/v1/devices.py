@@ -12,7 +12,7 @@ from app.core.geoip import geoip_service
 from app.core.notifications import AlertNotification, notification_service
 from app.core.security import create_access_token, get_password_hash
 from app.crud import get_family, update_device_child
-from app.db.models import Device, FamilyMember, User, utc_now
+from app.db.models import Device, FamilyMember, PolicyProfile, User, utc_now
 from app.db.models import Policy as PolicyModel
 from app.schemas import (
     AlertPayload,
@@ -23,9 +23,16 @@ from app.schemas import (
     DeviceTriageResponse,
     MlSettings,
     Policy,
+    PolicyParentOut,
+    PolicyUpdatePayload,
     WebFilteringSettings,
 )
 from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
+from app.services.policy_profiles import (
+    ensure_device_policy_row,
+    merge_profile_and_device_web_rules,
+    serialize_profile,
+)
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -148,22 +155,81 @@ def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
 
 
 def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
+    """Serialize effective merged policy delivered to Windows/Android child agents."""
     policy = device.policy
-    if not policy:
-        role = _member_role_for_device(db, device) if db is not None else None
-        wf_defaults, ml_defaults = default_settings_for_role(role)
-        return Policy(version=1, ml_settings=ml_defaults, web_filtering=wf_defaults)
+    role = _member_role_for_device(db, device) if db is not None else None
+    wf_defaults, ml_defaults = default_settings_for_role(role)
 
-    app_rules, web_rules = _merge_typed_rules(policy.rules, policy.app_rules, policy.web_rules)
+    base_rules = list(policy.rules or []) if policy else []
+    base_app = list(policy.app_rules or []) if policy else []
+    base_web = list(policy.web_rules or []) if policy else []
+    merged_app, merged_web = _merge_typed_rules(base_rules, base_app, base_web)
+
+    profile = device.policy_profile
+    if profile is not None:
+        effective_rules, effective_web_rules = merge_profile_and_device_web_rules(
+            profile.web_rules,
+            base_rules,
+            merged_web,
+        )
+        override_wf = bool(policy and policy.override_shared_web_filtering)
+        effective_wf_dict = (
+            (policy.web_filtering or {}) if override_wf else (profile.web_filtering or wf_defaults.model_dump())
+        )
+    else:
+        effective_rules = base_rules
+        effective_web_rules = merged_web
+        effective_wf_dict = (policy.web_filtering or wf_defaults.model_dump()) if policy else wf_defaults.model_dump()
+
     return Policy(
-        version=policy.version,
-        rules=policy.rules or [],
-        app_rules=app_rules,
-        web_rules=web_rules,
-        time_rules=policy.time_rules or [],
-        location_rules=policy.location_rules or [],
-        ml_settings=MlSettings(**(policy.ml_settings or {})),
-        web_filtering=WebFilteringSettings(**(policy.web_filtering or {})),
+        version=policy.version if policy else 1,
+        rules=effective_rules,
+        app_rules=merged_app,
+        web_rules=effective_web_rules,
+        time_rules=(policy.time_rules or []) if policy else [],
+        location_rules=(policy.location_rules or []) if policy else [],
+        ml_settings=MlSettings(**(policy.ml_settings or ml_defaults.model_dump())) if policy else ml_defaults,
+        web_filtering=WebFilteringSettings(**effective_wf_dict),
+    )
+
+
+def _serialize_parent_policy(device: Device, db: Session | None = None) -> PolicyParentOut:
+    """Serialize device policy with unmerged device rules plus linked shared profile metadata for UI."""
+    policy = device.policy
+    role = _member_role_for_device(db, device) if db is not None else None
+    wf_defaults, ml_defaults = default_settings_for_role(role)
+
+    if policy:
+        app_rules, web_rules = _merge_typed_rules(policy.rules, policy.app_rules, policy.web_rules)
+        base_fields = {
+            "version": policy.version,
+            "rules": policy.rules or [],
+            "app_rules": app_rules,
+            "web_rules": web_rules,
+            "time_rules": policy.time_rules or [],
+            "location_rules": policy.location_rules or [],
+            "ml_settings": MlSettings(**(policy.ml_settings or ml_defaults.model_dump())),
+            "web_filtering": WebFilteringSettings(**(policy.web_filtering or wf_defaults.model_dump())),
+            "override_shared_web_filtering": bool(policy.override_shared_web_filtering),
+        }
+    else:
+        base_fields = {
+            "version": 1,
+            "rules": [],
+            "app_rules": [],
+            "web_rules": [],
+            "time_rules": [],
+            "location_rules": [],
+            "ml_settings": ml_defaults,
+            "web_filtering": wf_defaults,
+            "override_shared_web_filtering": False,
+        }
+
+    profile_out = serialize_profile(device.policy_profile) if device.policy_profile else None
+    return PolicyParentOut(
+        **base_fields,
+        policy_profile_id=device.policy_profile_id,
+        policy_profile=profile_out,
     )
 
 
@@ -172,6 +238,7 @@ class PairingCodeRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     platform: str = "android"
     child_user_id: str | None = None
+    policy_profile_id: str | None = None
 
 
 class PairingCodeResponse(BaseModel):
@@ -200,6 +267,22 @@ def _generate_pairing_code() -> str:
     return secrets.token_hex(3).upper()
 
 
+def _validate_family_profile(db: Session, family_id: str, policy_profile_id: str | None) -> PolicyProfile | None:
+    if not policy_profile_id:
+        return None
+    profile = (
+        db.query(PolicyProfile)
+        .filter(PolicyProfile.id == policy_profile_id, PolicyProfile.family_id == family_id)
+        .first()
+    )
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Shared profile not found in this family",
+        )
+    return profile
+
+
 @router.post("/pairing-code", response_model=PairingCodeResponse, status_code=status.HTTP_201_CREATED)
 def generate_pairing_code(
     payload: PairingCodeRequest,
@@ -221,9 +304,13 @@ def generate_pairing_code(
     if child_user_id is not None and child_user_id not in member_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Child is not a member of this family")
 
+    policy_profile_id = payload.policy_profile_id or None
+    _validate_family_profile(db, family.id, policy_profile_id)
+
     device = Device(
         family_id=family.id,
         child_user_id=child_user_id,
+        policy_profile_id=policy_profile_id,
         name=payload.name,
         platform=payload.platform,
         pairing_code=code,
@@ -318,7 +405,7 @@ def get_policy(device_id: str, device: Device = Depends(get_current_device), db:
     return _serialize_policy(device, db)
 
 
-@router.get("/{device_id}/policy/parent", response_model=Policy)
+@router.get("/{device_id}/policy/parent", response_model=PolicyParentOut)
 def get_policy_as_parent(
     device_id: str,
     db: Session = Depends(get_db),
@@ -335,13 +422,13 @@ def get_policy_as_parent(
     if current_user.id not in member_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
-    return _serialize_policy(device, db)
+    return _serialize_parent_policy(device, db)
 
 
 @router.put("/{device_id}/policy")
 def update_policy(
     device_id: str,
-    payload: Policy,
+    payload: PolicyUpdatePayload,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -374,6 +461,7 @@ def update_policy(
     policy.location_rules = payload.location_rules or []
     policy.ml_settings = payload.ml_settings.model_dump() if payload.ml_settings else {}
     policy.web_filtering = payload.web_filtering.model_dump() if payload.web_filtering else {}
+    policy.override_shared_web_filtering = bool(payload.override_shared_web_filtering)
 
     db.commit()
     return {"version": policy.version}
@@ -713,6 +801,51 @@ def get_app_usage_as_parent(
 
 class AssignChildRequest(BaseModel):
     child_user_id: str | None = None
+
+
+class AssignProfileRequest(BaseModel):
+    policy_profile_id: str | None = None
+
+
+@router.put("/{device_id}/profile")
+def assign_profile_to_device(
+    device_id: str,
+    payload: AssignProfileRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    _validate_family_profile(db, device.family_id, payload.policy_profile_id)
+
+    role = _member_role_for_device(db, device)
+    wf_defaults, ml_defaults = default_settings_for_role(role)
+    policy = ensure_device_policy_row(db, device, ml_defaults.model_dump(), wf_defaults.model_dump())
+
+    if device.policy_profile_id != payload.policy_profile_id:
+        device.policy_profile_id = payload.policy_profile_id
+        # Reset per-device Web Safety override when switching onto a profile so the profile applies immediately.
+        if payload.policy_profile_id is not None:
+            policy.override_shared_web_filtering = False
+        policy.version += 1
+
+    db.commit()
+    db.refresh(device)
+    return {
+        "id": device.id,
+        "policy_profile_id": device.policy_profile_id,
+        "policy_profile": serialize_profile(device.policy_profile) if device.policy_profile else None,
+        "version": policy.version,
+    }
 
 
 @router.put("/{device_id}/child")

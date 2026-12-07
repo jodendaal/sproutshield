@@ -173,6 +173,43 @@ class Policy(BaseModel):
     web_filtering: WebFilteringSettings = WebFilteringSettings()
 
 
+class PolicyProfileCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    description: str | None = Field(None, max_length=240)
+    web_filtering: WebFilteringSettings = WebFilteringSettings()
+    web_rules: list[dict[str, Any]] = []
+    copy_from_device_id: str | None = None
+
+
+class PolicyProfileUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    description: str | None = Field(None, max_length=240)
+    web_filtering: WebFilteringSettings | None = None
+    web_rules: list[dict[str, Any]] | None = None
+
+
+class PolicyProfileOut(BaseModel):
+    id: str
+    family_id: str
+    name: str
+    description: str | None = None
+    web_filtering: WebFilteringSettings = WebFilteringSettings()
+    web_rules: list[dict[str, Any]] = []
+    device_count: int = 0
+    device_ids: list[str] = []
+    updated_at: datetime | None = None
+
+
+class PolicyParentOut(Policy):
+    policy_profile_id: str | None = None
+    override_shared_web_filtering: bool = False
+    policy_profile: PolicyProfileOut | None = None
+
+
+class PolicyUpdatePayload(Policy):
+    override_shared_web_filtering: bool = False
+
+
 class AlertPayload(BaseModel):
     category: str = Field(..., min_length=1)
     severity: str = "medium"
