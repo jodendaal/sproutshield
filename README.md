@@ -73,6 +73,8 @@ See [docs/HOSTING_OPTIONS.md](./docs/HOSTING_OPTIONS.md) for a full comparison a
 - [Hosting options](./docs/HOSTING_OPTIONS.md)
 - [Oracle Cloud deployment](./docs/SETUP_ORACLE_CLOUD.md)
 - [Cloudflare Tunnel setup](./docs/SETUP_CLOUDFLARE_TUNNEL.md)
+- [Privacy policy](./PRIVACY.md)
+- [Code signing policy](./CODE_SIGNING.md)
 
 ## 🛠️ Tech stack
 
