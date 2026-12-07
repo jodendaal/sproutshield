@@ -338,7 +338,16 @@ def test_local_dns_server_profile_device_override_and_validation(client):
     parent_policy["web_filtering"]["local_dns_server"] = "192.168.1.50"
     override_res = client.put(f"/api/v1/devices/{pair['device_id']}/policy", json=parent_policy, headers=headers)
     assert override_res.status_code == 200
-    assert override_res.json()["web_filtering"]["local_dns_server"] == "192.168.1.50"
+    assert "version" in override_res.json()
+
+    updated_parent_policy = client.get(f"/api/v1/devices/{pair['device_id']}/policy/parent", headers=headers).json()
+    assert updated_parent_policy["web_filtering"]["local_dns_server"] == "192.168.1.50"
+
+    updated_agent_policy = client.get(
+        agent_policy_path,
+        headers=key.auth_headers("GET", agent_policy_path, pair["access_token"]),
+    ).json()
+    assert updated_agent_policy["web_filtering"]["local_dns_server"] == "192.168.1.50"
 
     # Loopback address must be rejected with 422
     parent_policy["web_filtering"]["local_dns_server"] = "127.0.0.1"
