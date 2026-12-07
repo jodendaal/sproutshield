@@ -13,7 +13,8 @@ import {
   Bell,
   MapPin,
 } from "lucide-react";
-import { api, Alert, Family } from "@/lib/api";
+import { api, Alert, Family, PolicyProfile } from "@/lib/api";
+import SetupWizardModal from "@/components/SetupWizardModal";
 import { formatCategory, formatDuration, formatRelative, formatPlatform, isDeviceOnline } from "@/lib/format";
 
 interface DashboardStats {
@@ -33,6 +34,7 @@ function endOfToday() {
 
 export default function DashboardPage() {
   const [family, setFamily] = useState<Family | null>(null);
+  const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
   const [recentAlerts, setRecentAlerts] = useState<Alert[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
     screenTimeToday: 0,
@@ -41,11 +43,33 @@ export default function DashboardPage() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [isWizardOpen, setIsWizardOpen] = useState(false);
 
   const todayRange = useMemo(
     () => ({ from: startOfToday().toISOString(), to: endOfToday().toISOString() }),
     []
   );
+
+  async function refreshDashboard(fId: string) {
+    const [data, loadedProfiles, usage, allAlerts, highAlerts] = await Promise.all([
+      api.getFamily(fId) as Promise<Family>,
+      api.listFamilyProfiles(fId).catch(() => [] as PolicyProfile[]),
+      api.getUsageSummary(fId, {
+        from_date: todayRange.from,
+        to_date: todayRange.to,
+      }),
+      api.listAlerts(fId, { limit: 3, unacknowledged_only: true, sort_by: "created_at", sort_order: "desc" }),
+      api.listAlerts(fId, { severity: "high", unacknowledged_only: true, limit: 1 }),
+    ]);
+    setFamily(data);
+    setProfiles(loadedProfiles);
+    setRecentAlerts(allAlerts.items || []);
+    setStats({
+      screenTimeToday: usage.total_seconds,
+      totalAlerts: allAlerts.total,
+      highSeverityAlerts: highAlerts.total,
+    });
+  }
 
   useEffect(() => {
     async function load() {
@@ -53,33 +77,14 @@ export default function DashboardPage() {
         const families: Family[] = await api.listFamilies();
         let familyId: string | null = null;
         if (families.length > 0) {
-          const data = await api.getFamily(families[0].id);
-          localStorage.setItem("sproutshield_family_id", data.id);
-          setFamily(data);
-          familyId = data.id;
+          familyId = families[0].id;
+          localStorage.setItem("sproutshield_family_id", familyId);
         } else {
           familyId = localStorage.getItem("sproutshield_family_id");
-          if (familyId) {
-            const data = await api.getFamily(familyId);
-            setFamily(data);
-          }
         }
 
         if (familyId) {
-          const [usage, allAlerts, highAlerts] = await Promise.all([
-            api.getUsageSummary(familyId, {
-              from_date: todayRange.from,
-              to_date: todayRange.to,
-            }),
-            api.listAlerts(familyId, { limit: 3, unacknowledged_only: true, sort_by: "created_at", sort_order: "desc" }),
-            api.listAlerts(familyId, { severity: "high", unacknowledged_only: true, limit: 1 }),
-          ]);
-          setRecentAlerts(allAlerts.items || []);
-          setStats({
-            screenTimeToday: usage.total_seconds,
-            totalAlerts: allAlerts.total,
-            highSeverityAlerts: highAlerts.total,
-          });
+          await refreshDashboard(familyId);
         }
       } catch (err: any) {
         setError(err.message);
@@ -88,6 +93,7 @@ export default function DashboardPage() {
       }
     }
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayRange.from, todayRange.to]);
 
   const onlineDevices = useMemo(
@@ -145,6 +151,11 @@ export default function DashboardPage() {
               <div style={{ fontSize: "1.5rem", fontWeight: 700 }}>
                 {formatDuration(stats.screenTimeToday)}
               </div>
+              {stats.screenTimeToday === 0 && onlineDevices > 0 && (
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "0.15rem" }}>
+                  Updates as apps are used
+                </div>
+              )}
             </Link>
 
             <Link href="/dashboard/alerts" className="card" style={{ color: "inherit", display: "block" }}>
@@ -181,10 +192,10 @@ export default function DashboardPage() {
               marginBottom: "1.5rem",
             }}
           >
-            <Link href="/dashboard/devices" className="button" style={{ justifyContent: "flex-start" }}>
+            <button type="button" className="button" style={{ justifyContent: "flex-start" }} onClick={() => setIsWizardOpen(true)}>
               <Plus size={18} />
-              Pair a new device
-            </Link>
+              Guided setup wizard
+            </button>
             <Link href="/dashboard/alerts" className="button secondary" style={{ justifyContent: "flex-start" }}>
               <Bell size={18} />
               View alerts
@@ -242,7 +253,16 @@ export default function DashboardPage() {
             </div>
 
             {family.devices.length === 0 ? (
-              <p>No devices paired yet. <Link href="/dashboard/devices">Pair one now</Link>.</p>
+              <p>
+                No devices paired yet.{" "}
+                <button
+                  type="button"
+                  onClick={() => setIsWizardOpen(true)}
+                  style={{ padding: "0.3rem 0.65rem", fontSize: "0.85rem", marginLeft: "0.35rem" }}
+                >
+                  Start guided setup
+                </button>
+              </p>
             ) : (
               <ul className="list">
                 {family.devices.map((device) => (
@@ -270,7 +290,7 @@ export default function DashboardPage() {
                     </div>
                     <div style={{ display: "flex", gap: "0.5rem" }}>
                       <Link href={`/dashboard/devices/${device.id}/policy`} className="button secondary" style={{ padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}>
-                        Policy
+                        Rules
                       </Link>
                       <Link href={`/dashboard/devices/${device.id}/usage`} className="button secondary" style={{ padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}>
                         Usage
@@ -291,6 +311,15 @@ export default function DashboardPage() {
             </p>
           </div>
         </>
+      )}
+
+      {isWizardOpen && family && (
+        <SetupWizardModal
+          family={family}
+          profiles={profiles}
+          onClose={() => setIsWizardOpen(false)}
+          onComplete={() => refreshDashboard(family.id)}
+        />
       )}
     </div>
   );

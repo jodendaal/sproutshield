@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   AlertCircle,
@@ -31,7 +31,8 @@ import WebSafetyEditor from "@/components/WebSafetyEditor";
 import { formatPlatform } from "@/lib/format";
 import {
   defaultWebFiltering,
-  formatDnsSummary,
+  formatFriendlyAppTarget,
+  formatPlainSafetySummary,
   normalizeDomainHost,
   webCategories,
 } from "@/lib/webFilteringPresets";
@@ -69,9 +70,22 @@ const appPresets = [
 
 const categoryLabelById = Object.fromEntries(webCategories.map((c) => [c.id, c.label]));
 
+function buildPolicySnapshot(
+  rules: PolicyRule[],
+  mlSettings: Policy["ml_settings"],
+  webFiltering: WebFilteringSettings,
+  overrideSharedWebFiltering: boolean
+): string {
+  return JSON.stringify({
+    rules,
+    mlSettings,
+    webFiltering,
+    overrideSharedWebFiltering,
+  });
+}
+
 export default function PolicyPage() {
   const { deviceId } = useParams() as { deviceId: string };
-  const hasLoaded = useRef(false);
 
   const [activeTab, setActiveTab] = useState<PolicyTab>("web");
   const [familyId, setFamilyId] = useState("");
@@ -85,6 +99,7 @@ export default function PolicyPage() {
   const [rules, setRules] = useState<PolicyRule[]>([]);
   const [mlSettings, setMlSettings] = useState<Policy["ml_settings"]>(defaultMlSettings);
   const [webFiltering, setWebFiltering] = useState<WebFilteringSettings>(defaultWebFiltering);
+  const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   const [packageName, setPackageName] = useState("");
   const [overrideHost, setOverrideHost] = useState("");
@@ -95,7 +110,6 @@ export default function PolicyPage() {
   const [assigningProfile, setAssigningProfile] = useState(false);
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
-  const [isDirty, setIsDirty] = useState(false);
 
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
   const [testingLlm, setTestingLlm] = useState(false);
@@ -112,22 +126,26 @@ export default function PolicyPage() {
       api.getDevicePolicy(deviceId) as Promise<Policy>,
       api.getLlmStatus().catch(() => null),
     ]);
-    setRules(policy.rules || []);
-    setMlSettings({
+    const loadedRules = policy.rules || [];
+    const loadedMl = {
       ...defaultMlSettings,
       ...(policy.ml_settings || {}),
       ml_model: "keeper_v1" as const,
-    });
-    setWebFiltering({ ...defaultWebFiltering, ...(policy.web_filtering || {}) });
+    };
+    const loadedWf = { ...defaultWebFiltering, ...(policy.web_filtering || {}) };
+    const loadedOverride = Boolean(policy.override_shared_web_filtering);
+
+    setRules(loadedRules);
+    setMlSettings(loadedMl);
+    setWebFiltering(loadedWf);
     setPolicyProfileId(policy.policy_profile_id ?? null);
     setPolicyProfile(policy.policy_profile ?? null);
-    setOverrideSharedWebFiltering(Boolean(policy.override_shared_web_filtering));
+    setOverrideSharedWebFiltering(loadedOverride);
     setLlmStatus(status);
-    setIsDirty(false);
+    setSavedSnapshot(buildPolicySnapshot(loadedRules, loadedMl, loadedWf, loadedOverride));
   }, [deviceId]);
 
   useEffect(() => {
-    hasLoaded.current = false;
     async function load() {
       try {
         await loadPolicyState();
@@ -171,19 +189,17 @@ export default function PolicyPage() {
       } catch (err: any) {
         setError(err.message);
       } finally {
-        hasLoaded.current = true;
         setLoading(false);
       }
     }
     load();
   }, [deviceId, loadPolicyState]);
 
-  function markDirty() {
-    if (hasLoaded.current) {
-      setIsDirty(true);
-      setSavedMessage("");
-    }
-  }
+  const currentSnapshot = useMemo(
+    () => buildPolicySnapshot(rules, mlSettings, webFiltering, overrideSharedWebFiltering),
+    [rules, mlSettings, webFiltering, overrideSharedWebFiltering]
+  );
+  const isDirty = savedSnapshot !== null && currentSnapshot !== savedSnapshot;
 
   async function handleAssignProfile(nextProfileId: string) {
     setAssigningProfile(true);
@@ -197,7 +213,7 @@ export default function PolicyPage() {
         setProfiles(refreshedProfiles);
       }
       setSavedMessage(
-        nextProfileId ? "Assigned device to shared profile." : "Switched device to standalone settings."
+        nextProfileId ? "Shared profile updated for this device." : "Switched device to its own custom settings."
       );
     } catch (err: any) {
       setError(err.message || "Failed to update shared profile assignment");
@@ -230,7 +246,7 @@ export default function PolicyPage() {
     if (rules.some((r) => r.type === "app" && r.action === "block" && r.target === trimmed)) return;
     setRules((prev) => [...prev, { type: "app", action: "block", target: trimmed, details: {} }]);
     setPackageName("");
-    markDirty();
+    setSavedMessage("");
   }
 
   function addDeviceWebRule(host: string, action: "block" | "allow") {
@@ -240,23 +256,23 @@ export default function PolicyPage() {
       ...prev.filter((r) => !(r.type === "web" && normalizeDomainHost(r.target || "") === normalized)),
       { type: "web", action, target: normalized, details: {} },
     ]);
-    markDirty();
+    setSavedMessage("");
   }
 
   function removeDeviceWebRule(host: string) {
     const normalized = normalizeDomainHost(host);
     setRules((prev) => prev.filter((r) => !(r.type === "web" && normalizeDomainHost(r.target || "") === normalized)));
-    markDirty();
+    setSavedMessage("");
   }
 
   function updateWebFiltering(patch: Partial<WebFilteringSettings>) {
     setWebFiltering((prev) => ({ ...prev, ...patch }));
-    markDirty();
+    setSavedMessage("");
   }
 
   function updateMlSettings(patch: Partial<Policy["ml_settings"]>) {
     setMlSettings((prev) => ({ ...prev, ...patch }));
-    markDirty();
+    setSavedMessage("");
   }
 
   async function savePolicy() {
@@ -264,6 +280,7 @@ export default function PolicyPage() {
     setError("");
     setSavedMessage("");
     try {
+      const nextMl = { ...mlSettings, ml_model: "keeper_v1" as const };
       await api.updateDevicePolicy(deviceId, {
         version: 1,
         rules,
@@ -271,25 +288,18 @@ export default function PolicyPage() {
         web_rules: [],
         time_rules: [],
         location_rules: [],
-        ml_settings: { ...mlSettings, ml_model: "keeper_v1" },
+        ml_settings: nextMl,
         web_filtering: webFiltering,
         override_shared_web_filtering: overrideSharedWebFiltering,
       });
+      setSavedSnapshot(buildPolicySnapshot(rules, nextMl, webFiltering, overrideSharedWebFiltering));
       setSavedMessage("Device policy saved.");
-      setIsDirty(false);
     } catch (err: any) {
       setError(err.message);
     } finally {
       setSaving(false);
     }
   }
-
-  const placeholder =
-    devicePlatform === "windows"
-      ? "e.g. discord.exe or msedge"
-      : devicePlatform === "android"
-      ? "e.g. com.example.app"
-      : "App or package name";
 
   const suggestionApps = recentApps.filter((app) => !rules.some((r) => r.target === app)).slice(0, 5);
   const appRulesList = rules.filter((r) => r.type === "app");
@@ -318,6 +328,8 @@ export default function PolicyPage() {
     (policyProfile?.web_rules.length || 0) +
     deviceWebRules.filter((r) => !sharedHostSet.has(r.host)).length;
 
+  const showLlmControls = Boolean(llmStatus?.enabled || mlSettings.llm_analysis_enabled);
+
   const tabs: { id: PolicyTab; label: string; count?: number; icon: React.ReactNode }[] = [
     { id: "web", label: "Web Safety", count: totalWebRulesCount || undefined, icon: <Globe size={15} /> },
     { id: "apps", label: "Apps", count: appRulesList.length || undefined, icon: <Shield size={15} /> },
@@ -330,7 +342,7 @@ export default function PolicyPage() {
   }
 
   return (
-    <div className="container">
+    <div className="container" style={{ paddingBottom: isDirty ? "5.5rem" : "2rem" }}>
       <Breadcrumbs
         crumbs={[
           { label: "Devices", href: "/dashboard/devices" },
@@ -341,14 +353,14 @@ export default function PolicyPage() {
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
         <div>
-          <h1 style={{ margin: 0 }}>Policy for {deviceName || deviceId}</h1>
+          <h1 style={{ margin: 0 }}>Safety Rules for {deviceName || deviceId}</h1>
           <span style={{ color: "var(--muted)", fontSize: "0.9rem" }}>{formatPlatform(devicePlatform)} device</span>
         </div>
 
         {familyId && (
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <label htmlFor="shared-profile-select" style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
-              Shared Web Profile:
+              Shared Group Profile:
             </label>
             <select
               id="shared-profile-select"
@@ -357,7 +369,7 @@ export default function PolicyPage() {
               onChange={(e) => handleAssignProfile(e.target.value)}
               style={{ width: "auto", minWidth: 190, padding: "0.4rem 0.65rem", fontSize: "0.88rem" }}
             >
-              <option value="">Standalone (this device only)</option>
+              <option value="">Custom (this device only)</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.device_count} {p.device_count === 1 ? "device" : "devices"})
@@ -388,7 +400,7 @@ export default function PolicyPage() {
                 })
               }
               style={{ padding: "0.4rem 0.7rem", fontSize: "0.84rem" }}
-              title="Create a new shared Web Safety profile to reuse across multiple devices"
+              title="Create a reusable web safety profile to share across devices"
             >
               <Plus size={14} />
               New profile
@@ -458,21 +470,20 @@ export default function PolicyPage() {
       {activeTab === "web" && (
         <div className="card">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-            <h2 style={{ margin: 0 }}>Web &amp; Search Safety</h2>
+            <h2 style={{ margin: 0 }}>Website &amp; Search Protection</h2>
             {policyProfile ? (
               <span className="badge badge-green">
-                Shared Profile: {policyProfile.name}
-                {overrideSharedWebFiltering ? " (Overridden)" : ""}
+                Using {policyProfile.name}
+                {overrideSharedWebFiltering ? " (Customized)" : ""}
               </span>
             ) : (
               <span className={`badge ${webFiltering.enabled ? "badge-green" : "badge-amber"}`}>
-                {webFiltering.enabled ? formatDnsSummary(webFiltering) : "Filtering paused"}
+                {formatPlainSafetySummary(webFiltering)}
               </span>
             )}
           </div>
           <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.35rem", marginBottom: "1rem" }}>
-            Checks lookups on-device (Windows local DNS or Android local VPN) and routes allowed traffic through
-            encrypted <strong>Cloudflare DNS-over-HTTPS (DoH)</strong>.
+            Blocks unsafe websites and keeps searches safe automatically — both on home Wi-Fi and away from home.
           </p>
 
           {policyProfile && (
@@ -487,9 +498,9 @@ export default function PolicyPage() {
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
                 <div>
-                  <strong>Inherited from &ldquo;{policyProfile.name}&rdquo;</strong>
+                  <strong>Following &ldquo;{policyProfile.name}&rdquo; rules</strong>
                   <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginTop: "0.15rem" }}>
-                    {formatDnsSummary(policyProfile.web_filtering)}
+                    {formatPlainSafetySummary(policyProfile.web_filtering)}
                   </div>
                 </div>
                 <button
@@ -547,13 +558,15 @@ export default function PolicyPage() {
                     const next = e.target.checked;
                     if (next && !overrideSharedWebFiltering && policyProfile) {
                       setWebFiltering({ ...policyProfile.web_filtering });
+                    } else if (!next && policyProfile) {
+                      setWebFiltering({ ...policyProfile.web_filtering });
                     }
                     setOverrideSharedWebFiltering(next);
-                    markDirty();
+                    setSavedMessage("");
                   }}
                   style={{ width: "auto" }}
                 />
-                <span>Override DNS &amp; category settings for this device only</span>
+                <span>Customize web filtering settings for this device only</span>
               </label>
             </div>
           )}
@@ -561,7 +574,7 @@ export default function PolicyPage() {
           {policyProfile && !overrideSharedWebFiltering ? (
             <div>
               <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>
-                Device-specific website overrides (this device only)
+                Exceptions for {deviceName || "this device"} only
               </div>
               <form
                 onSubmit={(e) => {
@@ -574,7 +587,7 @@ export default function PolicyPage() {
               >
                 <input
                   type="text"
-                  placeholder="Override or add site for this device only (e.g. youtube.com)"
+                  placeholder="Block or allow a website just for this device (e.g. youtube.com)"
                   value={overrideHost}
                   onChange={(e) => setOverrideHost(e.target.value)}
                   style={{ flex: 1, minWidth: 220 }}
@@ -598,7 +611,7 @@ export default function PolicyPage() {
 
               {deviceWebRules.length === 0 ? (
                 <p style={{ color: "var(--muted)", fontSize: "0.86rem", marginBottom: 0 }}>
-                  No per-device website overrides. This device follows {policyProfile.name} rules directly.
+                  No exceptions added. This device follows {policyProfile.name} automatically.
                 </p>
               ) : (
                 <ul className="list">
@@ -638,8 +651,8 @@ export default function PolicyPage() {
               onRemoveWebRule={removeDeviceWebRule}
               rulesHeading={
                 policyProfile
-                  ? `Device-specific website rules (merged with ${policyProfile.name})`
-                  : "Custom website rules (Always Block & Always Allow)"
+                  ? `Exceptions for ${deviceName || "this device"} (merged with ${policyProfile.name})`
+                  : "Blocked & allowed websites"
               }
               overriddenHosts={overriddenHosts}
             />
@@ -652,8 +665,7 @@ export default function PolicyPage() {
         <div className="card">
           <h2 style={{ marginTop: 0 }}>App blocking</h2>
           <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.25rem", marginBottom: "0.85rem" }}>
-            App rules apply only to this device since Windows (<code>.exe</code>) and Android (<code>com.package</code>)
-            app names differ.
+            Stop specific apps or games from opening on {deviceName || "this device"}.
           </p>
 
           <form
@@ -661,12 +673,12 @@ export default function PolicyPage() {
               e.preventDefault();
               addAppBlock(packageName);
             }}
-            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.9rem", flexWrap: "wrap" }}
+            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.45rem", flexWrap: "wrap" }}
           >
             <input
               type="text"
               list="recent-apps"
-              placeholder={placeholder}
+              placeholder="Pick a recent app or type e.g. Discord, Roblox"
               value={packageName}
               onChange={(e) => setPackageName(e.target.value)}
               style={{ flex: 1, minWidth: 220 }}
@@ -681,6 +693,9 @@ export default function PolicyPage() {
               Block app
             </button>
           </form>
+          <p style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 0, marginBottom: "0.9rem" }}>
+            Tip: Recently used apps from this device appear as suggestions while typing.
+          </p>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "1rem", alignItems: "center" }}>
             <span style={{ color: "var(--muted)", fontSize: "0.84rem" }}>Quick block:</span>
@@ -702,25 +717,31 @@ export default function PolicyPage() {
             <p style={{ color: "var(--muted)", marginBottom: 0 }}>No apps blocked on this device yet.</p>
           ) : (
             <ul className="list">
-              {appRulesList.map((rule, idx) => (
-                <li key={`app-${rule.target}-${idx}`}>
-                  <span>
-                    <span className="badge badge-red">{rule.action}</span> {rule.target}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRules((prev) => prev.filter((r) => r !== rule));
-                      markDirty();
-                    }}
-                    className="danger"
-                    style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }}
-                  >
-                    <X size={14} />
-                    Remove
-                  </button>
-                </li>
-              ))}
+              {appRulesList.map((rule, idx) => {
+                const display = formatFriendlyAppTarget(rule.target);
+                return (
+                  <li key={`app-${rule.target}-${idx}`}>
+                    <span>
+                      <span className="badge badge-red">{rule.action}</span>{" "}
+                      <strong>{display.label}</strong>
+                      {display.technical && (
+                        <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.35rem" }}>
+                          ({display.technical})
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRules((prev) => prev.filter((r) => r !== rule))}
+                      className="danger"
+                      style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }}
+                    >
+                      <X size={14} />
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -731,7 +752,7 @@ export default function PolicyPage() {
         <div className="card">
           <h2 style={{ marginTop: 0 }}>Scam &amp; Risk Shield</h2>
           <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: "0.25rem", marginBottom: "1rem" }}>
-            Analyses visible screen text on-device without storing screenshots or raw messages.
+            Watches for suspicious scams or risky messages privately on-device without saving screenshots or raw text.
           </p>
 
           <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.85rem", cursor: "pointer" }}>
@@ -742,7 +763,7 @@ export default function PolicyPage() {
               style={{ width: "auto" }}
             />
             <span>
-              <strong>Enable on-device screen text analysis</strong>
+              <strong>Enable on-device safety scanning</strong>
             </span>
           </label>
 
@@ -756,41 +777,37 @@ export default function PolicyPage() {
                   style={{ width: "auto" }}
                 />
                 <span>
-                  <strong>Scam Shield warning:</strong> show an immediate on-screen warning when a high-confidence scam is
-                  detected
+                  <strong>Show Scam Shield popup warning</strong> when a likely scam appears on screen
                 </span>
               </label>
               <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                Recommended for elderly or vulnerable family members before they send money or share remote-access codes.
+                Recommended for older family members — gives calm advice before they send money or share access.
               </p>
             </div>
 
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(mlSettings.llm_analysis_enabled)}
-                    onChange={(e) => updateMlSettings({ llm_analysis_enabled: e.target.checked })}
-                    style={{ width: "auto" }}
-                  />
-                  <span>
-                    <strong>Server LLM verification</strong> (optional second opinion to reduce false positives)
-                  </span>
-                </label>
-                {llmStatus && (
-                  <span className={`badge ${llmStatus.enabled ? "badge-green" : "badge-amber"}`}>
-                    {llmStatus.enabled ? `LLM: ${llmStatus.model || "enabled"}` : "LLM disabled on server"}
-                  </span>
-                )}
+            {showLlmControls && (
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(mlSettings.llm_analysis_enabled)}
+                      onChange={(e) => updateMlSettings({ llm_analysis_enabled: e.target.checked })}
+                      style={{ width: "auto" }}
+                    />
+                    <span>
+                      <strong>Extra AI second-opinion check</strong> (reduces false alarms)
+                    </span>
+                  </label>
+                  {llmStatus?.enabled && (
+                    <span className="badge badge-green">AI active: {llmStatus.model || "configured"}</span>
+                  )}
+                </div>
+                <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
+                  Double-checks borderline alerts in memory without storing raw messages.
+                </p>
               </div>
-              <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                Suspicious text is evaluated in memory only and never stored — only a redacted alert summary is saved.
-                {llmStatus && !llmStatus.enabled && (
-                  <> Set <code>LLM_ENABLED=true</code> on your server to enable.</>
-                )}
-              </p>
-            </div>
+            )}
 
             <details
               style={{
@@ -801,9 +818,9 @@ export default function PolicyPage() {
               }}
             >
               <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.88rem" }}>
-                Tuning, Scan Scope &amp; LLM Settings{" "}
+                {showLlmControls ? "Sensitivity, Battery & AI Settings" : "Sensitivity & Battery Settings"}{" "}
                 <span style={{ fontWeight: 400, color: "var(--muted)", marginLeft: "0.35rem" }}>
-                  (Certainty {Math.round(mlSettings.risk_threshold * 100)}% ·{" "}
+                  (Sensitivity {Math.round(mlSettings.risk_threshold * 100)}% ·{" "}
                   {mlSettings.scan_mode === "selected" ? "Selected apps" : "All apps"})
                 </span>
               </summary>
@@ -811,10 +828,10 @@ export default function PolicyPage() {
               <div style={{ marginTop: "0.85rem", display: "grid", gap: "0.85rem" }}>
                 <div>
                   <label htmlFor="risk-threshold">
-                    Alert certainty: <strong>{Math.round(mlSettings.risk_threshold * 100)}%</strong>
+                    Alert sensitivity: <strong>{Math.round(mlSettings.risk_threshold * 100)}%</strong>
                   </label>
                   <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginTop: "0.3rem" }}>
-                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>More alerts</span>
+                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>More warnings</span>
                     <input
                       id="risk-threshold"
                       type="range"
@@ -825,25 +842,25 @@ export default function PolicyPage() {
                       onChange={(e) => updateMlSettings({ risk_threshold: parseFloat(e.target.value) })}
                       style={{ flex: 1 }}
                     />
-                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>Higher certainty</span>
+                    <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>Fewer false alarms</span>
                   </div>
                 </div>
 
                 <div style={{ display: "grid", gap: "0.75rem", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
                   <div>
-                    <label htmlFor="scan-mode">Scan scope</label>
+                    <label htmlFor="scan-mode">Apps to watch</label>
                     <select
                       id="scan-mode"
                       value={mlSettings.scan_mode}
                       onChange={(e) => updateMlSettings({ scan_mode: e.target.value })}
                     >
-                      <option value="all">All apps</option>
+                      <option value="all">All apps (recommended)</option>
                       <option value="selected">Selected apps only</option>
                     </select>
                   </div>
                   {mlSettings.scan_mode === "selected" && (
                     <div>
-                      <label htmlFor="scan-packages">Apps to scan (comma-separated)</label>
+                      <label htmlFor="scan-packages">Apps to watch (comma-separated)</label>
                       <input
                         id="scan-packages"
                         type="text"
@@ -886,7 +903,7 @@ export default function PolicyPage() {
                 {llmStatus?.enabled && (
                   <div style={{ paddingTop: "0.75rem", borderTop: "1px solid var(--border)" }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem" }}>
-                      <strong>LLM verification options</strong>
+                      <strong>AI verification tuning</strong>
                       <button
                         type="button"
                         className="secondary"
@@ -894,7 +911,7 @@ export default function PolicyPage() {
                         disabled={testingLlm}
                         style={{ padding: "0.3rem 0.65rem", fontSize: "0.83rem" }}
                       >
-                        {testingLlm ? "Testing…" : "Test LLM connection"}
+                        {testingLlm ? "Testing…" : "Test AI connection"}
                       </button>
                     </div>
 
@@ -906,8 +923,8 @@ export default function PolicyPage() {
                         {llmTestResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                         <span>
                           {llmTestResult.ok
-                            ? `LLM responded (${llmTestResult.model || "configured model"} in ${llmTestResult.latency_ms}ms).`
-                            : `LLM test failed: ${llmTestResult.error || "Unknown error"}`}
+                            ? `AI responded (${llmTestResult.model || "configured model"} in ${llmTestResult.latency_ms}ms).`
+                            : `AI check failed: ${llmTestResult.error || "Unknown error"}`}
                         </span>
                       </div>
                     )}
@@ -915,7 +932,7 @@ export default function PolicyPage() {
                     <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.75rem" }}>
                       <div>
                         <label htmlFor="llm-pre-threshold">
-                          Escalation sensitivity: <strong>{Math.round((mlSettings.llm_pre_threshold ?? 0.5) * 100)}%</strong>
+                          Double-check sensitivity: <strong>{Math.round((mlSettings.llm_pre_threshold ?? 0.5) * 100)}%</strong>
                         </label>
                         <input
                           id="llm-pre-threshold"
@@ -936,11 +953,11 @@ export default function PolicyPage() {
                             onChange={(e) => updateMlSettings({ llm_suppress_false_positives: e.target.checked })}
                             style={{ width: "auto" }}
                           />
-                          <span>Suppress benign false positives</span>
+                          <span>Hide harmless alerts confirmed benign by AI</span>
                         </label>
 
                         <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                          <span>Cooldown (sec):</span>
+                          <span>Wait between checks (sec):</span>
                           <input
                             type="number"
                             min={5}
@@ -979,13 +996,13 @@ export default function PolicyPage() {
                 })
               }
             >
-              <option value="all">All updates (recommended — silent on Windows, prompt on Android)</option>
-              <option value="required_only">Required security/compatibility updates only</option>
+              <option value="all">All updates (recommended — automatic on Windows)</option>
+              <option value="required_only">Important security updates only</option>
               <option value="off">Off (manual updates only)</option>
             </select>
             <p style={{ color: "var(--muted)", fontSize: "0.84rem", marginTop: "0.45rem", marginBottom: 0 }}>
-              Windows agents verify SHA-256 checksums and install updates silently in the background. Android shows a
-              1-tap update prompt in Parent Settings.
+              Windows installs verified updates automatically in the background. Android shows a 1-tap update prompt in
+              Parent Settings.
             </p>
           </div>
         </div>
@@ -1003,12 +1020,13 @@ export default function PolicyPage() {
             justifyContent: "space-between",
             gap: "1rem",
             boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+            zIndex: 20,
           }}
         >
-          <span style={{ fontWeight: 500 }}>You have unsaved device policy changes.</span>
+          <span style={{ fontWeight: 500 }}>You have unsaved changes.</span>
           <button onClick={savePolicy} disabled={saving}>
             <Save size={16} />
-            {saving ? "Saving…" : "Save policy"}
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       )}
@@ -1018,9 +1036,7 @@ export default function PolicyPage() {
           familyId={familyId}
           profile={profileModalState.profile}
           copyFromDeviceId={profileModalState.copyFromDevice ? deviceId : null}
-          initialName={
-            profileModalState.copyFromDevice ? `${deviceName || "Shared"} Web Profile` : ""
-          }
+          initialName={profileModalState.copyFromDevice ? `${deviceName || "Shared"} Web Profile` : ""}
           initialWebFiltering={profileModalState.copyFromDevice ? webFiltering : undefined}
           initialWebRules={profileModalState.copyFromDevice ? deviceWebRules : undefined}
           onClose={() => setProfileModalState({ open: false, profile: null })}

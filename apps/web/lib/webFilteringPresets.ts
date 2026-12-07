@@ -27,22 +27,29 @@ export const dnsProfileLabels: Record<WebFilteringSettings["dns_profile"], strin
   off: "System / Home DNS",
 };
 
+export const plainDnsProfileLabels: Record<WebFilteringSettings["dns_profile"], string> = {
+  family: "Kid-safe web filter",
+  malware: "Scam & malware shield",
+  clean: "Custom site filter",
+  off: "Home router DNS",
+};
+
 export const dnsProfileDescriptions: Record<WebFilteringSettings["dns_profile"], string> = {
   family:
-    "Routes allowed lookups over encrypted Cloudflare Family DNS-over-HTTPS (1.1.1.3 / 1.0.0.3), blocking adult sites, malware, and phishing automatically — even on 5G or away from home.",
+    "Uses encrypted Cloudflare Family DNS (1.1.1.3 / 1.0.0.3) to block adult sites, malware, and phishing automatically — even away from home.",
   malware:
-    "Routes allowed lookups over encrypted Cloudflare Security DNS-over-HTTPS (1.1.1.2 / 1.0.0.2), blocking malware and phishing without restricting general content.",
+    "Uses encrypted Cloudflare Security DNS (1.1.1.2 / 1.0.0.2) to block malware and phishing without restricting general content.",
   clean:
-    "Routes allowed lookups over un-filtered encrypted Cloudflare DoH (1.1.1.1 / 1.0.0.1); only your SproutShield categories and custom domain rules block websites.",
+    "Uses un-filtered encrypted Cloudflare DoH (1.1.1.1 / 1.0.0.1); only your selected categories and custom domain rules block sites.",
   off:
-    "Forwards allowed lookups through the device's normal OS or router DNS (e.g. your home Cloudflare Gateway or Pi-hole) while still enforcing SproutShield custom rules locally.",
+    "Defers lookups to the device's normal OS or router DNS (such as your home Cloudflare Gateway or Pi-hole) while applying custom rules locally.",
 };
 
 export const webPresets: { id: string; label: string; description: string; settings: WebFilteringSettings }[] = [
   {
     id: "strict_child",
     label: "Strict Child",
-    description: "Family DNS + SafeSearch + Adult, Gambling, Social & AI blocked",
+    description: "Kid-safe filter + SafeSearch + Adult, Gambling, Social & AI blocked",
     settings: {
       enabled: true,
       dns_profile: "family",
@@ -56,7 +63,7 @@ export const webPresets: { id: string; label: string; description: string; setti
   {
     id: "balanced_teen",
     label: "Balanced Teen",
-    description: "Family DNS + SafeSearch + Adult, Malware & Gambling blocked",
+    description: "Kid-safe filter + SafeSearch + Adult, Malware & Gambling blocked",
     settings: {
       enabled: true,
       dns_profile: "family",
@@ -109,6 +116,19 @@ export function normalizeDomainHost(raw: string): string {
     .replace(/\.+$/, "");
 }
 
+export function formatPlainSafetySummary(wf: WebFilteringSettings): string {
+  if (!wf.enabled) return "Web protection paused";
+  const parts = [
+    plainDnsProfileLabels[wf.dns_profile] || "Kid-safe web filter",
+    `Safe search ${wf.safesearch_enabled ? "on" : "off"}`,
+    `Bypass protection ${wf.block_doh_bypass ? "on" : "off"}`,
+  ];
+  if (wf.youtube_restricted_mode !== "off") {
+    parts.push(`YouTube ${wf.youtube_restricted_mode}`);
+  }
+  return parts.join(" · ");
+}
+
 export function formatDnsSummary(wf: WebFilteringSettings): string {
   if (!wf.enabled) return "Web Shield paused";
   const parts = [
@@ -120,4 +140,36 @@ export function formatDnsSummary(wf: WebFilteringSettings): string {
     parts.push(`YouTube ${wf.youtube_restricted_mode}`);
   }
   return parts.join(" · ");
+}
+
+const FRIENDLY_APP_NAMES: Record<string, string> = {
+  discord: "Discord",
+  "discord.exe": "Discord",
+  "com.discord": "Discord",
+  youtube: "YouTube",
+  "com.google.android.youtube": "YouTube",
+  tiktok: "TikTok",
+  "com.zhiliaoapp.musically": "TikTok",
+  roblox: "Roblox",
+  "robloxplayerbeta.exe": "Roblox",
+  "com.roblox.client": "Roblox",
+  instagram: "Instagram",
+  "com.instagram.android": "Instagram",
+  snapchat: "Snapchat",
+  "com.snapchat.android": "Snapchat",
+  msedge: "Microsoft Edge",
+  "msedge.exe": "Microsoft Edge",
+  chrome: "Google Chrome",
+  "chrome.exe": "Google Chrome",
+};
+
+export function formatFriendlyAppTarget(target?: string | null): { label: string; technical: string | null } {
+  const raw = (target || "").trim();
+  if (!raw) return { label: "Unknown app", technical: null };
+  const mapped = FRIENDLY_APP_NAMES[raw.toLowerCase()];
+  if (mapped && mapped.toLowerCase() !== raw.toLowerCase()) {
+    return { label: mapped, technical: raw };
+  }
+  if (mapped) return { label: mapped, technical: null };
+  return { label: raw, technical: null };
 }

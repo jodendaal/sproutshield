@@ -6,6 +6,7 @@ import { SharedWebRule, WebFilteringSettings } from "@/lib/api";
 import {
   dnsProfileDescriptions,
   formatDnsSummary,
+  formatPlainSafetySummary,
   normalizeDomainHost,
   webCategories,
   webPresets,
@@ -28,8 +29,8 @@ export default function WebSafetyEditor({
   onChangeWebFiltering,
   onAddWebRule,
   onRemoveWebRule,
-  rulesHeading = "Custom website rules (Always Block & Always Allow)",
-  emptyRulesMessage = "No custom domain overrides yet. Categories and Cloudflare protection apply automatically.",
+  rulesHeading = "Blocked & allowed websites",
+  emptyRulesMessage = "No custom websites added yet. Category filtering still runs automatically.",
   overriddenHosts,
 }: WebSafetyEditorProps) {
   const [hostInput, setHostInput] = useState("");
@@ -42,8 +43,7 @@ export default function WebSafetyEditor({
     onChangeWebFiltering({ blocked_categories: next });
   }
 
-  function submitBlock(e: React.FormEvent) {
-    e.preventDefault();
+  function submitBlock() {
     const host = normalizeDomainHost(hostInput);
     if (!host) return;
     onAddWebRule(host, "block");
@@ -82,7 +82,7 @@ export default function WebSafetyEditor({
           style={{ width: "auto" }}
         />
         <span>
-          <strong>Enable Web Shield</strong> (on-device filter + encrypted Cloudflare DoH)
+          <strong>Enable website protection</strong> (blocks unsafe sites &amp; keeps searches safe automatically)
         </span>
       </label>
 
@@ -118,13 +118,17 @@ export default function WebSafetyEditor({
           }}
         >
           <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.88rem" }}>
-            Advanced DNS, SafeSearch &amp; Notifications{" "}
+            Advanced Network &amp; SafeSearch Settings{" "}
             <span style={{ fontWeight: 400, color: "var(--muted)", marginLeft: "0.35rem" }}>
-              ({formatDnsSummary(webFiltering)})
+              ({formatPlainSafetySummary(webFiltering)})
             </span>
           </summary>
 
           <div style={{ marginTop: "0.85rem" }}>
+            <p style={{ color: "var(--muted)", fontSize: "0.8rem", marginTop: 0, marginBottom: "0.75rem" }}>
+              Active technical mode: {formatDnsSummary(webFiltering)}
+            </p>
+
             <div
               style={{
                 display: "grid",
@@ -134,7 +138,7 @@ export default function WebSafetyEditor({
               }}
             >
               <div>
-                <label htmlFor="editor-dns-profile">Protective DNS level</label>
+                <label htmlFor="editor-dns-profile">Safety filter provider (DNS)</label>
                 <select
                   id="editor-dns-profile"
                   value={webFiltering.dns_profile}
@@ -147,7 +151,7 @@ export default function WebSafetyEditor({
                   <option value="family">Cloudflare Family (blocks adult, malware &amp; phishing)</option>
                   <option value="malware">Cloudflare Security (blocks malware &amp; phishing only)</option>
                   <option value="clean">Cloudflare Encrypted (custom rules &amp; categories only)</option>
-                  <option value="off">System / Home DNS (custom rules only)</option>
+                  <option value="off">Home Router / Network DNS (custom rules only)</option>
                 </select>
                 <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
                   {dnsProfileDescriptions[webFiltering.dns_profile] || dnsProfileDescriptions.family}
@@ -166,12 +170,11 @@ export default function WebSafetyEditor({
                   }
                 >
                   <option value="off">Off (default)</option>
-                  <option value="moderate">Moderate (blocks mature videos)</option>
+                  <option value="moderate">Moderate (hides mature videos)</option>
                   <option value="strict">Strict (curated child-safe only)</option>
                 </select>
                 <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.35rem 0 0" }}>
-                  Maps YouTube via DNS SafeSearch CNAME (<code>restrict.youtube.com</code> /{" "}
-                  <code>restrictmoderate.youtube.com</code>).
+                  Hides mature videos on YouTube using YouTube&apos;s Restricted Mode.
                 </p>
               </div>
             </div>
@@ -186,11 +189,11 @@ export default function WebSafetyEditor({
                     style={{ width: "auto" }}
                   />
                   <span>
-                    <strong>Enforce SafeSearch</strong> (Google, Bing, DuckDuckGo)
+                    <strong>Keep search results safe</strong> (Google, Bing, DuckDuckGo)
                   </span>
                 </label>
                 <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.15rem 0 0 1.5rem" }}>
-                  Forces SafeSearch at the DNS layer for supported search engines.
+                  Automatically enforces SafeSearch across major search engines.
                 </p>
               </div>
 
@@ -203,13 +206,13 @@ export default function WebSafetyEditor({
                     style={{ width: "auto" }}
                   />
                   <span>
-                    <strong>Prevent browser Secure DNS (DoH) bypass</strong>
+                    <strong>Prevent browsers from bypassing filtering</strong> (locks browser Secure DNS)
                   </span>
                 </label>
                 <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.15rem 0 0 1.5rem" }}>
-                  Locks built-in browser Secure DNS off in Edge, Chrome, and Firefox so apps cannot skip Web Shield or your
-                  home router DNS. Off-device lookups stay encrypted via Cloudflare DoH — uncheck to allow browser-managed
-                  DoH directly.
+                  Stops Edge, Chrome, and Firefox from skipping SproutShield or your home router DNS. Lookups still
+                  leave the device encrypted via Cloudflare DoH — uncheck only if you want browsers to handle DNS on
+                  their own.
                 </p>
               </div>
 
@@ -222,11 +225,11 @@ export default function WebSafetyEditor({
                     style={{ width: "auto" }}
                   />
                   <span>
-                    <strong>Notify on blocked sites</strong>
+                    <strong>Show popup when a site is blocked</strong>
                   </span>
                 </label>
                 <p style={{ color: "var(--muted)", fontSize: "0.8rem", margin: "0.15rem 0 0 1.5rem" }}>
-                  Shows a gentle on-device popup when a blocked site is stopped and sends category/custom block alerts.
+                  Shows a gentle on-screen notice if a blocked site is visited and logs custom/category blocks.
                 </p>
               </div>
             </div>
@@ -234,9 +237,18 @@ export default function WebSafetyEditor({
         </details>
       </div>
 
-      <div style={{ paddingTop: "0.85rem", borderTop: "1px solid var(--border)" }}>
+      {/* Rendered as a div instead of nested <form> so WebSafetyEditor works cleanly inside modals */}
+      <div
+        style={{ paddingTop: "0.85rem", borderTop: "1px solid var(--border)" }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.target as HTMLElement)?.tagName === "INPUT") {
+            e.preventDefault();
+            submitBlock();
+          }
+        }}
+      >
         <div style={{ fontWeight: 600, fontSize: "0.9rem", marginBottom: "0.45rem" }}>{rulesHeading}</div>
-        <form onSubmit={submitBlock} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
           <input
             type="text"
             placeholder="e.g. bbc.co.uk or khanacademy.org"
@@ -244,14 +256,14 @@ export default function WebSafetyEditor({
             onChange={(e) => setHostInput(e.target.value)}
             style={{ flex: 1, minWidth: 210 }}
           />
-          <button type="submit">
+          <button type="button" onClick={submitBlock}>
             <Globe size={16} />
             Block site
           </button>
           <button type="button" className="secondary" onClick={submitAllow}>
             Always allow
           </button>
-        </form>
+        </div>
 
         {webRules.length === 0 ? (
           <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginBottom: 0 }}>{emptyRulesMessage}</p>
