@@ -13,6 +13,20 @@ class CompositeTextRiskAnalyzer(
     private val analyzers: List<ITextRiskAnalyzer>
 ) : ITextRiskAnalyzer {
 
+    private data class ChunkCacheKey(
+        val chunk: String,
+        val minRiskBits: Int,
+        val alertThresholdBits: Int,
+        val categorySettings: Map<String, CategoryRiskSetting>
+    )
+
+    private val cacheLock = Any()
+    private val chunkCache = object : LinkedHashMap<ChunkCacheKey, List<RiskResult>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ChunkCacheKey, List<RiskResult>>?): Boolean {
+            return size > MAX_CACHED_CHUNKS
+        }
+    }
+
     override val name: String = "composite(${analyzers.joinToString("+") { it.name }})"
 
     override var minRisk: Float = LighthouseConfig.DEFAULT_MIN_RISK
@@ -38,6 +52,13 @@ class CompositeTextRiskAnalyzer(
             analyzers.filterIsInstance<TextRiskAnalyzer>().forEach { it.categorySettings = value }
         }
 
+    override fun close() {
+        analyzers.forEach { it.close() }
+        synchronized(cacheLock) {
+            chunkCache.clear()
+        }
+    }
+
     override fun analyze(text: String): RiskResult? {
         if (analyzers.isEmpty() || text.isBlank()) return null
 
@@ -45,19 +66,40 @@ class CompositeTextRiskAnalyzer(
         if (cleaned.isBlank()) return null
 
         val chunks = buildCandidateChunks(cleaned)
+        val minRiskBits = minRisk.toBits()
+        val alertThresholdBits = alertThreshold?.toBits() ?: Int.MIN_VALUE
+        val currentCategorySettings = categorySettings
 
         var best: RiskResult? = null
         var totalMs = 0L
 
         for (chunk in chunks) {
+            val cacheKey = ChunkCacheKey(chunk, minRiskBits, alertThresholdBits, currentCategorySettings)
+            val cachedResults = synchronized(cacheLock) { chunkCache[cacheKey] }
+            if (cachedResults != null) {
+                for (result in cachedResults) {
+                    val key = MlSettings.normalizeCategoryKey(result.category)
+                    if (currentCategorySettings[key]?.enabled == false) continue
+                    if (best == null || isHigherPriority(result, best)) {
+                        best = result
+                    }
+                }
+                continue
+            }
+
+            val evaluated = mutableListOf<RiskResult>()
             for (analyzer in analyzers) {
                 val result = analyzer.analyze(chunk) ?: continue
-                val key = MlSettings.normalizeCategoryKey(result.category)
-                if (categorySettings[key]?.enabled == false) continue
+                evaluated.add(result)
                 totalMs += result.ms
+                val key = MlSettings.normalizeCategoryKey(result.category)
+                if (currentCategorySettings[key]?.enabled == false) continue
                 if (best == null || isHigherPriority(result, best)) {
                     best = result
                 }
+            }
+            synchronized(cacheLock) {
+                chunkCache[cacheKey] = evaluated
             }
         }
 
@@ -163,8 +205,9 @@ class CompositeTextRiskAnalyzer(
 
     companion object {
         private const val RISK_DOMINANCE_MARGIN = 0.12f
-        private const val MAX_INDIVIDUAL_LINES = 10
-        private const val MAX_SLIDING_PAIRS = 6
+        private const val MAX_INDIVIDUAL_LINES = 6
+        private const val MAX_SLIDING_PAIRS = 4
+        private const val MAX_CACHED_CHUNKS = 256
         private const val TAIL_CONTEXT_CHARS = 900
         private const val MIN_LINE_CHARS = 20
         private const val MIN_LINE_WORDS = 4

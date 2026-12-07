@@ -25,6 +25,10 @@ class ToxicityRiskAnalyzer private constructor(
     override val name: String = "minilm-toxic-jigsaw"
     private val hasTokenTypeIds: Boolean = session.inputNames.contains("token_type_ids")
 
+    override fun close() {
+        runCatching { session.close() }
+    }
+
     override fun analyze(text: String): RiskResult? {
         if (text.isBlank()) return null
 
@@ -111,13 +115,19 @@ class ToxicityRiskAnalyzer private constructor(
 
         fun create(context: Context): ToxicityRiskAnalyzer? {
             return try {
-                val onnx = context.assets.open(MODEL_ASSET).use { it.readBytes() }
                 val tokenizer = context.assets.open(VOCAB_ASSET).use { BertWordPieceTokenizer.fromStream(it) }
                 val opts = OrtSession.SessionOptions().apply {
                     setIntraOpNumThreads(1)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 }
-                val session = OrtEnvironment.getEnvironment().createSession(onnx, opts)
+                val env = OrtEnvironment.getEnvironment()
+                val modelFile = ModelAssetExtractor.materializeAsset(context, MODEL_ASSET)
+                val session = if (modelFile != null) {
+                    env.createSession(modelFile.absolutePath, opts)
+                } else {
+                    val onnx = context.assets.open(MODEL_ASSET).use { it.readBytes() }
+                    env.createSession(onnx, opts)
+                }
                 ToxicityRiskAnalyzer(session, tokenizer)
             } catch (e: Throwable) {
                 Log.d(TAG, "Optional toxicity model not loaded: ${e.message}")

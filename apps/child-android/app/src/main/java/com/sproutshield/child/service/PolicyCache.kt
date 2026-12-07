@@ -49,6 +49,9 @@ object PolicyCache {
     /** Persist a freshly synced policy JSON snapshot and update listeners. */
     fun persistAndUpdate(context: Context, response: PolicyResponse): Policy {
         val policy = response.toPolicy()
+        if (policy == _policy.value) {
+            return _policy.value
+        }
         try {
             SecureStorage.getInstance(context).cachedPolicyJson = gson.toJson(response)
         } catch (e: Exception) {

@@ -25,43 +25,65 @@ data class Policy(
     val webFiltering: WebFilteringSettings = WebFilteringSettings(),
     val screenTime: ScreenTimeSettings = ScreenTimeSettings()
 ) {
+    private val _blockedPackages: Set<String> by lazy {
+        appRules
+            .filter { it.action.equals("block", ignoreCase = true) }
+            .map { it.packageName }
+            .toSet()
+    }
+
+    private val _blockedDomains: Set<String> by lazy {
+        webRules
+            .filter { it.action.equals("block", ignoreCase = true) }
+            .map {
+                it.category
+                    .trim()
+                    .lowercase()
+                    .removePrefix("http://")
+                    .removePrefix("https://")
+                    .substringBefore("/")
+                    .removePrefix("www.")
+            }
+            .filter { it.contains(".") }
+            .toSet()
+    }
+
+    private val _allowedDomains: Set<String> by lazy {
+        webRules
+            .filter { it.action.equals("allow", ignoreCase = true) }
+            .map {
+                it.category
+                    .trim()
+                    .lowercase()
+                    .removePrefix("http://")
+                    .removePrefix("https://")
+                    .substringBefore("/")
+                    .removePrefix("www.")
+            }
+            .filter { it.contains(".") }
+            .toSet()
+    }
+
     fun shouldRunWebShield(nowEpochMs: Long = System.currentTimeMillis()): Boolean =
         webFiltering.enabled || ScreenTimeEvaluator.hasDnsEnforcement(screenTime, nowEpochMs)
+
+    fun hasDailyOrAppTimeLimits(): Boolean =
+        (screenTime.dailyLimitMinutes != null && screenTime.dailyLimitMinutes > 0) ||
+            screenTime.appLimits.any { it.dailyMinutes > 0 }
+
+    fun hasAnyAppEnforcement(): Boolean =
+        appRules.isNotEmpty() ||
+            hasDailyOrAppTimeLimits() ||
+            screenTime.schedules.any { it.enabled }
+
     /** All package names that should be blocked right now. */
-    fun blockedPackages(): Set<String> = appRules
-        .filter { it.action.equals("block", ignoreCase = true) }
-        .map { it.packageName }
-        .toSet()
+    fun blockedPackages(): Set<String> = _blockedPackages
 
     /** All normalized domains that should be blocked right now. */
-    fun blockedDomains(): Set<String> = webRules
-        .filter { it.action.equals("block", ignoreCase = true) }
-        .map {
-            it.category
-                .trim()
-                .lowercase()
-                .removePrefix("http://")
-                .removePrefix("https://")
-                .substringBefore("/")
-                .removePrefix("www.")
-        }
-        .filter { it.contains(".") }
-        .toSet()
+    fun blockedDomains(): Set<String> = _blockedDomains
 
     /** All normalized domains explicitly allowed by parent overrides. */
-    fun allowedDomains(): Set<String> = webRules
-        .filter { it.action.equals("allow", ignoreCase = true) }
-        .map {
-            it.category
-                .trim()
-                .lowercase()
-                .removePrefix("http://")
-                .removePrefix("https://")
-                .substringBefore("/")
-                .removePrefix("www.")
-        }
-        .filter { it.contains(".") }
-        .toSet()
+    fun allowedDomains(): Set<String> = _allowedDomains
 
     /** True if [domain] matches a blocked domain (and not an explicit allow override). */
     fun isDomainBlocked(domain: String): Boolean {

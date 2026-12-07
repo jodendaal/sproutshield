@@ -7,4 +7,5 @@ interface ITextRiskAnalyzer {
     val name: String
     var minRisk: Float
     fun analyze(text: String): RiskResult?
+    fun close() {}
 }

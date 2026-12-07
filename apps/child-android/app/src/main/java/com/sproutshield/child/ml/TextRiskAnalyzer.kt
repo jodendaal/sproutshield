@@ -31,6 +31,10 @@ class TextRiskAnalyzer private constructor(
     @Volatile
     var defaultThreshold: Float? = null
 
+    override fun close() {
+        runCatching { session.close() }
+    }
+
     override fun analyze(text: String): RiskResult? {
         if (text.isBlank()) return null
         val t0 = System.nanoTime()
@@ -123,7 +127,6 @@ class TextRiskAnalyzer private constructor(
             analyzerName: String = LighthouseConfig.NAME
         ): TextRiskAnalyzer? {
             return try {
-                val onnx = context.assets.open(onnxAssetName).use { it.readBytes() }
                 val spm = context.assets.open("keeper.spm").use { it.readBytes() }
                 val meta = loadMeta(context, metaAssetName)
                 val minRisk = meta.optDouble("minRisk", LighthouseConfig.DEFAULT_MIN_RISK.toDouble()).toFloat()
@@ -132,10 +135,20 @@ class TextRiskAnalyzer private constructor(
                     setIntraOpNumThreads(1)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 }
-                val session = OrtEnvironment.getEnvironment().createSession(onnx, opts)
+                val env = OrtEnvironment.getEnvironment()
+                val modelFile = ModelAssetExtractor.materializeAsset(context, onnxAssetName)
+                val session = if (modelFile != null) {
+                    env.createSession(modelFile.absolutePath, opts)
+                } else {
+                    val onnx = context.assets.open(onnxAssetName).use { it.readBytes() }
+                    env.createSession(onnx, opts)
+                }
                 val tokenizer = KeeperTokenizer(spm)
                 // Smoke test: verify the tokenizer can encode without crashing.
-                if (tokenizer.encode("hello").isEmpty()) return null
+                if (tokenizer.encode("hello").isEmpty()) {
+                    runCatching { session.close() }
+                    return null
+                }
                 TextRiskAnalyzer(session, tokenizer, minRisk, analyzerName)
             } catch (e: Throwable) {
                 Log.w(TAG, "Failed to load $onnxAssetName: ${e.message}")

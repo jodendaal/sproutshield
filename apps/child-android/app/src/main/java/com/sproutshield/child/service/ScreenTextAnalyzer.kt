@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Reads on-screen text via the AccessibilityService and runs the on-device
@@ -37,7 +39,7 @@ import kotlinx.coroutines.launch
 class ScreenTextAnalyzer(service: AccessibilityService) {
 
     private val context = service.applicationContext
-    private val analyzer = SelectableTextRiskAnalyzer.create(service)
+    private val analyzer = SelectableTextRiskAnalyzer.getShared(service)
     private val rollingWindow = RollingTextWindow()
     private val lastFingerprints = mutableMapOf<String, String>()
     private val triageGate = LlmTriageGate()
@@ -45,12 +47,16 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     private val repository = ChildRepository.getInstance(service)
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scanInFlight = AtomicBoolean(false)
 
+    @Volatile
     private var lastAnalyzedAt = 0L
     private var lastScamWarningAt = 0L
     private var lastScamWarningFingerprint: String? = null
+    @Volatile
     private var screenOn = true
+    @Volatile
     private var lowBattery = false
 
     private val powerReceiver = object : BroadcastReceiver() {
@@ -76,7 +82,6 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_OKAY)
-            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         context.registerReceiver(powerReceiver, filter)
         lowBattery = isLowBatteryNow()
@@ -93,113 +98,134 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
     }
 
     /**
+     * Zero-IPC pre-check used by [SproutAccessibilityService] before calling [rootInActiveWindow].
+     */
+    fun canStartScan(packageName: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (scanInFlight.get()) return false
+        val policy = PolicyCache.current()
+        val settings = policy.mlSettings
+        if (!settings.screenTextAnalysisEnabled) return false
+        if (!policy.shouldScanPackage(packageName)) return false
+        if (settings.pauseWhenScreenOff && (!screenOn || keyguardManager?.isKeyguardLocked == true)) return false
+        if (settings.pauseOnLowBattery && lowBattery) return false
+        val debounceMs = settings.scanIntervalSeconds * 1000L
+        return (nowMs - lastAnalyzedAt) >= debounceMs
+    }
+
+    /**
      * Analyse the accessibility node tree for the currently focused window.
-     *
-     * Calls are debounced and duplicate text is skipped to avoid draining battery.
+     * Takes ownership of [root] and always recycles it.
      */
     fun analyze(root: AccessibilityNodeInfo?, packageName: String) {
         if (root == null) return
 
-        val settings = PolicyCache.current().mlSettings
-        if (!settings.screenTextAnalysisEnabled) return
-        if (!PolicyCache.current().shouldScanPackage(packageName)) return
-        if (settings.pauseWhenScreenOff && (!screenOn || keyguardManager?.isKeyguardLocked == true)) return
-        if (settings.pauseOnLowBattery && lowBattery) return
-
-        val debounceMs = settings.scanIntervalSeconds * 1000L
         val now = System.currentTimeMillis()
-        if (now - lastAnalyzedAt < debounceMs) return
+        if (!canStartScan(packageName, now) || !scanInFlight.compareAndSet(false, true)) {
+            runCatching { root.recycle() }
+            return
+        }
         lastAnalyzedAt = now
 
+        val settings = PolicyCache.current().mlSettings
+
         scope.launch {
-            val domain = if (packageName in BROWSER_PACKAGES) extractBrowserDomain(root) else null
-            val text = extractText(root, settings.maxTextLength)
-            if (text.isBlank()) return@launch
+            try {
+                val domain = if (packageName in BROWSER_PACKAGES) extractBrowserDomain(root, packageName) else null
+                val text = extractText(root, settings.maxTextLength)
+                if (text.isBlank()) return@launch
 
-            val rawFingerprint = TextScanDeduplicator.fingerprint(text)
-            if (TextScanDeduplicator.wasRecentlyScanned(packageName, rawFingerprint)) return@launch
+                val rawFingerprint = TextScanDeduplicator.fingerprint(text)
+                if (TextScanDeduplicator.wasRecentlyScanned(packageName, rawFingerprint)) return@launch
 
-            val windowResult = rollingWindow.append(packageName, text, settings.maxTextLength)
-            if (!windowResult.hasNewContent || windowResult.windowText.isBlank()) return@launch
+                val windowResult = rollingWindow.append(packageName, text, settings.maxTextLength)
+                if (!windowResult.hasNewContent || windowResult.windowText.isBlank()) return@launch
 
-            val fingerprint = hash(windowResult.windowText)
-            if (lastFingerprints[packageName] == fingerprint) return@launch
-            if (!TextScanDeduplicator.shouldScanAndRecord(packageName, fingerprint)) return@launch
-            TextScanDeduplicator.record(packageName, rawFingerprint)
-            lastFingerprints[packageName] = fingerprint
+                val fingerprint = hash(windowResult.windowText)
+                if (lastFingerprints[packageName] == fingerprint) return@launch
+                if (!TextScanDeduplicator.shouldScanAndRecord(packageName, fingerprint)) return@launch
+                TextScanDeduplicator.record(packageName, rawFingerprint)
+                lastFingerprints[packageName] = fingerprint
 
-            analyzer.selectProfile(settings.mlModel)
-            analyzer.alertThreshold = settings.riskThreshold
-            analyzer.categorySettings = settings.categorySettings
-            analyzer.minRisk = settings.minPreScreenThreshold()
-            val result = analyzer.analyze(windowResult.windowText) ?: return@launch
-            if (result.severity !in REPORT_SEVERITIES) return@launch
-            if (!settings.isCategoryEnabled(result.category)) return@launch
+                val result = analyzer.analyzeConfigured(
+                    text = windowResult.windowText,
+                    profileId = settings.mlModel,
+                    alertThreshold = settings.riskThreshold,
+                    categorySettings = settings.categorySettings,
+                    minRisk = settings.minPreScreenThreshold()
+                ) ?: return@launch
+                if (result.severity !in REPORT_SEVERITIES) return@launch
+                if (!settings.isCategoryEnabled(result.category)) return@launch
 
-            if (settings.llmAnalysisEnabled) {
-                val nowMs = System.currentTimeMillis()
-                val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
-                when (triageGate.evaluate(packageName, fingerprint, result.risk, settings.effectiveThreshold(result.category), cooldownMs, nowMs)) {
-                    TriageGateDecision.SKIP_CACHED_SUPPRESSED,
-                    TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
+                if (settings.llmAnalysisEnabled) {
+                    val nowMs = System.currentTimeMillis()
+                    val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
+                    when (triageGate.evaluate(packageName, fingerprint, result.risk, settings.effectiveThreshold(result.category), cooldownMs, nowMs)) {
+                        TriageGateDecision.SKIP_CACHED_SUPPRESSED,
+                        TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
 
-                    TriageGateDecision.PROCEED -> {
-                        val triage = repository.postTriage(
-                            DeviceTriageRequest(
-                                text = windowResult.windowText,
-                                source = packageName,
-                                domain = domain,
-                                localCategory = result.category,
-                                localSeverity = result.severity,
-                                localConfidence = result.confidence,
-                                fingerprint = fingerprint
-                            )
-                        ).getOrNull()
-
-                        if (triage != null && triage.triaged) {
-                            triageGate.record(packageName, fingerprint, triage.alertCreated, nowMs)
-                            if (triage.alertCreated &&
-                                settings.showScamWarningBanner &&
-                                triage.category.equals("scams", ignoreCase = true) &&
-                                triage.severity.equals("high", ignoreCase = true)
-                            ) {
-                                maybeShowScamWarningNotification(fingerprint)
+                        TriageGateDecision.PROCEED -> {
+                            val triage = withContext(Dispatchers.IO) {
+                                repository.postTriage(
+                                    DeviceTriageRequest(
+                                        text = windowResult.windowText,
+                                        source = packageName,
+                                        domain = domain,
+                                        localCategory = result.category,
+                                        localSeverity = result.severity,
+                                        localConfidence = result.confidence,
+                                        fingerprint = fingerprint
+                                    )
+                                ).getOrNull()
                             }
-                            if (triage.alertCreated) {
-                                InteractiveFeedback.capture(context, triage.category ?: result.category,
-                                    triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
+
+                            if (triage != null && triage.triaged) {
+                                triageGate.record(packageName, fingerprint, triage.alertCreated, nowMs)
+                                if (triage.alertCreated &&
+                                    settings.showScamWarningBanner &&
+                                    triage.category.equals("scams", ignoreCase = true) &&
+                                    triage.severity.equals("high", ignoreCase = true)
+                                ) {
+                                    maybeShowScamWarningNotification(fingerprint)
+                                }
+                                if (triage.alertCreated) {
+                                    InteractiveFeedback.capture(context, triage.category ?: result.category,
+                                        triage.severity ?: result.severity, windowResult.windowText, triage.alertId)
+                                }
+                                return@launch
                             }
-                            return@launch
                         }
+
+                        TriageGateDecision.COOLDOWN_FALLBACK -> Unit
                     }
-
-                    TriageGateDecision.COOLDOWN_FALLBACK -> Unit
                 }
-            }
 
-            if (result.risk < settings.effectiveThreshold(result.category)) return@launch
+                if (result.risk < settings.effectiveThreshold(result.category)) return@launch
 
-            val domainSuffix = if (domain != null) " on $domain" else ""
-            alertReporter.report(
-                category = result.category,
-                severity = result.severity,
-                summary = "${result.category.replaceFirstChar { it.uppercase() }} detected in $packageName$domainSuffix",
-                details = buildString {
-                    append("Severity: ${result.severity}")
-                    append(", confidence: ${"%.1f".format(result.confidence * 100)}%")
-                    append(", inference: ${result.ms}ms")
-                    if (domain != null) append(", domain: $domain")
-                    append(", fingerprint: $fingerprint")
-                },
-                confidence = result.confidence,
-                feedbackText = windowResult.windowText
-            )
+                val domainSuffix = if (domain != null) " on $domain" else ""
+                alertReporter.report(
+                    category = result.category,
+                    severity = result.severity,
+                    summary = "${result.category.replaceFirstChar { it.uppercase() }} detected in $packageName$domainSuffix",
+                    details = buildString {
+                        append("Severity: ${result.severity}")
+                        append(", confidence: ${"%.1f".format(result.confidence * 100)}%")
+                        append(", inference: ${result.ms}ms")
+                        if (domain != null) append(", domain: $domain")
+                        append(", fingerprint: $fingerprint")
+                    },
+                    confidence = result.confidence,
+                    feedbackText = windowResult.windowText
+                )
 
-            if (settings.showScamWarningBanner &&
-                result.category.equals("scams", ignoreCase = true) &&
-                result.severity.equals("high", ignoreCase = true)
-            ) {
-                maybeShowScamWarningNotification(fingerprint)
+                if (settings.showScamWarningBanner &&
+                    result.category.equals("scams", ignoreCase = true) &&
+                    result.severity.equals("high", ignoreCase = true)
+                ) {
+                    maybeShowScamWarningNotification(fingerprint)
+                }
+            } finally {
+                runCatching { root.recycle() }
+                scanInFlight.set(false)
             }
         }
     }
@@ -249,10 +275,15 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     n.getChild(i)?.let { queue.add(it) }
                 }
             }
-            n.recycle()
+            if (n !== node) {
+                runCatching { n.recycle() }
+            }
         }
         while (queue.isNotEmpty()) {
-            queue.removeFirst().recycle()
+            val queued = queue.removeFirst()
+            if (queued !== node) {
+                runCatching { queued.recycle() }
+            }
         }
         return sb.toString().trim()
     }
@@ -294,7 +325,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
 
     companion object {
         private const val LOW_BATTERY_PCT = 20
-        private const val MAX_VISITED_NODES = 1200
+        private const val MAX_VISITED_NODES = 400
         private const val SCAM_CHANNEL_ID = "sproutshield_scam_warnings"
         private const val SCAM_NOTIFICATION_ID = 4201
         private val REPORT_SEVERITIES = setOf("high", "review")
@@ -352,28 +383,37 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
             "com.sec.android.app.sbrowser",
         )
 
-        private val BROWSER_URL_BAR_IDS = listOf(
-            "com.android.chrome:id/url_bar",
-            "com.brave.browser:id/url_bar",
-            "com.microsoft.emmx:id/url_bar",
-            "com.opera.browser:id/url_field",
-            "com.sec.android.app.sbrowser:id/location_bar_edit_text",
-            "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
+        private val BROWSER_URL_BAR_ID_BY_PACKAGE = mapOf(
+            "com.android.chrome" to "com.android.chrome:id/url_bar",
+            "com.brave.browser" to "com.brave.browser:id/url_bar",
+            "com.microsoft.emmx" to "com.microsoft.emmx:id/url_bar",
+            "com.opera.browser" to "com.opera.browser:id/url_field",
+            "com.sec.android.app.sbrowser" to "com.sec.android.app.sbrowser:id/location_bar_edit_text",
+            "org.mozilla.firefox" to "org.mozilla.firefox:id/mozac_browser_toolbar_url_view",
         )
 
-        fun extractBrowserDomain(root: AccessibilityNodeInfo): String? {
-            for (viewId in BROWSER_URL_BAR_IDS) {
+        private val BROWSER_URL_BAR_IDS = BROWSER_URL_BAR_ID_BY_PACKAGE.values.toList()
+
+        fun extractBrowserDomain(root: AccessibilityNodeInfo, packageName: String? = null): String? {
+            val viewIds = packageName?.let { pkg ->
+                BROWSER_URL_BAR_ID_BY_PACKAGE[pkg]?.let { listOf(it) }
+            } ?: BROWSER_URL_BAR_IDS
+
+            for (viewId in viewIds) {
                 val nodes = try {
                     root.findAccessibilityNodeInfosByViewId(viewId)
                 } catch (_: Throwable) {
                     emptyList()
                 }
+                var foundDomain: String? = null
                 for (node in nodes) {
-                    val raw = node.text?.toString()
-                    val domain = parseDomainOnly(raw)
-                    node.recycle()
-                    if (domain != null) return domain
+                    if (foundDomain == null) {
+                        val raw = node.text?.toString()
+                        foundDomain = parseDomainOnly(raw)
+                    }
+                    runCatching { node.recycle() }
                 }
+                if (foundDomain != null) return foundDomain
             }
             return null
         }

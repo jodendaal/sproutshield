@@ -50,6 +50,17 @@ class SproutVpnService : VpnService() {
     private val writeLock = Any()
     private val inFlightLimiter = Semaphore(32)
 
+    private data class DnsPolicyKey(
+        val webRules: List<com.sproutshield.child.data.model.WebRule>,
+        val webFiltering: com.sproutshield.child.data.model.WebFilteringSettings,
+        val screenTime: com.sproutshield.child.data.model.ScreenTimeSettings
+    )
+
+    private val evaluatorLock = Any()
+
+    @Volatile
+    private var compiledKey: DnsPolicyKey? = null
+
     @Volatile
     private var evaluator: DnsPolicyEvaluator = DnsPolicyEvaluator.compile(PolicyCache.current())
     private var tunInterface: ParcelFileDescriptor? = null
@@ -65,18 +76,28 @@ class SproutVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         PolicyCache.ensureLoaded(this)
-        evaluator = DnsPolicyEvaluator.compile(PolicyCache.current())
+        updateEvaluatorIfNeeded(PolicyCache.current())
         createNotificationChannels()
 
         policyObserverJob = serviceScope.launch {
             PolicyCache.policy.collect { policy ->
-                evaluator = DnsPolicyEvaluator.compile(policy)
+                updateEvaluatorIfNeeded(policy)
                 if (!policy.shouldRunWebShield() && isRunning) {
                     Log.i(TAG, "Web filtering disabled by policy; stopping Web Shield VPN")
                     stopVpn()
                     stopSelf()
                 }
             }
+        }
+    }
+
+    private fun updateEvaluatorIfNeeded(policy: com.sproutshield.child.data.model.Policy) {
+        val key = DnsPolicyKey(policy.webRules, policy.webFiltering, policy.screenTime)
+        if (key == compiledKey) return
+        synchronized(evaluatorLock) {
+            if (key == compiledKey) return
+            evaluator = DnsPolicyEvaluator.compile(policy)
+            compiledKey = key
         }
     }
 
@@ -91,7 +112,7 @@ class SproutVpnService : VpnService() {
 
         PolicyCache.ensureLoaded(this)
         val policy = PolicyCache.current()
-        evaluator = DnsPolicyEvaluator.compile(policy)
+        updateEvaluatorIfNeeded(policy)
 
         if (!SecureStorage.getInstance(this).isPaired || !policy.shouldRunWebShield()) {
             stopVpn()
@@ -165,6 +186,7 @@ class SproutVpnService : VpnService() {
     private fun establishVpn(): Boolean {
         val builder = Builder()
             .setSession("SproutShield Web Shield")
+            .setBlocking(true)
             .setMtu(1500)
             .addAddress("10.10.0.1", 32)
             .addDnsServer("10.10.0.2")
@@ -214,7 +236,11 @@ class SproutVpnService : VpnService() {
                 if (isRunning) Log.w(TAG, "TUN read stopped: ${e.message}")
                 break
             }
-            if (readLen <= 0) continue
+            if (readLen < 0) break
+            if (readLen == 0) {
+                Thread.sleep(10)
+                continue
+            }
 
             val rawPacket = buffer.copyOfRange(0, readLen)
             val udpDns = IpUdpPacketCodec.parseUdpDns(rawPacket, readLen)

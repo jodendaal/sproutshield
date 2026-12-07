@@ -44,6 +44,12 @@ class SproutAccessibilityService : AccessibilityService() {
     private var lastUsageRefreshAt: Long = 0L
     @Volatile
     private var lastPolicySyncAt: Long = 0L
+    @Volatile
+    private var lastBrowserUrlCheckAt: Long = 0L
+    @Volatile
+    private var cachedExemptPackages: Set<String> = emptySet()
+    @Volatile
+    private var lastExemptRefreshAt: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -95,16 +101,20 @@ class SproutAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES) {
+        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES && PolicyCache.current().blockedDomains().isNotEmpty()) {
             val root = rootInActiveWindow ?: return
-            checkBlockedWebsite(root, packageName)
+            try {
+                checkBlockedWebsite(root, packageName)
+            } finally {
+                runCatching { root.recycle() }
+            }
         }
     }
 
     private fun startEnforcementTicker() {
         serviceScope.launch {
             while (isActive) {
-                delay(5_000L)
+                delay(ENFORCEMENT_TICK_INTERVAL_MS)
                 val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                 val isInteractive = powerManager?.isInteractive != false
@@ -112,15 +122,19 @@ class SproutAccessibilityService : AccessibilityService() {
                 if (!isInteractive || isLocked) continue
 
                 val now = System.currentTimeMillis()
-                if (now - lastUsageRefreshAt >= 15_000L && ::screenTimeTracker.isInitialized) {
-                    lastUsageRefreshAt = now
-                    cachedTodayUsage = runCatching {
-                        screenTimeTracker.getTodayUsageSummary(limit = 50)
-                            .associate { it.packageName to it.totalSeconds }
-                    }.getOrDefault(cachedTodayUsage)
+                val policy = PolicyCache.current()
+                if (policy.hasDailyOrAppTimeLimits()) {
+                    if (now - lastUsageRefreshAt >= USAGE_REFRESH_INTERVAL_MS && ::screenTimeTracker.isInitialized) {
+                        lastUsageRefreshAt = now
+                        cachedTodayUsage = runCatching {
+                            screenTimeTracker.getTodayUsageSecondsByPackage()
+                        }.getOrDefault(cachedTodayUsage)
+                    }
+                } else if (cachedTodayUsage.isNotEmpty()) {
+                    cachedTodayUsage = emptyMap()
                 }
 
-                if (now - lastPolicySyncAt >= 60_000L && SecureStorage.getInstance(this@SproutAccessibilityService).isPaired) {
+                if (now - lastPolicySyncAt >= POLICY_SYNC_INTERVAL_MS && SecureStorage.getInstance(this@SproutAccessibilityService).isPaired) {
                     lastPolicySyncAt = now
                     launch(Dispatchers.IO) {
                         ChildRepository.getInstance(this@SproutAccessibilityService).syncPolicy().onSuccess { response ->
@@ -130,9 +144,15 @@ class SproutAccessibilityService : AccessibilityService() {
                     }
                 }
 
-                val activePkg = rootInActiveWindow?.packageName?.toString()
-                if (!activePkg.isNullOrBlank()) {
-                    evaluateAndBlockIfNeeded(activePkg)
+                if (policy.hasAnyAppEnforcement()) {
+                    val root = rootInActiveWindow
+                    val activePkg = root?.packageName?.toString()
+                    if (root != null) {
+                        runCatching { root.recycle() }
+                    }
+                    if (!activePkg.isNullOrBlank()) {
+                        evaluateAndBlockIfNeeded(activePkg)
+                    }
                 }
             }
         }
@@ -155,6 +175,11 @@ class SproutAccessibilityService : AccessibilityService() {
     }
 
     private fun resolveDynamicExemptPackages(): Set<String> {
+        val now = System.currentTimeMillis()
+        val cached = cachedExemptPackages
+        if (cached.isNotEmpty() && (now - lastExemptRefreshAt) < EXEMPT_REFRESH_INTERVAL_MS) {
+            return cached
+        }
         val exempt = mutableSetOf<String>()
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName?.let { exempt.add(it) }
@@ -162,27 +187,47 @@ class SproutAccessibilityService : AccessibilityService() {
         if (!ime.isNullOrBlank()) {
             exempt.add(ime.substringBefore("/"))
         }
+        cachedExemptPackages = exempt
+        lastExemptRefreshAt = now
         return exempt
     }
 
     private fun handleWindowContentChanged(event: AccessibilityEvent) {
         val packageName = event.packageName?.toString() ?: return
         if (packageName == selfPackageName || packageName == "com.android.systemui") return
+        if (packageName in resolveDynamicExemptPackages()) return
+
+        val now = System.currentTimeMillis()
+        val policy = PolicyCache.current()
+        val needBrowserCheck = packageName in ScreenTextAnalyzer.BROWSER_PACKAGES &&
+            policy.blockedDomains().isNotEmpty() &&
+            (now - lastBrowserUrlCheckAt >= BROWSER_URL_CHECK_INTERVAL_MS)
+        val needTextScan = ::screenTextAnalyzer.isInitialized && screenTextAnalyzer.canStartScan(packageName, now)
+
+        if (!needBrowserCheck && !needTextScan) return
 
         val root = rootInActiveWindow ?: return
-        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES && checkBlockedWebsite(root, packageName)) {
-            return
+        if (needBrowserCheck) {
+            lastBrowserUrlCheckAt = now
+            if (checkBlockedWebsite(root, packageName)) {
+                runCatching { root.recycle() }
+                return
+            }
         }
 
-        // Analyse the currently active window content for risky text.
-        screenTextAnalyzer.analyze(root, packageName)
+        if (needTextScan) {
+            // Analyse the currently active window content for risky text (takes ownership and recycles root).
+            screenTextAnalyzer.analyze(root, packageName)
+        } else {
+            runCatching { root.recycle() }
+        }
     }
 
     private fun checkBlockedWebsite(root: AccessibilityNodeInfo, packageName: String): Boolean {
         val policy = PolicyCache.current()
         if (policy.blockedDomains().isEmpty()) return false
 
-        val domain = ScreenTextAnalyzer.extractBrowserDomain(root) ?: return false
+        val domain = ScreenTextAnalyzer.extractBrowserDomain(root, packageName) ?: return false
         if (!policy.isDomainBlocked(domain)) return false
 
         val now = System.currentTimeMillis()
@@ -260,6 +305,11 @@ class SproutAccessibilityService : AccessibilityService() {
         get() = packageName
 
     companion object {
+        private const val ENFORCEMENT_TICK_INTERVAL_MS = 10_000L
+        private const val USAGE_REFRESH_INTERVAL_MS = 30_000L
+        private const val POLICY_SYNC_INTERVAL_MS = 180_000L
+        private const val EXEMPT_REFRESH_INTERVAL_MS = 60_000L
+        private const val BROWSER_URL_CHECK_INTERVAL_MS = 750L
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
         const val EXTRA_BLOCKED_REASON = "blocked_reason"
         const val TAMPER_PREFS = "sproutshield_tamper_prefs"

@@ -48,6 +48,49 @@ class ScreenTimeTracker(context: Context) {
     )
 
     /**
+     * Lightweight per-package foreground usage seconds since midnight today, without
+     * resolving PackageManager labels or categories.
+     */
+    fun getTodayUsageSecondsByPackage(): Map<String, Int> {
+        if (!hasUsageStatsPermission()) return emptyMap()
+        val nowMs = System.currentTimeMillis()
+        return queryTodayUsageSeconds(startOfDayMs(nowMs), nowMs)
+    }
+
+    private fun queryTodayUsageSeconds(startMs: Long, nowMs: Long): Map<String, Int> {
+        val totals = mutableMapOf<String, Int>()
+        val events = usageStatsManager.queryEvents(startMs, nowMs)
+        val event = UsageEvents.Event()
+        val activeStarts = mutableMapOf<String, Long>()
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            if (shouldIgnorePackage(pkg)) continue
+
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> activeStarts[pkg] = event.timeStamp
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val startedMs = activeStarts.remove(pkg) ?: continue
+                    val durationSec = ((event.timeStamp - startedMs) / 1000L).toInt()
+                    if (durationSec >= 1) {
+                        totals[pkg] = (totals[pkg] ?: 0) + durationSec
+                    }
+                }
+            }
+        }
+
+        for ((pkg, startedMs) in activeStarts) {
+            val durationSec = ((nowMs - startedMs) / 1000L).toInt()
+            if (durationSec >= 1) {
+                totals[pkg] = (totals[pkg] ?: 0) + durationSec
+            }
+        }
+        return totals
+    }
+
+    /**
      * Collect aggregated foreground screen time for the last [days] days
      * (1 = today since midnight, 7 = last 7 days) for display in the on-device
      * "My Activity" view.
@@ -56,8 +99,8 @@ class ScreenTimeTracker(context: Context) {
         if (!hasUsageStatsPermission()) return emptyList()
 
         val nowMs = System.currentTimeMillis()
-        val startMs = if (days <= 1) {
-            startOfTodayMs()
+        val totals = if (days <= 1) {
+            queryTodayUsageSeconds(startOfDayMs(nowMs), nowMs)
         } else {
             val cal = Calendar.getInstance()
             cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -65,48 +108,17 @@ class ScreenTimeTracker(context: Context) {
             cal.set(Calendar.SECOND, 0)
             cal.set(Calendar.MILLISECOND, 0)
             cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
-            cal.timeInMillis
-        }
-
-        val totals = mutableMapOf<String, Int>()
-        if (days <= 1) {
-            val events = usageStatsManager.queryEvents(startMs, nowMs)
-            val event = UsageEvents.Event()
-            val activeStarts = mutableMapOf<String, Long>()
-
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                val pkg = event.packageName ?: continue
-                if (shouldIgnorePackage(pkg)) continue
-
-                when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> activeStarts[pkg] = event.timeStamp
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        val startedMs = activeStarts.remove(pkg) ?: continue
-                        val durationSec = ((event.timeStamp - startedMs) / 1000L).toInt()
-                        if (durationSec >= 1) {
-                            totals[pkg] = (totals[pkg] ?: 0) + durationSec
-                        }
-                    }
-                }
-            }
-
-            for ((pkg, startedMs) in activeStarts) {
-                val durationSec = ((nowMs - startedMs) / 1000L).toInt()
-                if (durationSec >= 1) {
-                    totals[pkg] = (totals[pkg] ?: 0) + durationSec
-                }
-            }
-        } else {
+            val startMs = cal.timeInMillis
+            val map = mutableMapOf<String, Int>()
             val stats = usageStatsManager.queryAndAggregateUsageStats(startMs, nowMs)
             for ((pkg, stat) in stats) {
                 if (shouldIgnorePackage(pkg)) continue
                 val sec = (stat.totalTimeInForeground / 1000L).toInt()
                 if (sec >= 1) {
-                    totals[pkg] = (totals[pkg] ?: 0) + sec
+                    map[pkg] = (map[pkg] ?: 0) + sec
                 }
             }
+            map
         }
 
         val pm = appContext.packageManager

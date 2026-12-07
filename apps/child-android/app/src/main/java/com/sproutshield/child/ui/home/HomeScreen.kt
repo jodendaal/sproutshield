@@ -309,9 +309,7 @@ fun HomeScreen(
         if (mode != "off") {
             checkForUpdates(manual = false)
         }
-        analyzer = withContext(Dispatchers.IO) {
-            SelectableTextRiskAnalyzer.create(context)
-        }
+        analyzer = SelectableTextRiskAnalyzer.getShared(context)
         modelStatus = null
     }
 
@@ -426,10 +424,17 @@ fun HomeScreen(
             val result = withContext(Dispatchers.IO) {
                 val ml = PolicyCache.current().mlSettings
                 if (currentAnalyzer is SelectableTextRiskAnalyzer) {
-                    currentAnalyzer.selectProfile(ml.mlModel)
+                    currentAnalyzer.analyzeConfigured(
+                        text = input,
+                        profileId = ml.mlModel,
+                        alertThreshold = ml.riskThreshold,
+                        categorySettings = ml.categorySettings,
+                        minRisk = ml.riskThreshold
+                    )
+                } else {
+                    currentAnalyzer.minRisk = ml.riskThreshold
+                    currentAnalyzer.analyze(input)
                 }
-                currentAnalyzer.minRisk = ml.riskThreshold
-                currentAnalyzer.analyze(input)
             }
             isAnalyzing = false
             riskStatus = if (result != null) {
