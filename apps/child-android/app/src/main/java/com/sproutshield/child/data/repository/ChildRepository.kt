@@ -10,6 +10,7 @@ import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
 import com.sproutshield.child.data.remote.model.AppUsageEntryDto
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
+import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
@@ -17,6 +18,7 @@ import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
+import com.sproutshield.child.data.remote.model.ProtectionStatusRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import kotlinx.coroutines.Dispatchers
@@ -85,13 +87,17 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
-    /** Fetch the latest policy from the server. */
+    /** Fetch the latest policy from the server and persist it for offline/boot protection. */
     suspend fun syncPolicy(): Result<PolicyResponse> = withContext(Dispatchers.IO) {
         val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
         try {
             val response = api.getPolicy(deviceId, authHeader())
-            response.body()?.let { Result.success(it) }
-                ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            response.body()?.let { body ->
+                if (!storage.useMockBackend) {
+                    storage.cachedPolicyJson = com.google.gson.Gson().toJson(body)
+                }
+                Result.success(body)
+            } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
         } catch (e: Exception) {
             Log.e(TAG, "syncPolicy failed", e)
             Result.failure(e)
@@ -112,20 +118,25 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
-    /** Tell the server this device is alive. */
-    suspend fun checkIn(): Result<CheckInResponse> = withContext(Dispatchers.IO) {
-        val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
-        try {
-            val response = api.checkIn(deviceId, authHeader())
-            response.body()?.let {
-                storage.lastCheckedInVersion = currentVersionStamp()
-                Result.success(it)
-            } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
-        } catch (e: Exception) {
-            Log.e(TAG, "checkIn failed", e)
-            Result.failure(e)
+    /** Tell the server this device is alive and optionally attach protection telemetry. */
+    suspend fun checkIn(protectionStatus: ProtectionStatusRequest? = null): Result<CheckInResponse> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = if (protectionStatus != null) {
+                    api.checkInWithStatus(deviceId, authHeader(), CheckInRequest(protectionStatus))
+                } else {
+                    api.checkIn(deviceId, authHeader())
+                }
+                response.body()?.let {
+                    storage.lastCheckedInVersion = currentVersionStamp()
+                    Result.success(it)
+                } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "checkIn failed", e)
+                Result.failure(e)
+            }
         }
-    }
 
     /** Send an alert to the parent dashboard. */
     suspend fun sendAlert(request: AlertRequest): Result<AlertResponse> =

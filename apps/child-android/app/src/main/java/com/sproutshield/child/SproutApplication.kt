@@ -7,15 +7,19 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.service.AlertReporter
+import com.sproutshield.child.service.PolicyCache
+import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
 
 class SproutApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // If the device was previously paired, resume background sync on startup.
+        // Load persisted policy synchronously and resume protection on process startup.
         if (SecureStorage.getInstance(this).isPaired) {
+            PolicyCache.ensureLoaded(this)
             SproutWorker.schedule(this)
+            SproutVpnService.startIfEnabledAndPrepared(this)
         }
         registerNetworkCallback()
     }

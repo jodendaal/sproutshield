@@ -3,6 +3,7 @@ package com.sproutshield.child.data.remote.api
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
+import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
@@ -80,6 +81,14 @@ class MockSproutApi : SproutApi {
     override suspend fun checkIn(
         deviceId: String,
         authHeader: String
+    ): Response<CheckInResponse> {
+        return Response.success(CheckInResponse(received = true))
+    }
+
+    override suspend fun checkInWithStatus(
+        deviceId: String,
+        authHeader: String,
+        request: CheckInRequest
     ): Response<CheckInResponse> {
         return Response.success(CheckInResponse(received = true))
     }

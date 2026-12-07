@@ -46,6 +46,7 @@ class DeviceOut(BaseModel):
     created_at: datetime
     is_paired: bool = False
     last_check_in: datetime | None = None
+    protection_status: dict[str, Any] | None = None
 
     class Config:
         from_attributes = True
@@ -88,6 +89,59 @@ class MlSettings(BaseModel):
     ml_model: Literal["standard", "keeper_v1"] = "keeper_v1"
 
 
+class WebFilteringSettings(BaseModel):
+    """On-device DNS filtering and encrypted Cloudflare DoH upstream settings."""
+
+    enabled: bool = Field(True, description="Enable on-device Web Shield DNS filtering.")
+    dns_profile: Literal["off", "malware", "family", "clean"] = Field(
+        "family",
+        description=(
+            "Upstream Cloudflare DNS-over-HTTPS profile: 'family' (1.1.1.3 adult+malware), "
+            "'malware' (1.1.1.2 malware/phishing), 'clean' (1.1.1.1 encrypted only), or "
+            "'off' (defer upstream to OS/home router DNS)."
+        ),
+    )
+    blocked_categories: list[str] = Field(
+        default_factory=lambda: ["adult", "malware_phishing", "gambling"],
+        description="Local category filter packs enforced before forwarding upstream.",
+    )
+    safesearch_enabled: bool = Field(
+        True,
+        description="Rewrite supported search engines (Google, Bing, DuckDuckGo) to SafeSearch endpoints.",
+    )
+    youtube_restricted_mode: Literal["off", "moderate", "strict"] = Field(
+        "off",
+        description="YouTube Restricted Mode DNS enforcement level.",
+    )
+    block_doh_bypass: bool = Field(
+        True,
+        description=(
+            "Lock built-in browser DoH off so Edge/Chrome/Firefox cannot bypass Web Shield; "
+            "allowed traffic still leaves the device encrypted via Cloudflare DoH."
+        ),
+    )
+    friendly_block_alerts: bool = Field(
+        True,
+        description="Show on-device block popups and report category/custom domain blocks.",
+    )
+
+
+class ProtectionStatus(BaseModel):
+    web_shield: Literal["active", "off", "error", "unknown"] = "unknown"
+    accessibility: Literal["active", "off", "unknown"] = "unknown"
+    private_dns_conflict: bool = False
+    private_dns_mode: str | None = None
+    always_on_vpn: bool = False
+    browser_doh_locked: bool = False
+    nrpt_active: bool = False
+    parent_pin_set: bool = False
+    updated_at: str | None = None
+
+
+class CheckInPayload(BaseModel):
+    protection_status: ProtectionStatus | None = None
+
+
 class DeviceTriageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=6000)
     source: str = Field(..., min_length=1, max_length=200)
@@ -116,6 +170,7 @@ class Policy(BaseModel):
     time_rules: list[dict[str, Any]] = []
     location_rules: list[dict[str, Any]] = []
     ml_settings: MlSettings = MlSettings()
+    web_filtering: WebFilteringSettings = WebFilteringSettings()
 
 
 class AlertPayload(BaseModel):

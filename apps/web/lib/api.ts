@@ -1,5 +1,17 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export function getPublicServerUrl(): string {
+  const raw = API_URL.replace(/\/$/, "");
+  if (raw.startsWith("http://") || raw.startsWith("https://")) {
+    return raw.endsWith("/api") ? raw.slice(0, -4) : raw;
+  }
+  if (typeof window !== "undefined") {
+    const resolved = new URL(raw || "/", window.location.origin).toString().replace(/\/$/, "");
+    return resolved.endsWith("/api") ? resolved.slice(0, -4) : resolved;
+  }
+  return raw;
+}
+
 function buildUrl(path: string): string {
   const base = API_URL.replace(/\/$/, "");
   // If the base already ends with /api and the path starts with /api,
@@ -276,6 +288,28 @@ export interface MlSettings {
   ml_model?: "standard" | "keeper_v1";
 }
 
+export interface WebFilteringSettings {
+  enabled: boolean;
+  dns_profile: "off" | "malware" | "family" | "clean";
+  blocked_categories: string[];
+  safesearch_enabled: boolean;
+  youtube_restricted_mode: "off" | "moderate" | "strict";
+  block_doh_bypass: boolean;
+  friendly_block_alerts: boolean;
+}
+
+export interface ProtectionStatus {
+  web_shield: "active" | "off" | "error" | "unknown";
+  accessibility?: "active" | "off" | "unknown";
+  private_dns_conflict?: boolean;
+  private_dns_mode?: string | null;
+  always_on_vpn?: boolean;
+  browser_doh_locked?: boolean;
+  nrpt_active?: boolean;
+  parent_pin_set?: boolean;
+  updated_at?: string | null;
+}
+
 export interface Policy {
   version: number;
   rules: PolicyRule[];
@@ -284,6 +318,7 @@ export interface Policy {
   time_rules: Record<string, unknown>[];
   location_rules: Record<string, unknown>[];
   ml_settings: MlSettings;
+  web_filtering?: WebFilteringSettings;
 }
 
 export interface Family {
@@ -298,6 +333,7 @@ export interface Family {
     child_user_id?: string;
     is_paired?: boolean;
     last_check_in?: string;
+    protection_status?: ProtectionStatus | null;
     last_location?: { latitude: number; longitude: number; updated_at: string };
   }[];
 }

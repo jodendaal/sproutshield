@@ -17,7 +17,6 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.data.local.SecureStorage
-import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.repository.ApiException
 import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.Dispatchers
@@ -70,12 +69,13 @@ class SproutWorker(
 
         // 1. Sync policy
         repository.syncPolicy().onSuccess { response ->
-            val policy = response.toPolicy()
-            PolicyCache.update(policy)
+            val policy = PolicyCache.persistAndUpdate(applicationContext, response)
             Log.i(TAG, "Policy synced (version ${policy.version})")
         }.onFailure {
             Log.e(TAG, "Policy sync failed", it)
         }
+
+        SproutVpnService.startIfEnabledAndPrepared(applicationContext)
 
         // 2. Post location (best-effort)
         try {
@@ -119,8 +119,8 @@ class SproutWorker(
         // 5. Flush any queued alerts that could not be sent while offline.
         AlertReporter.getInstance(applicationContext).flush()
 
-        // 6. Check-in heartbeat
-        repository.checkIn().onFailure {
+        // 6. Check-in heartbeat with live protection status
+        repository.checkIn(ProtectionMonitor.collectStatus(applicationContext)).onFailure {
             Log.e(TAG, "Check-in failed", it)
         }
 
@@ -141,14 +141,13 @@ class SproutWorker(
 
         // Refresh in-memory policy (best-effort) since updating restarts the app process.
         repository.syncPolicy().onSuccess { response ->
-            val policy = response.toPolicy()
-            PolicyCache.update(policy)
+            val policy = PolicyCache.persistAndUpdate(applicationContext, response)
             Log.i(TAG, "Post-update policy synced (version ${policy.version})")
         }.onFailure {
             Log.w(TAG, "Post-update policy sync failed (continuing to check-in)", it)
         }
 
-        return repository.checkIn().fold(
+        return repository.checkIn(ProtectionMonitor.collectStatus(applicationContext)).fold(
             onSuccess = {
                 Log.i(TAG, "Post-update check-in succeeded (v${BuildConfig.VERSION_NAME})")
                 Result.success()

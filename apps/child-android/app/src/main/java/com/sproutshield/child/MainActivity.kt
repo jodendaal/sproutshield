@@ -21,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.service.InteractiveFeedback
+import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.SproutAccessibilityService
+import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
 import com.sproutshield.child.ui.home.HomeScreen
 import com.sproutshield.child.ui.pairing.PairingScreen
@@ -33,12 +35,16 @@ class MainActivity : ComponentActivity() {
     private val secureStorage by lazy { SecureStorage.getInstance(this) }
     private val pairingViewModel: PairingViewModel by viewModels()
     private var feedbackId by mutableStateOf<String?>(null)
+    private var pairingUri by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == InteractiveFeedback.ACTION) {
             setIntent(intent)
             feedbackId = intent.data?.schemeSpecificPart
+        } else if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
+            setIntent(intent)
+            pairingUri = intent.dataString
         }
     }
 
@@ -58,8 +64,11 @@ class MainActivity : ComponentActivity() {
 
         val blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
         if (intent.action == InteractiveFeedback.ACTION) feedbackId = intent.data?.schemeSpecificPart
+        if (intent.action == Intent.ACTION_VIEW && intent.data != null) pairingUri = intent.dataString
         if (secureStorage.isPaired) {
+            PolicyCache.ensureLoaded(this)
             SproutWorker.enqueueVersionCheckInIfNeeded(this)
+            SproutVpnService.startIfEnabledAndPrepared(this)
         }
 
         setContent {
@@ -71,6 +80,8 @@ class MainActivity : ComponentActivity() {
                     SproutShieldApp(
                         blockedPackage = blockedPackage,
                         feedbackId = feedbackId,
+                        pendingPairUri = pairingUri,
+                        onPairingUriConsumed = { pairingUri = null },
                         onFeedbackOpened = {
                             feedbackId = null
                             intent.action = null
@@ -81,6 +92,8 @@ class MainActivity : ComponentActivity() {
                             SproutWorker.schedule(this)
                         },
                         onSignOut = {
+                            SproutVpnService.stop(this)
+                            PolicyCache.reset()
                             InteractiveFeedback.setEnabled(this, false)
                             secureStorage.clear()
                             recreate()
@@ -120,6 +133,8 @@ class MainActivity : ComponentActivity() {
 private fun SproutShieldApp(
     blockedPackage: String?,
     feedbackId: String?,
+    pendingPairUri: String?,
+    onPairingUriConsumed: () -> Unit,
     onFeedbackOpened: () -> Unit,
     startPaired: Boolean,
     onPaired: () -> Unit,
@@ -127,13 +142,17 @@ private fun SproutShieldApp(
     pairingViewModel: PairingViewModel
 ) {
     var showHome by remember { mutableStateOf(startPaired) }
+    var justPaired by remember { mutableStateOf(false) }
 
     if (showHome) {
         HomeScreen(
             blockedPackage = blockedPackage,
             feedbackId = feedbackId,
+            justPaired = justPaired,
+            onSetupAcknowledge = { justPaired = false },
             onFeedbackOpened = onFeedbackOpened,
             onSignOut = {
+                justPaired = false
                 onSignOut()
                 showHome = false
             }
@@ -141,7 +160,10 @@ private fun SproutShieldApp(
     } else {
         PairingScreen(
             viewModel = pairingViewModel,
+            pendingPairUri = pendingPairUri,
+            onPairingUriConsumed = onPairingUriConsumed,
             onPaired = {
+                justPaired = true
                 showHome = true
                 onPaired()
             }

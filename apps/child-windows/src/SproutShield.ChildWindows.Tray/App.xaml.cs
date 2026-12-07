@@ -1,7 +1,10 @@
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
 using System.Net.Http;
 using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Forms;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +14,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.Win32;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.ML;
 using SproutShield.ChildWindows.Core.Reporting;
 using SproutShield.ChildWindows.Core.Security;
@@ -41,11 +45,16 @@ public partial class App : Application
         IsDebugMode = e.Args.Any(a => string.Equals(a, "--debug", StringComparison.OrdinalIgnoreCase));
         IsSetupMode = e.Args.Any(a => string.Equals(a, "--setup", StringComparison.OrdinalIgnoreCase));
         IsElevated = CheckIsElevated();
+        var pairUriArg = e.Args.FirstOrDefault(a => PairingUriParser.TryParse(a, out _));
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
-            if (IsSetupMode || IsDebugMode)
+            if (pairUriArg is not null)
+            {
+                LocalTrayPipe.TrySendUriActivationAsync(pairUriArg).GetAwaiter().GetResult();
+            }
+            else if (IsSetupMode || IsDebugMode)
             {
                 try
                 {
@@ -195,6 +204,9 @@ public partial class App : Application
         // once configured.
         InitializeTrayIcon();
 
+        var pairingVm = Services.GetRequiredService<PairingViewModel>();
+        pairingVm.PromptRequiredPin = () => PinPromptWindow.PromptSetPin(isChanging: false, required: true);
+
         var mainWindow = Services.GetRequiredService<MainWindow>();
         mainWindow.Closing += (_, args) =>
         {
@@ -202,10 +214,105 @@ public partial class App : Application
             mainWindow.Hide();
         };
 
-        if (IsSetupMode || IsDebugMode || !isPaired)
+        StartPipeListeners(ct);
+
+        if (pairUriArg is not null)
+        {
+            HandlePairingDeepLink(pairUriArg, isPaired);
+        }
+        else if (IsSetupMode || IsDebugMode || !isPaired)
+        {
             ShowSettings(requirePin: false);
+        }
 
         base.OnStartup(e);
+    }
+
+    private void StartPipeListeners(CancellationToken ct)
+    {
+        _ = Task.Run(() => RunPipeListenerAsync(LocalTrayPipe.BlockToastPipeName, line =>
+        {
+            try
+            {
+                var msg = JsonSerializer.Deserialize<WebBlockToastMessage>(line);
+                if (msg is null || string.IsNullOrWhiteSpace(msg.Domain))
+                    return;
+                WebBlockToastWindow.ShowToast(msg.Domain, msg.Reason);
+            }
+            catch
+            {
+                // Ignore malformed toast message
+            }
+        }, ct), ct);
+
+        _ = Task.Run(() => RunPipeListenerAsync(LocalTrayPipe.UriActivationPipeName, line =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                var paired = Services.GetRequiredService<PairingViewModel>().IsPaired;
+                HandlePairingDeepLink(line, paired);
+            });
+        }, ct), ct);
+    }
+
+    private static async Task RunPipeListenerAsync(string pipeName, Action<string> onMessage, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream? server = null;
+            try
+            {
+                server = LocalTrayPipe.CreateServerStream(pipeName);
+                await server.WaitForConnectionAsync(ct);
+
+                var connected = server;
+                server = null; // Ownership transferred to reader task so a fresh listener opens immediately.
+                _ = Task.Run(() => ReadAndDispatchPipeMessageAsync(connected, onMessage, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                server?.Dispose();
+                break;
+            }
+            catch
+            {
+                server?.Dispose();
+                await Task.Delay(250, ct);
+            }
+        }
+    }
+
+    private static async Task ReadAndDispatchPipeMessageAsync(
+        NamedPipeServerStream server,
+        Action<string> onMessage,
+        CancellationToken ct)
+    {
+        await using (server)
+        {
+            try
+            {
+                using var reader = new StreamReader(server, Encoding.UTF8);
+                var line = await reader.ReadLineAsync(ct);
+                if (!string.IsNullOrWhiteSpace(line))
+                    onMessage(line);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+                // Ignore disconnected or malformed client stream.
+            }
+        }
+    }
+
+    private static void HandlePairingDeepLink(string rawUri, bool isPaired)
+    {
+        var vm = Services.GetRequiredService<PairingViewModel>();
+        if (vm.ApplyPairingDeepLink(rawUri))
+        {
+            ShowSettings(requirePin: isPaired);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

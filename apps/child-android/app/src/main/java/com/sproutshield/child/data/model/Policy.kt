@@ -16,7 +16,8 @@ data class Policy(
     val webRules: List<WebRule> = emptyList(),
     val timeRules: List<TimeRule> = emptyList(),
     val locationRules: List<LocationRule> = emptyList(),
-    val mlSettings: MlSettings = MlSettings()
+    val mlSettings: MlSettings = MlSettings(),
+    val webFiltering: WebFilteringSettings = WebFilteringSettings()
 ) {
     /** All package names that should be blocked right now. */
     fun blockedPackages(): Set<String> = appRules
@@ -39,10 +40,28 @@ data class Policy(
         .filter { it.contains(".") }
         .toSet()
 
-    /** True if [domain] matches a blocked domain or is a subdomain of one. */
+    /** All normalized domains explicitly allowed by parent overrides. */
+    fun allowedDomains(): Set<String> = webRules
+        .filter { it.action.equals("allow", ignoreCase = true) }
+        .map {
+            it.category
+                .trim()
+                .lowercase()
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore("/")
+                .removePrefix("www.")
+        }
+        .filter { it.contains(".") }
+        .toSet()
+
+    /** True if [domain] matches a blocked domain (and not an explicit allow override). */
     fun isDomainBlocked(domain: String): Boolean {
         val normalized = domain.trim().lowercase().removePrefix("www.")
         if (normalized.isEmpty()) return false
+        if (allowedDomains().any { allowed -> normalized == allowed || normalized.endsWith(".$allowed") }) {
+            return false
+        }
         return blockedDomains().any { blocked ->
             normalized == blocked || normalized.endsWith(".$blocked")
         }
@@ -82,6 +101,16 @@ data class LocationRule(
     val longitude: Double,
     val radiusMeters: Double,
     val action: String
+)
+
+data class WebFilteringSettings(
+    val enabled: Boolean = true,
+    val dnsProfile: String = "family", // "off" | "malware" | "family" | "clean"
+    val blockedCategories: Set<String> = setOf("adult", "malware_phishing", "gambling"),
+    val safesearchEnabled: Boolean = true,
+    val youtubeRestrictedMode: String = "off", // "off" | "moderate" | "strict"
+    val blockDohBypass: Boolean = true,
+    val friendlyBlockAlerts: Boolean = true
 )
 
 /**
@@ -226,13 +255,27 @@ fun PolicyResponse.toPolicy(): Policy {
         )
     } ?: parseMlSettings(rules)
 
+    val parsedWebFiltering = webFiltering?.let { dto ->
+        WebFilteringSettings(
+            enabled = dto.enabled ?: true,
+            dnsProfile = dto.dnsProfile?.lowercase() ?: "family",
+            blockedCategories = dto.blockedCategories?.map { it.lowercase() }?.toSet()
+                ?: setOf("adult", "malware_phishing", "gambling"),
+            safesearchEnabled = dto.safesearchEnabled ?: true,
+            youtubeRestrictedMode = dto.youtubeRestrictedMode?.lowercase() ?: "off",
+            blockDohBypass = dto.blockDohBypass ?: true,
+            friendlyBlockAlerts = dto.friendlyBlockAlerts ?: true
+        )
+    } ?: WebFilteringSettings()
+
     return Policy(
         version = version,
         appRules = parsedAppRules,
         webRules = parsedWebRules,
         timeRules = parsedTimeRules,
         locationRules = parsedLocationRules,
-        mlSettings = parsedMlSettings
+        mlSettings = parsedMlSettings,
+        webFiltering = parsedWebFiltering
     )
 }
 

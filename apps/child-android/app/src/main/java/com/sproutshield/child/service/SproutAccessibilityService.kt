@@ -25,6 +25,8 @@ class SproutAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        PolicyCache.ensureLoaded(this)
+        SproutVpnService.startIfEnabledAndPrepared(this)
         screenTextAnalyzer = ScreenTextAnalyzer(this)
         getSharedPreferences(TAMPER_PREFS, MODE_PRIVATE)
             .edit()

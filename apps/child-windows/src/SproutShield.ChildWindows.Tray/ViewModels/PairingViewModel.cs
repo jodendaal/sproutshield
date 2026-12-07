@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using SproutShield.ChildWindows.Core.Api;
+using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.ML;
 using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
@@ -88,6 +89,8 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         LoadSettings();
         LoadCredentialsAsync().ConfigureAwait(false);
     }
+
+    public Func<string?>? PromptRequiredPin { get; set; }
 
     public bool HasParentPin => _settingsStore.HasParentPin();
     public string ParentPinButtonText => HasParentPin ? "Change parent PIN" : "Set parent PIN";
@@ -352,9 +355,23 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool ApplyPairingDeepLink(string rawUri)
+    {
+        if (!PairingUriParser.TryParse(rawUri, out var parsed))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(parsed.ServerUrl))
+            ServerUrl = parsed.ServerUrl;
+        PairingCode = parsed.Code;
+        StatusMessage = "Pairing link loaded. Review device name and click Pair device.";
+        return true;
+    }
+
     private void SaveSettings()
     {
-        _settingsStore.Save(new TraySettings { ServerUrl = _serverUrl });
+        var current = _settingsStore.Load();
+        current.ServerUrl = _serverUrl;
+        _settingsStore.Save(current);
     }
 
     private async Task PairAsync()
@@ -380,6 +397,16 @@ public sealed class PairingViewModel : INotifyPropertyChanged
             _apiClient.SetAccessToken(result.AccessToken);
             IsPaired = true;
             PairedDeviceId = result.DeviceId;
+
+            if (!HasParentPin && PromptRequiredPin is not null)
+            {
+                var pin = PromptRequiredPin();
+                if (!string.IsNullOrEmpty(pin))
+                {
+                    _settingsStore.SetParentPin(pin);
+                    NotifyPinChanged();
+                }
+            }
 
             var url = ServerUrl;
             var serviceMessage = await Task.Run(() => UpdateServiceUrlAndRestart(url));

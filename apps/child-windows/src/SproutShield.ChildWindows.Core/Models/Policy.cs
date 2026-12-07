@@ -28,6 +28,9 @@ public sealed class Policy
     [JsonPropertyName("ml_settings")]
     public MlSettings MlSettings { get; set; } = new();
 
+    [JsonPropertyName("web_filtering")]
+    public WebFilteringSettings WebFiltering { get; set; } = new();
+
     /// <summary>
     /// True if screen-text analysis is enabled for the given process name or window class.
     /// </summary>

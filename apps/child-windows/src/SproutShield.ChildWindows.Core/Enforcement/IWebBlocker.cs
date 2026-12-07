@@ -9,4 +9,6 @@ public interface IWebBlocker
 {
     bool IsAvailable { get; }
     EnforcementResult ApplyRules(IReadOnlyList<WebRule> rules);
+    EnforcementResult ApplyPolicy(Policy policy) => ApplyRules(policy.WebRules);
+    ProtectionStatus? GetProtectionStatus(bool parentPinSet) => null;
 }

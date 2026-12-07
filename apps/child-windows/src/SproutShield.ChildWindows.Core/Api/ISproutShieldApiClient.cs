@@ -13,6 +13,8 @@ public interface ISproutShieldApiClient
     Task<Policy> GetPolicyAsync(string deviceId, CancellationToken cancellationToken = default);
     Task<bool> PostLocationAsync(string deviceId, LocationUpdate location, CancellationToken cancellationToken = default);
     Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default);
+    Task<bool> CheckInAsync(string deviceId, ProtectionStatus? protectionStatus, CancellationToken cancellationToken = default) =>
+        CheckInAsync(deviceId, cancellationToken);
     Task<AlertResponse?> PostAlertAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken = default);
     Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default);
     Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default);
