@@ -15,11 +15,13 @@ namespace SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 /// </summary>
 public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisposable
 {
-    private static readonly TimeSpan BlockAlertCooldown = TimeSpan.FromSeconds(60);
-    private static readonly TimeSpan BlockToastCooldown = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan BlockAlertCooldown = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan BlockToastCooldown = TimeSpan.FromSeconds(15);
 
     private readonly IDnsUpstreamResolver _upstreamResolver;
     private readonly IAlertReporter? _alertReporter;
+    private readonly BlockedSiteTracker _blockedSiteTracker;
+    private readonly Func<string, string, CancellationToken, Task> _toastSender;
     private readonly HostsFileWebBlocker? _hostsCleanup;
     private readonly ILogger<LocalDnsProxyWebBlocker> _logger;
     private readonly ConcurrentDictionary<string, DateTime> _recentBlockAlerts = new(StringComparer.OrdinalIgnoreCase);
@@ -39,11 +41,15 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
     public LocalDnsProxyWebBlocker(
         IDnsUpstreamResolver upstreamResolver,
         ILogger<LocalDnsProxyWebBlocker> logger,
-        IAlertReporter? alertReporter = null)
+        IAlertReporter? alertReporter = null,
+        BlockedSiteTracker? blockedSiteTracker = null,
+        Func<string, string, CancellationToken, Task>? toastSender = null)
     {
         _upstreamResolver = upstreamResolver ?? throw new ArgumentNullException(nameof(upstreamResolver));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _alertReporter = alertReporter;
+        _blockedSiteTracker = blockedSiteTracker ?? (OperatingSystem.IsWindows() ? BlockedSiteTracker.Shared : new BlockedSiteTracker());
+        _toastSender = toastSender ?? ((domain, reason, ct) => LocalTrayPipe.TrySendBlockToastAsync(domain, reason, _logger, ct));
         if (OperatingSystem.IsWindows())
             _hostsCleanup = new HostsFileWebBlocker(Microsoft.Extensions.Logging.Abstractions.NullLogger<HostsFileWebBlocker>.Instance);
     }
@@ -164,10 +170,9 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
         switch (decision.Kind)
         {
             case DnsDecisionKind.BlockNxDomain:
-                if (evaluator.Settings.FriendlyBlockAlerts &&
-                    !string.Equals(decision.Reason, "doh_bypass_guard", StringComparison.Ordinal))
+                if (!string.Equals(decision.Reason, "doh_bypass_guard", StringComparison.Ordinal))
                 {
-                    NotifyBlocked(question.QName, decision.Reason ?? "blocked");
+                    NotifyBlocked(question.QName, decision.Reason ?? "blocked", evaluator.Settings.FriendlyBlockAlerts);
                 }
                 return DnsWireCodec.BuildNxDomainResponse(queryPacket, question);
 
@@ -197,40 +202,41 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
                     return DnsWireCodec.BuildEmptyResponse(queryPacket, question, rcode: 2);
 
                 if (decision.Kind == DnsDecisionKind.ForwardProtective &&
-                    evaluator.Settings.FriendlyBlockAlerts &&
                     decision.DnsProfile is "family" or "malware")
                 {
                     var answers = DnsWireCodec.ExtractAnswerAddresses(upstreamReply, out _);
                     if (answers.Any(ip => IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip)))
                     {
-                        NotifyBlocked(question.QName, $"cloudflare_{decision.DnsProfile}");
+                        NotifyBlocked(question.QName, $"cloudflare_{decision.DnsProfile}", evaluator.Settings.FriendlyBlockAlerts);
                     }
                 }
                 return upstreamReply;
         }
     }
 
-    private void NotifyBlocked(string domain, string reason)
+    private void NotifyBlocked(string domain, string reason, bool showPopup)
     {
-        var now = DateTime.UtcNow;
-        var normalized = DomainTrie.NormalizeDomain(domain, stripWww: true);
-        if (string.IsNullOrEmpty(normalized))
+        var entry = _blockedSiteTracker.Record(domain, reason);
+        if (entry is null)
             return;
 
-        if (!_recentToastAlerts.TryGetValue(normalized, out var lastToast) || now - lastToast >= BlockToastCooldown)
+        var now = DateTime.UtcNow;
+
+        if (showPopup &&
+            (!_recentToastAlerts.TryGetValue(entry.Key, out var lastToast) || now - lastToast >= BlockToastCooldown))
         {
             if (_recentToastAlerts.Count > 512)
                 _recentToastAlerts.Clear();
-            _recentToastAlerts[normalized] = now;
-            _ = LocalTrayPipe.TrySendBlockToastAsync(normalized, reason, _logger);
+            _recentToastAlerts[entry.Key] = now;
+            _ = _toastSender(entry.DisplayDomain, reason, CancellationToken.None);
         }
 
-        if (_recentBlockAlerts.TryGetValue(normalized, out var last) && now - last < BlockAlertCooldown)
+        if (_recentBlockAlerts.TryGetValue(entry.Key, out var last) && now - last < BlockAlertCooldown)
             return;
 
         if (_recentBlockAlerts.Count > 512)
             _recentBlockAlerts.Clear();
-        _recentBlockAlerts[normalized] = now;
+        _recentBlockAlerts[entry.Key] = now;
 
         if (_alertReporter is not null && !string.Equals(reason, "cloudflare_family", StringComparison.Ordinal))
         {
@@ -238,7 +244,7 @@ public sealed class LocalDnsProxyWebBlocker : IWebBlocker, IHostedService, IDisp
             {
                 Category = "web_blocked",
                 Severity = "low",
-                Summary = $"Blocked access to {normalized}",
+                Summary = $"Blocked access to {entry.DisplayDomain}",
                 Details = $"Policy rule: {reason}",
             });
         }

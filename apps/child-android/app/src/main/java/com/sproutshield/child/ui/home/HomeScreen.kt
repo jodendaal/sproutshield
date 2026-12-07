@@ -1,21 +1,19 @@
 package com.sproutshield.child.ui.home
 
 import android.app.Activity
-import android.content.Intent
 import android.net.VpnService
-import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,34 +21,40 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,13 +63,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sproutshield.child.BuildConfig
+import com.sproutshield.child.R
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
@@ -74,23 +84,38 @@ import com.sproutshield.child.ml.ITextRiskAnalyzer
 import com.sproutshield.child.ml.SelectableTextRiskAnalyzer
 import com.sproutshield.child.service.AlertReporter
 import com.sproutshield.child.service.AppUpdater
-import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.InteractiveFeedback
+import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutVpnService
-import com.sproutshield.child.service.SproutWorker
+import com.sproutshield.child.service.dns.BlockedSiteEntry
+import com.sproutshield.child.service.dns.BlockedSiteTracker
+import com.sproutshield.child.ui.components.SproutIconBadge
+import com.sproutshield.child.ui.components.SproutRowDivider
+import com.sproutshield.child.ui.components.SproutSectionCard
+import com.sproutshield.child.ui.components.SproutStatusPill
+import com.sproutshield.child.ui.components.StatusTone
+import com.sproutshield.child.ui.theme.SproutBackground
+import com.sproutshield.child.ui.theme.SproutBorder
+import com.sproutshield.child.ui.theme.SproutErrorBg
+import com.sproutshield.child.ui.theme.SproutErrorFg
+import com.sproutshield.child.ui.theme.SproutPrimary
+import com.sproutshield.child.ui.theme.SproutPrimaryContainer
+import com.sproutshield.child.ui.theme.SproutSurface
+import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Home screen shown after pairing.
+ * Main post-pairing experience.
  *
- * It reminds the child that the device is protected and offers a button to
- * open accessibility settings if the service is not enabled.
+ * Shows a calm child-facing activity & protection overview by default, and opens
+ * the dedicated [ParentSettingsScreen] behind the Parent PIN when needed.
  */
 @Composable
 fun HomeScreen(
@@ -109,9 +134,10 @@ fun HomeScreen(
     val alertReporter = remember { AlertReporter.getInstance(context) }
     val screenTimeTracker = remember { ScreenTimeTracker(context) }
     val locationTracker = remember { LocationTracker(context) }
+    val blockedSiteTracker = remember { BlockedSiteTracker.getInstance(context) }
 
     var hasParentPin by remember { mutableStateOf(storage.hasParentPin) }
-    var parentUnlocked by remember { mutableStateOf(!storage.hasParentPin) }
+    var showParentSettings by rememberSaveable { mutableStateOf(false) }
     var showUnlockDialog by remember { mutableStateOf(false) }
     var pendingFeedbackToggle by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showSetPinDialog by remember { mutableStateOf(false) }
@@ -129,6 +155,7 @@ fun HomeScreen(
     var hasDeviceAdmin by remember { mutableStateOf(ProtectionMonitor.isDeviceAdminEnabled(context)) }
     var privateDnsInfo by remember { mutableStateOf(ProtectionMonitor.inspectPrivateDns(context)) }
     val activePolicy by PolicyCache.policy.collectAsState()
+    val blockedSites by blockedSiteTracker.entries.collectAsState()
     var lastRefreshedAt by remember { mutableStateOf<String?>(null) }
 
     fun refreshProtectionState() {
@@ -169,7 +196,6 @@ fun HomeScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var showDiagnostics by remember { mutableStateOf(false) }
 
     var updateManifest by remember { mutableStateOf<UpdateManifestDto?>(null) }
     var isCheckingForUpdates by remember { mutableStateOf(false) }
@@ -205,7 +231,7 @@ fun HomeScreen(
     suspend fun checkForUpdates(manual: Boolean) {
         isCheckingForUpdates = true
         updateManifest = null
-        updateStatus = "Checking for updates..."
+        updateStatus = if (manual) "Checking for updates..." else null
         try {
             repository.getLatestUpdate()
                 .onSuccess { manifest ->
@@ -220,6 +246,25 @@ fun HomeScreen(
                 .onFailure { updateStatus = "Could not check for updates: ${it.localizedMessage}" }
         } finally {
             isCheckingForUpdates = false
+        }
+    }
+
+    fun downloadAndInstallUpdate(manifest: UpdateManifestDto) {
+        if (!AppUpdater.canRequestPackageInstalls(context)) {
+            updateStatus = "Enable 'Allow from this source', then tap Install again."
+            context.startActivity(AppUpdater.installPermissionIntent(context))
+            return
+        }
+        isUpdating = true
+        updateStatus = "Downloading & verifying v${manifest.latestVersion}..."
+        scope.launch {
+            try {
+                AppUpdater.downloadAndLaunchInstaller(context, manifest)
+                    .onSuccess { updateStatus = "Installer opened." }
+                    .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
+            } finally {
+                isUpdating = false
+            }
         }
     }
 
@@ -304,7 +349,7 @@ fun HomeScreen(
                 results.add("Check-in failed: ${it.localizedMessage}")
             }
             refreshProtectionState()
-            syncStatus = results.joinToString("\n")
+            syncStatus = results.joinToString(" · ")
             isSyncing = false
         }
     }
@@ -367,172 +412,574 @@ fun HomeScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = "My Activity",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Protected by SproutShield",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            OutlinedButton(onClick = { refreshUsage() }) {
-                Text("Refresh")
+    fun openParentSettings() {
+        if (hasParentPin) {
+            pinInput = ""
+            pinError = null
+            pendingFeedbackToggle = null
+            showUnlockDialog = true
+        } else {
+            showParentSettings = true
+        }
+    }
+
+    fun openSetPinDialog() {
+        pinInput = ""
+        pinError = null
+        showSetPinDialog = true
+    }
+
+    Crossfade(
+        targetState = showParentSettings,
+        modifier = modifier.fillMaxSize(),
+        label = "HomeToParentSettings"
+    ) { inSettings ->
+        if (inSettings) {
+            ParentSettingsScreen(
+                storage = storage,
+                hasParentPin = hasParentPin,
+                isVpnActive = isVpnActive,
+                hasAccessibility = hasAccessibility,
+                hasUsagePerm = hasUsagePerm,
+                hasDeviceAdmin = hasDeviceAdmin,
+                privateDnsInfo = privateDnsInfo,
+                isSyncing = isSyncing,
+                syncStatus = syncStatus,
+                updateManifest = updateManifest,
+                isCheckingForUpdates = isCheckingForUpdates,
+                isUpdating = isUpdating,
+                updateStatus = updateStatus,
+                modelStatus = modelStatus,
+                testMessage = testMessage,
+                isAnalyzing = isAnalyzing,
+                riskStatus = riskStatus,
+                onTestMessageChange = { testMessage = it },
+                onToggleWebShield = { enable ->
+                    if (enable) {
+                        requestWebShieldStart()
+                    } else {
+                        SproutVpnService.stop(context)
+                        refreshProtectionState()
+                    }
+                },
+                onManualSync = ::manualSync,
+                onCheckForUpdates = { scope.launch { checkForUpdates(manual = true) } },
+                onDownloadAndInstallUpdate = ::downloadAndInstallUpdate,
+                onOpenSetPin = ::openSetPinDialog,
+                onSignOut = {
+                    showParentSettings = false
+                    onSignOut()
+                },
+                onSendTestAlert = ::sendTestAlert,
+                onAnalyzeTestMessage = ::analyzeTestMessage,
+                authorizeFeedbackToggle = { toggle ->
+                    if (showParentSettings || !storage.hasParentPin) {
+                        toggle()
+                    } else {
+                        pendingFeedbackToggle = toggle
+                        pinInput = ""
+                        pinError = null
+                        showUnlockDialog = true
+                    }
+                },
+                onCloseAndLock = { showParentSettings = false }
+            )
+        } else {
+            ChildActivityHome(
+                blockedPackage = blockedPackage,
+                updateManifest = updateManifest,
+                webFilteringEnabled = activePolicy.webFiltering.enabled,
+                isVpnActive = isVpnActive,
+                hasAccessibility = hasAccessibility,
+                hasUsagePerm = hasUsagePerm,
+                hasParentPin = hasParentPin,
+                hasDeviceAdmin = hasDeviceAdmin,
+                privateDnsInfo = privateDnsInfo,
+                rangeDays = rangeDays,
+                todayUsage = todayUsage,
+                blockedSites = blockedSites,
+                lastRefreshedAt = lastRefreshedAt,
+                onRangeSelected = { days ->
+                    rangeDays = days
+                    refreshUsage(days)
+                },
+                onClearBlockedSites = { blockedSiteTracker.clear() },
+                onRefresh = { refreshUsage() },
+                onEnableWebShield = ::requestWebShieldStart,
+                onSetPin = ::openSetPinDialog,
+                onOpenParentSettings = ::openParentSettings
+            )
+        }
+    }
+
+    if (showUnlockDialog) {
+        fun submitPinUnlock() {
+            if (storage.verifyParentPin(pinInput)) {
+                val toggle = pendingFeedbackToggle
+                pendingFeedbackToggle = null
+                showUnlockDialog = false
+                if (toggle != null) toggle() else showParentSettings = true
+            } else {
+                pinError = "Incorrect PIN"
             }
         }
 
-        blockedPackage?.let {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Text(
-                    text = "\u26a0 $it is blocked by your family policy.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
-        if (updateManifest?.required == true) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Text(
-                    text = "Update required (v${updateManifest?.latestVersion}). Please open Parent Settings to install the update.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-        }
-
-        ProtectionSetupCard(
-            webFilteringEnabled = activePolicy.webFiltering.enabled,
-            isVpnActive = isVpnActive,
-            hasAccessibility = hasAccessibility,
-            hasUsagePerm = hasUsagePerm,
-            hasParentPin = hasParentPin,
-            hasDeviceAdmin = hasDeviceAdmin,
-            privateDnsInfo = privateDnsInfo,
-            onEnableWebShield = ::requestWebShieldStart,
-            onSetPin = {
-                pinInput = ""
-                pinError = null
-                showSetPinDialog = true
+        AlertDialog(
+            onDismissRequest = {
+                showUnlockDialog = false
+                pendingFeedbackToggle = null
+            },
+            title = { Text("Enter parent PIN") },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter your PIN to access Parent Settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = {
+                            pinInput = it.filter(Char::isDigit).take(8)
+                            pinError = null
+                        },
+                        label = { Text("PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitPinUnlock() }),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SproutPrimary,
+                            unfocusedBorderColor = SproutBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pinError?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = ::submitPinUnlock,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Unlock")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showUnlockDialog = false
+                    pendingFeedbackToggle = null
+                }) {
+                    Text("Cancel")
+                }
             }
         )
+    }
 
-        // Range selector pills
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = rangeDays == 1,
-                onClick = {
-                    rangeDays = 1
-                    refreshUsage(1)
-                },
-                label = { Text("Today") }
-            )
-            FilterChip(
-                selected = rangeDays == 7,
-                onClick = {
-                    rangeDays = 7
-                    refreshUsage(7)
-                },
-                label = { Text("Last 7 days") }
-            )
+    if (showSetPinDialog) {
+        val pinRequiredForSetup = !hasParentPin
+        fun submitNewPin() {
+            if (pinInput.length < 4) {
+                pinError = "PIN must be at least 4 digits"
+            } else {
+                storage.setParentPin(pinInput)
+                hasParentPin = true
+                showSetPinDialog = false
+            }
         }
 
-        val totalSeconds = todayUsage.sumOf { it.totalSeconds }
+        AlertDialog(
+            onDismissRequest = { if (!pinRequiredForSetup) showSetPinDialog = false },
+            properties = DialogProperties(
+                dismissOnBackPress = !pinRequiredForSetup,
+                dismissOnClickOutside = !pinRequiredForSetup
+            ),
+            title = { Text(if (hasParentPin) "Change parent PIN" else "Set required parent PIN") },
+            text = {
+                Column {
+                    Text(
+                        text = "Enter a 4–8 digit PIN to protect SproutShield controls from being changed or unpaired.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = {
+                            pinInput = it.filter(Char::isDigit).take(8)
+                            pinError = null
+                        },
+                        label = { Text("New PIN (4–8 digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submitNewPin() }),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SproutPrimary,
+                            unfocusedBorderColor = SproutBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    pinError?.let {
+                        Text(
+                            text = it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = ::submitNewPin,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Save PIN")
+                }
+            },
+            dismissButton = {
+                if (!pinRequiredForSetup) {
+                    TextButton(onClick = { showSetPinDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
+    }
+}
 
-        // Summary card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+@Composable
+private fun ChildActivityHome(
+    blockedPackage: String?,
+    updateManifest: UpdateManifestDto?,
+    webFilteringEnabled: Boolean,
+    isVpnActive: Boolean,
+    hasAccessibility: Boolean,
+    hasUsagePerm: Boolean,
+    hasParentPin: Boolean,
+    hasDeviceAdmin: Boolean,
+    privateDnsInfo: com.sproutshield.child.service.PrivateDnsInfo,
+    rangeDays: Int,
+    todayUsage: List<ScreenTimeTracker.AppUsageSummary>,
+    blockedSites: List<BlockedSiteEntry>,
+    lastRefreshedAt: String?,
+    onRangeSelected: (Int) -> Unit,
+    onClearBlockedSites: () -> Unit,
+    onRefresh: () -> Unit,
+    onEnableWebShield: () -> Unit,
+    onSetPin: () -> Unit,
+    onOpenParentSettings: () -> Unit
+) {
+    val allCoreReady = (!webFilteringEnabled || isVpnActive) &&
+        hasAccessibility && hasUsagePerm && hasParentPin && !privateDnsInfo.conflict
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = SproutBackground,
+        topBar = {
+            Surface(color = SproutSurface) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            SproutIconBadge(
+                                iconRes = R.drawable.ic_shield_check,
+                                contentDescription = null,
+                                tone = StatusTone.Primary,
+                                size = 38.dp,
+                                iconSize = 20.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "SproutShield",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "My activity",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onRefresh,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = "Refresh activity",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            FilledTonalButton(
+                                onClick = onOpenParentSettings,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = SproutSurfaceSubtle,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lock),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Parent", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = SproutBorder, thickness = 0.8.dp)
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp)
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            blockedPackage?.let { pkg ->
+                SproutSectionCard(
+                    containerColor = SproutErrorBg,
+                    borderColor = Color(0xFFFCA5A5),
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_alert_triangle),
+                            contentDescription = null,
+                            tint = SproutErrorFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "$pkg is blocked by your family policy.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SproutErrorFg
+                        )
+                    }
+                }
+            }
+
+            if (updateManifest?.required == true) {
+                SproutSectionCard(
+                    containerColor = SproutErrorBg,
+                    borderColor = Color(0xFFFCA5A5),
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Update required (v${updateManifest.latestVersion})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = SproutErrorFg
+                            )
+                            Text(
+                                text = "Open Parent Settings to install this update.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SproutErrorFg
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenParentSettings,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, SproutErrorFg.copy(alpha = 0.4f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = SproutErrorFg),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text("Settings", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            if (allCoreReady) {
+                SproutSectionCard(
+                    containerColor = Color(0xFFF3FBF6),
+                    borderColor = SproutPrimaryContainer,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SproutIconBadge(
+                            iconRes = R.drawable.ic_shield_check,
+                            contentDescription = null,
+                            tone = StatusTone.Success,
+                            size = 42.dp,
+                            iconSize = 22.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Protection is active",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (webFilteringEnabled) {
+                                    "Web filtering, app rules & screen time active"
+                                } else {
+                                    "App rules & screen time reporting active"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 1.dp)
+                            )
+                        }
+                        SproutStatusPill(
+                            text = "Protected",
+                            tone = StatusTone.Success,
+                            iconRes = R.drawable.ic_check
+                        )
+                    }
+                }
+            }
+
+            ProtectionSetupCard(
+                webFilteringEnabled = webFilteringEnabled,
+                isVpnActive = isVpnActive,
+                hasAccessibility = hasAccessibility,
+                hasUsagePerm = hasUsagePerm,
+                hasParentPin = hasParentPin,
+                hasDeviceAdmin = hasDeviceAdmin,
+                privateDnsInfo = privateDnsInfo,
+                onEnableWebShield = onEnableWebShield,
+                onSetPin = onSetPin
+            )
+
+            // Screen Time section header + segmented toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Screen Time",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SproutSurfaceSubtle,
+                    border = BorderStroke(1.dp, SproutBorder)
+                ) {
+                    Row(modifier = Modifier.padding(3.dp)) {
+                        RangeSegmentPill(
+                            label = "Today",
+                            selected = rangeDays == 1,
+                            onClick = { onRangeSelected(1) }
+                        )
+                        RangeSegmentPill(
+                            label = "7 days",
+                            selected = rangeDays == 7,
+                            onClick = { onRangeSelected(7) }
+                        )
+                    }
+                }
+            }
+
+            val totalSeconds = todayUsage.sumOf { it.totalSeconds }
+
+            // Summary metric cards
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SproutSectionCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Text(
                         text = "Total screen time",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (hasUsagePerm) formatUsageDuration(totalSeconds) else "—",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = SproutPrimary
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+
+                SproutSectionCard(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Text(
                         text = "Apps used",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = if (hasUsagePerm) todayUsage.size.toString() else "—",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
-        }
 
-        // Category Donut Chart card
-        if (hasUsagePerm && todayUsage.isNotEmpty() && totalSeconds > 0) {
-            val categoryTotals = todayUsage
-                .groupBy { it.category }
-                .map { (cat, list) -> cat to list.sumOf { it.totalSeconds } }
-                .sortedByDescending { it.second }
+            // Category Donut Chart card
+            if (hasUsagePerm && todayUsage.isNotEmpty() && totalSeconds > 0) {
+                val categoryTotals = todayUsage
+                    .groupBy { it.category }
+                    .map { (cat, list) -> cat to list.sumOf { it.totalSeconds } }
+                    .sortedByDescending { it.second }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                SproutSectionCard(
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
                     Text(
                         text = "Time by category",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
                     Row(
@@ -541,11 +988,11 @@ fun HomeScreen(
                     ) {
                         Canvas(
                             modifier = Modifier
-                                .size(116.dp)
+                                .size(112.dp)
                                 .padding(6.dp)
                         ) {
                             var startAngle = -90f
-                            val strokeWidth = 22.dp.toPx()
+                            val strokeWidth = 20.dp.toPx()
                             for ((cat, sec) in categoryTotals) {
                                 val sweep = (sec.toFloat() / totalSeconds.toFloat()) * 360f
                                 if (sweep > 0.5f) {
@@ -565,7 +1012,7 @@ fun HomeScreen(
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             categoryTotals.forEach { (cat, sec) ->
                                 val pct = ((sec.toFloat() / totalSeconds.toFloat()) * 100f).toInt()
@@ -599,20 +1046,15 @@ fun HomeScreen(
                     }
                 }
             }
-        }
 
-        // Top Apps card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            // Top Apps card
+            SproutSectionCard(
+                modifier = Modifier.padding(bottom = if (blockedSites.isNotEmpty()) 12.dp else 16.dp),
+                contentPadding = PaddingValues(16.dp)
+            ) {
                 Text(
                     text = "Top apps",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
 
@@ -622,480 +1064,247 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onOpenParentSettings,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text("Open Parent Settings", style = MaterialTheme.typography.labelMedium)
+                    }
                 } else if (todayUsage.isEmpty()) {
                     Text(
-                        text = if (rangeDays == 1) "No screen time recorded yet today." else "No screen time recorded in the last 7 days.",
+                        text = if (rangeDays == 1) {
+                            "No screen time recorded yet today."
+                        } else {
+                            "No screen time recorded in the last 7 days."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     val maxSeconds = todayUsage.first().totalSeconds.coerceAtLeast(1)
-                    todayUsage.forEach { item ->
-                        val catColor = categoryColor(item.category)
-                        Column(modifier = Modifier.padding(bottom = 12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        todayUsage.forEach { item ->
+                            val catColor = categoryColor(item.category)
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = item.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = item.category,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Text(
-                                    text = formatUsageDuration(item.totalSeconds),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 8.dp)
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { (item.totalSeconds.toFloat() / maxSeconds.toFloat()).coerceIn(0.04f, 1f) },
-                                color = catColor,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                drawStopIndicator = {},
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .padding(top = 4.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Parent Settings section
-        if (!parentUnlocked) {
-            Button(
-                onClick = {
-                    pinInput = ""
-                    pinError = null
-                    showUnlockDialog = true
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Parent Settings")
-            }
-        } else {
-            // 1. Device & Sync card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Parent Settings",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (hasParentPin) {
-                            TextButton(onClick = { parentUnlocked = false }) {
-                                Text("Lock")
-                            }
-                        }
-                    }
-
-                    FeedbackSettings(storage) { toggle ->
-                        if (!storage.hasParentPin) toggle() else {
-                            pendingFeedbackToggle = toggle
-                            pinInput = ""
-                            pinError = null
-                            showUnlockDialog = true
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Accessibility", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = { context.startActivity(ScreenTimeTracker.usageAccessSettingsIntent()) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Usage access", maxLines = 1)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            if (isVpnActive) {
-                                SproutVpnService.stop(context)
-                                refreshProtectionState()
-                            } else {
-                                requestWebShieldStart()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (isVpnActive) "Web Shield active (Tap to pause)" else "Enable Web Shield (VPN)")
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Button(
-                        onClick = ::manualSync,
-                        enabled = !isSyncing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isSyncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .padding(end = 8.dp),
-                                strokeWidth = 2.dp
-                            )
-                        }
-                        Text("Sync policy & usage now")
-                    }
-
-                    syncStatus?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
-
-                    OutlinedButton(
-                        onClick = { scope.launch { checkForUpdates(manual = true) } },
-                        enabled = !isCheckingForUpdates && !isUpdating,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isCheckingForUpdates) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .padding(end = 8.dp),
-                                strokeWidth = 2.dp
-                            )
-                        }
-                        Text("Check for updates")
-                    }
-
-                    updateManifest?.let { manifest ->
-                        if (manifest.updateAvailable) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp)
-                            ) {
-                                Text(
-                                    text = if (manifest.required) {
-                                        "Required update available: v${manifest.latestVersion}"
-                                    } else {
-                                        "Update available: v${manifest.latestVersion}"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (manifest.required) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
-                                Button(
-                                    onClick = {
-                                        if (!AppUpdater.canRequestPackageInstalls(context)) {
-                                            updateStatus = "Enable 'Allow from this source', then tap Update again."
-                                            context.startActivity(AppUpdater.installPermissionIntent(context))
-                                            return@Button
-                                        }
-                                        isUpdating = true
-                                        updateStatus = "Downloading & verifying v${manifest.latestVersion}…"
-                                        scope.launch {
-                                            try {
-                                                AppUpdater.downloadAndLaunchInstaller(context, manifest)
-                                                    .onSuccess { updateStatus = "Installer opened." }
-                                                    .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
-                                            } finally {
-                                                isUpdating = false
-                                            }
-                                        }
-                                    },
-                                    enabled = !isUpdating && !isCheckingForUpdates,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    if (isUpdating) {
-                                        CircularProgressIndicator(
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = item.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier
-                                                .size(16.dp)
-                                                .padding(end = 8.dp),
-                                            strokeWidth = 2.dp
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(SproutSurfaceSubtle)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
-                                    Text("Download & Install v${manifest.latestVersion}")
+                                    Text(
+                                        text = formatUsageDuration(item.totalSeconds),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 8.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.height(5.dp))
+                                LinearProgressIndicator(
+                                    progress = { (item.totalSeconds.toFloat() / maxSeconds.toFloat()).coerceIn(0.04f, 1f) },
+                                    color = catColor,
+                                    trackColor = SproutSurfaceSubtle,
+                                    drawStopIndicator = {},
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                )
                             }
-                        }
-                    }
-
-                    updateStatus?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                pinInput = ""
-                                pinError = null
-                                showSetPinDialog = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (hasParentPin) "Change PIN" else "Set PIN", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = onSignOut,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Unpair device", maxLines = 1)
                         }
                     }
                 }
             }
 
-            // 2. Collapsible Diagnostics & Testing card (hidden by default for cleaner everyday UX)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+            if (blockedSites.isNotEmpty()) {
+                BlockedSitesCard(
+                    blockedSites = blockedSites,
+                    onClear = onClearBlockedSites,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            }
+
+            // Quiet Footer
+            Text(
+                text = "SproutShield v${BuildConfig.VERSION_NAME}" +
+                    (lastRefreshedAt?.let { " · Updated $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RangeSegmentPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = if (selected) SproutSurface else Color.Transparent,
+        shadowElevation = if (selected) 1.dp else 0.dp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun BlockedSitesCard(
+    blockedSites: List<BlockedSiteEntry>,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(blockedSites) {
+        nowMs = System.currentTimeMillis()
+        while (blockedSites.isNotEmpty()) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val visibleEntries = if (expanded || blockedSites.size <= 5) {
+        blockedSites
+    } else {
+        blockedSites.take(5)
+    }
+
+    SproutSectionCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(vertical = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Blocked sites",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Recent blocks in the last 24 hours",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(
+                onClick = onClear,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Diagnostics & Testing",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(onClick = { showDiagnostics = !showDiagnostics }) {
-                            Text(if (showDiagnostics) "Hide" else "Show")
-                        }
-                    }
-
-                    if (showDiagnostics) {
-                        modelStatus?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 8.dp)
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = ::sendTestAlert,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 10.dp)
-                        ) {
-                            Text("Send test alert")
-                        }
-
-                        OutlinedTextField(
-                            value = testMessage,
-                            onValueChange = { testMessage = it },
-                            label = { Text("Sample text to test local model") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp)
-                        )
-
-                        Button(
-                            onClick = ::analyzeTestMessage,
-                            enabled = !isAnalyzing,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (isAnalyzing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .padding(end = 8.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            }
-                            Text("Analyse message")
-                        }
-
-                        riskStatus?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(top = 8.dp)
-                            )
-                        }
-                    }
-                }
+                Text("Clear", style = MaterialTheme.typography.labelMedium)
             }
         }
 
-        // Footer
-        Text(
-            text = "SproutShield v${BuildConfig.VERSION_NAME}" +
-                (lastRefreshedAt?.let { " · Last refreshed at $it" } ?: ""),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 12.dp)
-        )
-    }
+        Spacer(modifier = Modifier.height(6.dp))
 
-    if (showUnlockDialog) {
-        AlertDialog(
-            onDismissRequest = { showUnlockDialog = false; pendingFeedbackToggle = null },
-            title = { Text("Enter parent PIN") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            pinInput = it.filter(Char::isDigit).take(8)
-                            pinError = null
-                        },
-                        label = { Text("PIN") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true
-                    )
-                    pinError?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (storage.verifyParentPin(pinInput)) {
-                        val toggle = pendingFeedbackToggle
-                        pendingFeedbackToggle = null
-                        if (toggle != null) toggle() else parentUnlocked = true
-                        showUnlockDialog = false
-                    } else {
-                        pinError = "Incorrect PIN"
-                    }
-                }) {
-                    Text("Unlock")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showUnlockDialog = false; pendingFeedbackToggle = null }) {
-                    Text("Cancel")
-                }
+        visibleEntries.forEachIndexed { index, entry ->
+            if (index > 0) {
+                SproutRowDivider()
             }
-        )
-    }
-
-    if (showSetPinDialog) {
-        val pinRequiredForSetup = !hasParentPin
-        AlertDialog(
-            onDismissRequest = { if (!pinRequiredForSetup) showSetPinDialog = false },
-            properties = DialogProperties(
-                dismissOnBackPress = !pinRequiredForSetup,
-                dismissOnClickOutside = !pinRequiredForSetup
-            ),
-            title = { Text(if (hasParentPin) "Change parent PIN" else "Set required parent PIN") },
-            text = {
-                Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SproutIconBadge(
+                    iconRes = R.drawable.ic_globe,
+                    contentDescription = null,
+                    tone = StatusTone.Warning,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Enter a 4–8 digit PIN to protect SproutShield controls from being changed or unpaired.",
+                        text = entry.displayDomain,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${BlockedSiteTracker.formatReasonLabel(entry.reason)} · ${formatRelativeTime(entry.lastBlockedAtMs, nowMs)}",
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            pinInput = it.filter(Char::isDigit).take(8)
-                            pinError = null
-                        },
-                        label = { Text("New PIN (4–8 digits)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true
-                    )
-                    pinError?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 6.dp)
-                        )
-                    }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (pinInput.length < 4) {
-                        pinError = "PIN must be at least 4 digits"
-                    } else {
-                        storage.setParentPin(pinInput)
-                        hasParentPin = true
-                        parentUnlocked = false
-                        showSetPinDialog = false
-                    }
-                }) {
-                    Text("Save PIN")
-                }
-            },
-            dismissButton = {
-                if (!pinRequiredForSetup) {
-                    TextButton(onClick = { showSetPinDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                SproutStatusPill(
+                    text = if (entry.hitCount > 1) "${entry.hitCount}×" else "Blocked",
+                    tone = StatusTone.Warning
+                )
             }
-        )
+        }
+
+        if (blockedSites.size > 5) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 4.dp)
+            ) {
+                Text(
+                    text = if (expanded) "Show fewer" else "Show all (${blockedSites.size})",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
     }
+}
+
+private fun formatRelativeTime(timestampMs: Long, nowMs: Long): String {
+    val diffMs = (nowMs - timestampMs).coerceAtLeast(0L)
+    if (diffMs < 60_000L) return "Just now"
+    val mins = diffMs / 60_000L
+    if (mins < 60L) return "${mins}m ago"
+    val hours = mins / 60L
+    return "${hours}h ago"
 }
 
 private fun formatUsageDuration(totalSeconds: Int): String {

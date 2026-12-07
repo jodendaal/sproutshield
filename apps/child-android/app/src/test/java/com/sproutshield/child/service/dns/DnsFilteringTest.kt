@@ -190,4 +190,31 @@ class DnsFilteringTest {
         // Ensure short invalid packet returns null
         assertNull(IpUdpPacketCodec.parseUdpDns(byteArrayOf(0x45, 0x00)))
     }
+
+    @Test
+    fun `packet processor reports blocked sites even when friendlyBlockAlerts popup is disabled`() {
+        val upstream = FakeUpstreamResolver()
+        val blockedCallbacks = mutableListOf<Pair<String, String>>()
+        val processor = DnsPacketProcessor(upstream) { domain, reason ->
+            blockedCallbacks.add(domain to reason)
+        }
+
+        val evaluator = DnsPolicyEvaluator.compile(
+            Policy(
+                version = 4,
+                webRules = listOf(WebRule(category = "facebook.com", action = "block")),
+                webFiltering = WebFilteringSettings(
+                    enabled = true,
+                    friendlyBlockAlerts = false
+                )
+            )
+        )
+
+        val blockedQuery = DnsWireCodec.buildEncodedQuery("web.facebook.com", DnsWireCodec.TYPE_A, 0x3344)
+        val reply = processor.process(blockedQuery, evaluator)!!
+        assertEquals(3, reply[3].toInt() and 0x0F)
+        assertEquals(1, blockedCallbacks.size)
+        assertEquals("web.facebook.com", blockedCallbacks.single().first)
+        assertEquals("blocked_domain:facebook.com", blockedCallbacks.single().second)
+    }
 }

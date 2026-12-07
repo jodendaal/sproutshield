@@ -16,7 +16,7 @@ class DnsPacketProcessor(
 
         return when (decision.kind) {
             DnsDecisionKind.BLOCK_NXDOMAIN -> {
-                if (evaluator.settings.friendlyBlockAlerts && decision.reason != "doh_bypass_guard") {
+                if (decision.reason != "doh_bypass_guard") {
                     onBlocked?.invoke(question.qname, decision.reason ?: "blocked")
                 }
                 DnsWireCodec.buildNxDomainResponse(queryPacket, question)
@@ -47,7 +47,6 @@ class DnsPacketProcessor(
                     ?: return DnsWireCodec.buildServFailResponse(queryPacket, question)
 
                 if (decision.kind == DnsDecisionKind.FORWARD_PROTECTIVE &&
-                    evaluator.settings.friendlyBlockAlerts &&
                     (decision.dnsProfile == "family" || decision.dnsProfile == "malware")
                 ) {
                     val answers = DnsWireCodec.extractAnswerAddresses(upstreamReply)

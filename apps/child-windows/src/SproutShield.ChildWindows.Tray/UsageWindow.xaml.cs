@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using SproutShield.ChildWindows.Core.Api;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Security;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
@@ -60,6 +61,7 @@ public partial class UsageWindow : Window
     private readonly ISproutShieldApiClient _apiClient;
     private readonly ICredentialStore _credentialStore;
     private int _rangeDays = 1;
+    private bool _blockedExpanded;
 
     public UsageWindow(ISproutShieldApiClient apiClient, ICredentialStore credentialStore)
     {
@@ -77,6 +79,7 @@ public partial class UsageWindow : Window
 
     public async Task RefreshUsageAsync()
     {
+        RefreshBlockedSites();
         SetStatus("Refreshing…");
         try
         {
@@ -85,7 +88,7 @@ public partial class UsageWindow : Window
             {
                 TotalTimeText.Text = "—";
                 AppsCountText.Text = "—";
-                UsageScrollViewer.Visibility = Visibility.Collapsed;
+                UsageItemsControl.Visibility = Visibility.Collapsed;
                 EmptyStateText.Visibility = Visibility.Visible;
                 EmptyStateText.Text = "This PC is not paired yet. Open Parent Settings to pair it.";
                 SetStatus(string.Empty);
@@ -111,7 +114,7 @@ public partial class UsageWindow : Window
             if (ordered.Count == 0)
             {
                 CategoryCard.Visibility = Visibility.Collapsed;
-                UsageScrollViewer.Visibility = Visibility.Collapsed;
+                UsageItemsControl.Visibility = Visibility.Collapsed;
                 EmptyStateText.Visibility = Visibility.Visible;
                 EmptyStateText.Text = _rangeDays == 1
                     ? "No screen time recorded yet today."
@@ -136,7 +139,7 @@ public partial class UsageWindow : Window
                 RenderCategoryChart(ordered, totalSeconds);
                 CategoryCard.Visibility = Visibility.Visible;
                 EmptyStateText.Visibility = Visibility.Collapsed;
-                UsageScrollViewer.Visibility = Visibility.Visible;
+                UsageItemsControl.Visibility = Visibility.Visible;
             }
 
             SetStatus($"Last refreshed at {DateTime.Now:HH:mm}");
@@ -144,7 +147,7 @@ public partial class UsageWindow : Window
         catch
         {
             SetStatus("Could not load usage right now.");
-            if (UsageScrollViewer.Visibility != Visibility.Visible)
+            if (UsageItemsControl.Visibility != Visibility.Visible)
             {
                 EmptyStateText.Visibility = Visibility.Visible;
                 EmptyStateText.Text = "Unable to reach the SproutShield server right now.";
@@ -184,6 +187,67 @@ public partial class UsageWindow : Window
     private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshUsageAsync();
 
     private void ParentSettingsButton_Click(object sender, RoutedEventArgs e) => App.ShowSettings(requirePin: true);
+
+    private void ClearBlockedSitesButton_Click(object sender, RoutedEventArgs e)
+    {
+        BlockedSiteTracker.ClearSharedStore();
+        _blockedExpanded = false;
+        RefreshBlockedSites();
+    }
+
+    private void ToggleBlockedExpandButton_Click(object sender, RoutedEventArgs e)
+    {
+        _blockedExpanded = !_blockedExpanded;
+        RefreshBlockedSites();
+    }
+
+    private void RefreshBlockedSites()
+    {
+        var nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var entries = BlockedSiteTracker.LoadFromSharedStore(nowMs);
+        if (entries.Count == 0)
+        {
+            BlockedSitesCard.Visibility = Visibility.Collapsed;
+            BlockedSitesItemsControl.ItemsSource = null;
+            ToggleBlockedExpandButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var visible = _blockedExpanded || entries.Count <= 5
+            ? entries
+            : entries.Take(5).ToList();
+
+        BlockedSitesItemsControl.ItemsSource = visible.Select(entry => new BlockedSiteDisplayRow
+        {
+            DisplayDomain = entry.DisplayDomain,
+            DetailLine = $"{BlockedSiteTracker.FormatReasonLabel(entry.Reason)} · {FormatRelativeTime(entry.LastBlockedAtMs, nowMs)}",
+            BadgeText = entry.HitCount > 1 ? $"{entry.HitCount}×" : "Blocked",
+        }).ToList();
+
+        if (entries.Count > 5)
+        {
+            ToggleBlockedExpandButton.Content = _blockedExpanded ? "Show fewer" : $"Show all ({entries.Count})";
+            ToggleBlockedExpandButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            ToggleBlockedExpandButton.Visibility = Visibility.Collapsed;
+        }
+
+        BlockedSitesCard.Visibility = Visibility.Visible;
+    }
+
+    private static string FormatRelativeTime(long timestampMs, long nowMs)
+    {
+        var diffMs = Math.Max(0L, nowMs - timestampMs);
+        if (diffMs < 60_000L)
+            return "Just now";
+        var mins = diffMs / 60_000L;
+        if (mins < 60L)
+            return $"{mins}m ago";
+        var hours = mins / 60L;
+        return $"{hours}h ago";
+    }
 
     private static string FormatAppName(string processName)
     {
@@ -329,5 +393,12 @@ public partial class UsageWindow : Window
         public string FormattedDuration { get; init; } = string.Empty;
         public string FormattedPercent { get; init; } = string.Empty;
         public Brush ColorBrush { get; init; } = CategoryBrushes["Other"];
+    }
+
+    private sealed class BlockedSiteDisplayRow
+    {
+        public string DisplayDomain { get; init; } = string.Empty;
+        public string DetailLine { get; init; } = string.Empty;
+        public string BadgeText { get; init; } = "Blocked";
     }
 }

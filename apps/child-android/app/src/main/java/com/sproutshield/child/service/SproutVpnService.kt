@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.sproutshield.child.MainActivity
 import com.sproutshield.child.R
 import com.sproutshield.child.data.local.SecureStorage
+import com.sproutshield.child.service.dns.BlockedSiteTracker
 import com.sproutshield.child.service.dns.CloudflareDohClient
 import com.sproutshield.child.service.dns.DnsPacketProcessor
 import com.sproutshield.child.service.dns.DnsPolicyEvaluator
@@ -249,29 +250,21 @@ class SproutVpnService : VpnService() {
     }
 
     private fun notifyBlocked(domain: String, reason: String) {
-        val normalized = DomainTrie.normalizeDomain(domain, stripWww = true)
-        if (normalized.isEmpty()) return
+        val entry = BlockedSiteTracker.getInstance(this).record(domain, reason) ?: return
+        if (reason == "cloudflare_family") return
 
         val now = System.currentTimeMillis()
-        val last = recentBlockAlerts[normalized]
-        if (last != null && now - last < BLOCK_NOTIFY_COOLDOWN_MS) return
+        val last = recentBlockAlerts[entry.key]
+        if (last != null && now - last < BLOCK_REPORT_COOLDOWN_MS) return
         if (recentBlockAlerts.size > 512) recentBlockAlerts.clear()
-        recentBlockAlerts[normalized] = now
+        recentBlockAlerts[entry.key] = now
 
-        postAlertNotification(
-            id = (normalized.hashCode() and 0x7FFF) + 2000,
-            title = "Blocked by SproutShield",
-            text = "$normalized is blocked by your family policy."
+        AlertReporter.getInstance(this).report(
+            category = "web_blocked",
+            severity = "low",
+            summary = "Blocked access to ${entry.displayDomain}",
+            details = "Policy rule: $reason"
         )
-
-        if (reason != "cloudflare_family") {
-            AlertReporter.getInstance(this).report(
-                category = "web_blocked",
-                severity = "low",
-                summary = "Blocked access to $normalized",
-                details = "Policy rule: $reason"
-            )
-        }
     }
 
     private fun postAlertNotification(id: Int, title: String, text: String) {
@@ -312,10 +305,10 @@ class SproutVpnService : VpnService() {
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_WEB_ALERTS,
-                "Blocked Website Notices",
+                "Web Shield Alerts",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Explains when a website is blocked or Web Shield needs attention."
+                description = "Alerts if Web Shield protection needs attention or was turned off."
             }
         )
     }
@@ -337,7 +330,7 @@ class SproutVpnService : VpnService() {
         private const val CHANNEL_WEB_ALERTS = "sproutshield_web_alerts"
         private const val NOTIFICATION_ID_FOREGROUND = 1001
         private const val NOTIFICATION_ID_TAMPER = 1002
-        private const val BLOCK_NOTIFY_COOLDOWN_MS = 60_000L
+        private const val BLOCK_REPORT_COOLDOWN_MS = 30L * 60L * 1000L
 
         const val ACTION_START = "com.sproutshield.child.vpn.START"
         const val ACTION_STOP = "com.sproutshield.child.vpn.STOP"
