@@ -90,7 +90,10 @@ import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutVpnService
+import com.sproutshield.child.service.dns.BlockedSiteEntry
+import com.sproutshield.child.service.dns.BlockedSiteTracker
 import com.sproutshield.child.ui.components.SproutIconBadge
+import com.sproutshield.child.ui.components.SproutRowDivider
 import com.sproutshield.child.ui.components.SproutSectionCard
 import com.sproutshield.child.ui.components.SproutStatusPill
 import com.sproutshield.child.ui.components.StatusTone
@@ -104,6 +107,7 @@ import com.sproutshield.child.ui.theme.SproutSurface
 import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -130,6 +134,7 @@ fun HomeScreen(
     val alertReporter = remember { AlertReporter.getInstance(context) }
     val screenTimeTracker = remember { ScreenTimeTracker(context) }
     val locationTracker = remember { LocationTracker(context) }
+    val blockedSiteTracker = remember { BlockedSiteTracker.getInstance(context) }
 
     var hasParentPin by remember { mutableStateOf(storage.hasParentPin) }
     var showParentSettings by rememberSaveable { mutableStateOf(false) }
@@ -150,6 +155,7 @@ fun HomeScreen(
     var hasDeviceAdmin by remember { mutableStateOf(ProtectionMonitor.isDeviceAdminEnabled(context)) }
     var privateDnsInfo by remember { mutableStateOf(ProtectionMonitor.inspectPrivateDns(context)) }
     val activePolicy by PolicyCache.policy.collectAsState()
+    val blockedSites by blockedSiteTracker.entries.collectAsState()
     var lastRefreshedAt by remember { mutableStateOf<String?>(null) }
 
     fun refreshProtectionState() {
@@ -491,11 +497,13 @@ fun HomeScreen(
                 privateDnsInfo = privateDnsInfo,
                 rangeDays = rangeDays,
                 todayUsage = todayUsage,
+                blockedSites = blockedSites,
                 lastRefreshedAt = lastRefreshedAt,
                 onRangeSelected = { days ->
                     rangeDays = days
                     refreshUsage(days)
                 },
+                onClearBlockedSites = { blockedSiteTracker.clear() },
                 onRefresh = { refreshUsage() },
                 onEnableWebShield = ::requestWebShieldStart,
                 onSetPin = ::openSetPinDialog,
@@ -670,8 +678,10 @@ private fun ChildActivityHome(
     privateDnsInfo: com.sproutshield.child.service.PrivateDnsInfo,
     rangeDays: Int,
     todayUsage: List<ScreenTimeTracker.AppUsageSummary>,
+    blockedSites: List<BlockedSiteEntry>,
     lastRefreshedAt: String?,
     onRangeSelected: (Int) -> Unit,
+    onClearBlockedSites: () -> Unit,
     onRefresh: () -> Unit,
     onEnableWebShield: () -> Unit,
     onSetPin: () -> Unit,
@@ -1039,7 +1049,7 @@ private fun ChildActivityHome(
 
             // Top Apps card
             SproutSectionCard(
-                modifier = Modifier.padding(bottom = 16.dp),
+                modifier = Modifier.padding(bottom = if (blockedSites.isNotEmpty()) 12.dp else 16.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
                 Text(
@@ -1131,6 +1141,14 @@ private fun ChildActivityHome(
                 }
             }
 
+            if (blockedSites.isNotEmpty()) {
+                BlockedSitesCard(
+                    blockedSites = blockedSites,
+                    onClear = onClearBlockedSites,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            }
+
             // Quiet Footer
             Text(
                 text = "SproutShield v${BuildConfig.VERSION_NAME}" +
@@ -1165,6 +1183,128 @@ private fun RangeSegmentPill(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
+}
+
+@Composable
+private fun BlockedSitesCard(
+    blockedSites: List<BlockedSiteEntry>,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(blockedSites) {
+        nowMs = System.currentTimeMillis()
+        while (blockedSites.isNotEmpty()) {
+            delay(30_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val visibleEntries = if (expanded || blockedSites.size <= 5) {
+        blockedSites
+    } else {
+        blockedSites.take(5)
+    }
+
+    SproutSectionCard(
+        modifier = modifier,
+        contentPadding = PaddingValues(vertical = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Blocked sites",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = "Recent blocks in the last 24 hours",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(
+                onClick = onClear,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Clear", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        visibleEntries.forEachIndexed { index, entry ->
+            if (index > 0) {
+                SproutRowDivider()
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SproutIconBadge(
+                    iconRes = R.drawable.ic_globe,
+                    contentDescription = null,
+                    tone = StatusTone.Warning,
+                    size = 36.dp,
+                    iconSize = 18.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = entry.displayDomain,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${BlockedSiteTracker.formatReasonLabel(entry.reason)} · ${formatRelativeTime(entry.lastBlockedAtMs, nowMs)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                SproutStatusPill(
+                    text = if (entry.hitCount > 1) "${entry.hitCount}×" else "Blocked",
+                    tone = StatusTone.Warning
+                )
+            }
+        }
+
+        if (blockedSites.size > 5) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 4.dp)
+            ) {
+                Text(
+                    text = if (expanded) "Show fewer" else "Show all (${blockedSites.size})",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+        }
+    }
+}
+
+private fun formatRelativeTime(timestampMs: Long, nowMs: Long): String {
+    val diffMs = (nowMs - timestampMs).coerceAtLeast(0L)
+    if (diffMs < 60_000L) return "Just now"
+    val mins = diffMs / 60_000L
+    if (mins < 60L) return "${mins}m ago"
+    val hours = mins / 60L
+    return "${hours}h ago"
 }
 
 private fun formatUsageDuration(totalSeconds: Int): String {

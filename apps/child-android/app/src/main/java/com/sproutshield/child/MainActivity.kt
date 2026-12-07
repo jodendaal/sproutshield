@@ -25,6 +25,7 @@ import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.SproutAccessibilityService
 import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
+import com.sproutshield.child.service.dns.BlockedSiteTracker
 import com.sproutshield.child.ui.home.HomeScreen
 import com.sproutshield.child.ui.pairing.PairingScreen
 import com.sproutshield.child.ui.pairing.PairingViewModel
@@ -94,6 +95,7 @@ class MainActivity : ComponentActivity() {
                         onSignOut = {
                             SproutVpnService.stop(this)
                             PolicyCache.reset()
+                            BlockedSiteTracker.getInstance(this).clear()
                             InteractiveFeedback.setEnabled(this, false)
                             secureStorage.clear()
                             recreate()
