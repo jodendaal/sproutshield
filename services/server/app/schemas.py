@@ -46,6 +46,7 @@ class DeviceOut(BaseModel):
     created_at: datetime
     is_paired: bool = False
     last_check_in: datetime | None = None
+    protection_status: dict[str, Any] | None = None
 
     class Config:
         from_attributes = True
@@ -88,6 +89,32 @@ class MlSettings(BaseModel):
     ml_model: Literal["standard", "keeper_v1"] = "keeper_v1"
 
 
+class WebFilteringSettings(BaseModel):
+    enabled: bool = True
+    dns_profile: Literal["off", "malware", "family", "clean"] = "family"
+    blocked_categories: list[str] = Field(default_factory=lambda: ["adult", "malware_phishing", "gambling"])
+    safesearch_enabled: bool = True
+    youtube_restricted_mode: Literal["off", "moderate", "strict"] = "off"
+    block_doh_bypass: bool = True
+    friendly_block_alerts: bool = True
+
+
+class ProtectionStatus(BaseModel):
+    web_shield: Literal["active", "off", "error", "unknown"] = "unknown"
+    accessibility: Literal["active", "off", "unknown"] = "unknown"
+    private_dns_conflict: bool = False
+    private_dns_mode: str | None = None
+    always_on_vpn: bool = False
+    browser_doh_locked: bool = False
+    nrpt_active: bool = False
+    parent_pin_set: bool = False
+    updated_at: str | None = None
+
+
+class CheckInPayload(BaseModel):
+    protection_status: ProtectionStatus | None = None
+
+
 class DeviceTriageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=6000)
     source: str = Field(..., min_length=1, max_length=200)
@@ -116,6 +143,7 @@ class Policy(BaseModel):
     time_rules: list[dict[str, Any]] = []
     location_rules: list[dict[str, Any]] = []
     ml_settings: MlSettings = MlSettings()
+    web_filtering: WebFilteringSettings = WebFilteringSettings()
 
 
 class AlertPayload(BaseModel):

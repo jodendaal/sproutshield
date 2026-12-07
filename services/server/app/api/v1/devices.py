@@ -2,7 +2,7 @@ import re
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -12,15 +12,18 @@ from app.core.geoip import geoip_service
 from app.core.notifications import AlertNotification, notification_service
 from app.core.security import create_access_token, get_password_hash
 from app.crud import get_family, update_device_child
-from app.db.models import Device, User, utc_now
+from app.db.models import Device, FamilyMember, User, utc_now
+from app.db.models import Policy as PolicyModel
 from app.schemas import (
     AlertPayload,
     AppUsageAggregate,
     AppUsagePayload,
+    CheckInPayload,
     DeviceTriageRequest,
     DeviceTriageResponse,
     MlSettings,
     Policy,
+    WebFilteringSettings,
 )
 from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
 
@@ -42,6 +45,126 @@ def _derive_typed_rules(rules: list[dict]) -> tuple[list[dict], list[dict]]:
         elif rule.get("type") == "web":
             web_rules.append({"host": target, "action": action, "details": details})
     return app_rules, web_rules
+
+
+def _merge_typed_rules(
+    rules: list[dict] | None,
+    explicit_app_rules: list[dict] | None,
+    explicit_web_rules: list[dict] | None,
+) -> tuple[list[dict], list[dict]]:
+    """Merge explicit typed rules with rules derived from flat `rules`, deduplicating."""
+    derived_app, derived_web = _derive_typed_rules(rules or [])
+
+    merged_app: list[dict] = []
+    seen_app: set[tuple[str, str]] = set()
+    for rule in (explicit_app_rules or []) + derived_app:
+        key_name = str(rule.get("executable") or rule.get("name") or rule.get("target") or "").strip().lower()
+        key_action = str(rule.get("action") or "block").strip().lower()
+        key = (key_name, key_action)
+        if key_name and key in seen_app:
+            continue
+        if key_name:
+            seen_app.add(key)
+        merged_app.append(rule)
+
+    merged_web: list[dict] = []
+    seen_web: set[tuple[str, str]] = set()
+    for rule in (explicit_web_rules or []) + derived_web:
+        key_host = str(rule.get("host") or rule.get("target") or rule.get("category") or "").strip().lower()
+        key_action = str(rule.get("action") or "block").strip().lower()
+        key = (key_host, key_action)
+        if key_host and key in seen_web:
+            continue
+        if key_host:
+            seen_web.add(key)
+        merged_web.append(rule)
+
+    return merged_app, merged_web
+
+
+def default_settings_for_role(role: str | None) -> tuple[WebFilteringSettings, MlSettings]:
+    """Return initial zero-config web filtering and ML defaults for a family role."""
+    normalized = (role or "child").strip().lower()
+    if normalized == "elder":
+        return (
+            WebFilteringSettings(
+                enabled=True,
+                dns_profile="malware",
+                blocked_categories=["malware_phishing"],
+                safesearch_enabled=False,
+                youtube_restricted_mode="off",
+                block_doh_bypass=True,
+                friendly_block_alerts=True,
+            ),
+            MlSettings(show_scam_warning_banner=True),
+        )
+    return (
+        WebFilteringSettings(
+            enabled=True,
+            dns_profile="family",
+            blocked_categories=["adult", "malware_phishing", "gambling"],
+            safesearch_enabled=True,
+            youtube_restricted_mode="off",
+            block_doh_bypass=True,
+            friendly_block_alerts=True,
+        ),
+        MlSettings(),
+    )
+
+
+def _member_role_for_device(db: Session, device: Device) -> str | None:
+    if not device.child_user_id:
+        return None
+    member = (
+        db.query(FamilyMember)
+        .filter(FamilyMember.family_id == device.family_id, FamilyMember.user_id == device.child_user_id)
+        .first()
+    )
+    return member.role if member else None
+
+
+def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
+    role = _member_role_for_device(db, device)
+    wf_defaults, ml_defaults = default_settings_for_role(role)
+    policy = device.policy
+    if policy is None:
+        policy = PolicyModel(
+            device_id=device.id,
+            version=1,
+            rules=[],
+            app_rules=[],
+            web_rules=[],
+            time_rules=[],
+            location_rules=[],
+            ml_settings=ml_defaults.model_dump(),
+            web_filtering=wf_defaults.model_dump(),
+        )
+        db.add(policy)
+        db.flush()
+    elif policy.version == 1 and not policy.rules and not policy.app_rules and not policy.web_rules:
+        policy.ml_settings = ml_defaults.model_dump()
+        policy.web_filtering = wf_defaults.model_dump()
+    return policy
+
+
+def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
+    policy = device.policy
+    if not policy:
+        role = _member_role_for_device(db, device) if db is not None else None
+        wf_defaults, ml_defaults = default_settings_for_role(role)
+        return Policy(version=1, ml_settings=ml_defaults, web_filtering=wf_defaults)
+
+    app_rules, web_rules = _merge_typed_rules(policy.rules, policy.app_rules, policy.web_rules)
+    return Policy(
+        version=policy.version,
+        rules=policy.rules or [],
+        app_rules=app_rules,
+        web_rules=web_rules,
+        time_rules=policy.time_rules or [],
+        location_rules=policy.location_rules or [],
+        ml_settings=MlSettings(**(policy.ml_settings or {})),
+        web_filtering=WebFilteringSettings(**(policy.web_filtering or {})),
+    )
 
 
 class PairingCodeRequest(BaseModel):
@@ -107,6 +230,8 @@ def generate_pairing_code(
         pairing_code_expires_at=expires_at,
     )
     db.add(device)
+    db.flush()
+    _ensure_role_default_policy(db, device)
     db.commit()
 
     return {"pairing_code": code, "name": device.name, "expires_at": expires_at}
@@ -133,6 +258,7 @@ def pair_device(payload: PairDeviceRequest, db: Session = Depends(get_db)):
         extra_claims={"family_id": device.family_id, "device": True},
     )
     device.access_token_hash = get_password_hash(access_token)
+    _ensure_role_default_policy(db, device)
 
     db.commit()
     db.refresh(device)
@@ -186,26 +312,10 @@ def update_location(
 
 
 @router.get("/{device_id}/policy", response_model=Policy)
-def get_policy(device_id: str, device: Device = Depends(get_current_device)):
+def get_policy(device_id: str, device: Device = Depends(get_current_device), db: Session = Depends(get_db)):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    policy = device.policy
-    if not policy:
-        return Policy(version=1)
-
-    derived_app_rules, derived_web_rules = _derive_typed_rules(policy.rules or [])
-    app_rules = (policy.app_rules or []) + derived_app_rules
-    web_rules = (policy.web_rules or []) + derived_web_rules
-
-    return Policy(
-        version=policy.version,
-        rules=policy.rules or [],
-        app_rules=app_rules,
-        web_rules=web_rules,
-        time_rules=policy.time_rules or [],
-        location_rules=policy.location_rules or [],
-        ml_settings=MlSettings(**(policy.ml_settings or {})),
-    )
+    return _serialize_policy(device, db)
 
 
 @router.get("/{device_id}/policy/parent", response_model=Policy)
@@ -225,23 +335,7 @@ def get_policy_as_parent(
     if current_user.id not in member_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
-    policy = device.policy
-    if not policy:
-        return Policy(version=1)
-
-    derived_app_rules, derived_web_rules = _derive_typed_rules(policy.rules or [])
-    app_rules = (policy.app_rules or []) + derived_app_rules
-    web_rules = (policy.web_rules or []) + derived_web_rules
-
-    return Policy(
-        version=policy.version,
-        rules=policy.rules or [],
-        app_rules=app_rules,
-        web_rules=web_rules,
-        time_rules=policy.time_rules or [],
-        location_rules=policy.location_rules or [],
-        ml_settings=MlSettings(**(policy.ml_settings or {})),
-    )
+    return _serialize_policy(device, db)
 
 
 @router.put("/{device_id}/policy")
@@ -262,8 +356,6 @@ def update_policy(
     if current_user.id not in member_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
-    from app.db.models import Policy as PolicyModel
-
     policy = device.policy
     if not policy:
         policy = PolicyModel(device_id=device.id, version=1)
@@ -275,12 +367,13 @@ def update_policy(
         {"type": rule.type, "action": rule.action, "target": rule.target, "details": rule.details}
         for rule in payload.rules
     ]
-    derived_app_rules, derived_web_rules = _derive_typed_rules(policy.rules)
-    policy.app_rules = (payload.app_rules or []) + derived_app_rules
-    policy.web_rules = (payload.web_rules or []) + derived_web_rules
+    merged_app_rules, merged_web_rules = _merge_typed_rules(policy.rules, payload.app_rules, payload.web_rules)
+    policy.app_rules = merged_app_rules
+    policy.web_rules = merged_web_rules
     policy.time_rules = payload.time_rules or []
     policy.location_rules = payload.location_rules or []
     policy.ml_settings = payload.ml_settings.model_dump() if payload.ml_settings else {}
+    policy.web_filtering = payload.web_filtering.model_dump() if payload.web_filtering else {}
 
     db.commit()
     return {"version": policy.version}
@@ -452,6 +545,7 @@ async def triage_device_content(
 def check_in(
     device_id: str,
     request: Request,
+    payload: CheckInPayload | None = Body(default=None),
     device: Device = Depends(get_current_device),
     db: Session = Depends(get_db),
 ):
@@ -463,6 +557,11 @@ def check_in(
     reported_version = (request.headers.get("X-SproutShield-Version") or "").strip().lstrip("vV")
     if reported_version:
         device.app_version = reported_version[:32]
+
+    if payload and payload.protection_status is not None:
+        status_data = payload.protection_status.model_dump()
+        status_data["updated_at"] = now.isoformat()
+        device.protection_status = status_data
 
     latest = device.locations[-1] if device.locations else None
     has_recent_location = (
@@ -636,10 +735,12 @@ def assign_child_to_device(
 
     if payload.child_user_id:
         child_member = next(
-            (m for m in family.members if m.user_id == payload.child_user_id and m.role == "child"), None
+            (m for m in family.members if m.user_id == payload.child_user_id and m.role != "parent"), None
         )
         if not child_member:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Child is not a member of this family")
 
     update_device_child(db, device, payload.child_user_id)
+    _ensure_role_default_policy(db, device)
+    db.commit()
     return {"id": device.id, "child_user_id": device.child_user_id}

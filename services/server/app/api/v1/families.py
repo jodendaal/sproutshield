@@ -82,6 +82,7 @@ def get_family_details(
                 "child_user_id": d.child_user_id,
                 "is_paired": bool(d.access_token_hash),
                 "last_check_in": d.last_check_in.isoformat() if d.last_check_in else None,
+                "protection_status": d.protection_status,
                 "last_location": _last_location(d),
             }
             for d in family.devices

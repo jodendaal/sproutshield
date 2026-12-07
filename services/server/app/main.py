@@ -85,9 +85,16 @@ def _ensure_alert_columns() -> None:
                 conn.execute(text("ALTER TABLE alerts ADD COLUMN app_name VARCHAR"))
     if "devices" in tables:
         existing = {col["name"] for col in inspector.get_columns("devices")}
-        if "app_version" not in existing:
-            with engine.begin() as conn:
+        with engine.begin() as conn:
+            if "app_version" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN app_version VARCHAR"))
+            if "protection_status" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN protection_status JSON"))
+    if "policies" in tables:
+        existing = {col["name"] for col in inspector.get_columns("policies")}
+        if "web_filtering" not in existing:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE policies ADD COLUMN web_filtering JSON"))
 
 
 # ---------------------------------------------------------------------------

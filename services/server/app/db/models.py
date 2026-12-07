@@ -79,6 +79,7 @@ class Device(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
     last_check_in = Column(DateTime, nullable=True)
+    protection_status = Column(JSON, nullable=True, default=None)
 
     family = relationship("Family", back_populates="devices")
     policy = relationship("Policy", back_populates="device", uselist=False, cascade="all, delete-orphan")
@@ -99,6 +100,7 @@ class Policy(Base):
     time_rules = Column(JSON, default=list, nullable=False)
     location_rules = Column(JSON, default=list, nullable=False)
     ml_settings = Column(JSON, default=dict, nullable=False)
+    web_filtering = Column(JSON, nullable=True, default=dict)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     device = relationship("Device", back_populates="policy")
