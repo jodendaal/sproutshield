@@ -10,7 +10,6 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-
 revision: str = '0001'
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
@@ -77,7 +76,9 @@ def upgrade() -> None:
     sa.Column('user_agent', sa.String(), nullable=True),
     sa.Column('created_at', sa.DateTime(), nullable=False),
     sa.Column('updated_at', sa.DateTime(), nullable=False),
-    sa.ForeignKeyConstraint(['user_id'], ['users.id'], name=op.f('fk_push_subscriptions_user_id_users'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(
+        ['user_id'], ['users.id'], name=op.f('fk_push_subscriptions_user_id_users'), ondelete='CASCADE'
+    ),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_push_subscriptions'))
     )
     with op.batch_alter_table('push_subscriptions', schema=None) as batch_op:
@@ -110,7 +111,12 @@ def upgrade() -> None:
     sa.Column('policy_profile_id', sa.String(), nullable=True),
     sa.ForeignKeyConstraint(['child_user_id'], ['users.id'], name=op.f('fk_devices_child_user_id_users')),
     sa.ForeignKeyConstraint(['family_id'], ['families.id'], name=op.f('fk_devices_family_id_families')),
-    sa.ForeignKeyConstraint(['policy_profile_id'], ['policy_profiles.id'], name=op.f('fk_devices_policy_profile_id_policy_profiles'), ondelete='SET NULL'),
+    sa.ForeignKeyConstraint(
+        ['policy_profile_id'],
+        ['policy_profiles.id'],
+        name=op.f('fk_devices_policy_profile_id_policy_profiles'),
+        ondelete='SET NULL',
+    ),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_devices'))
     )
     with op.batch_alter_table('devices', schema=None) as batch_op:

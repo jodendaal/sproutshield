@@ -7,3 +7,6 @@ ignore = ["B008"]
 
 [lint.pydocstyle]
 convention = "google"
+
+[lint.isort]
+known-third-party = ["alembic"]
