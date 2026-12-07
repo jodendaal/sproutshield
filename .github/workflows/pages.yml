@@ -27,5 +27,6 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./website
+          cname: sproutshield.org
           force_orphan: true
           commit_message: "Deploy GitHub Pages from main"
