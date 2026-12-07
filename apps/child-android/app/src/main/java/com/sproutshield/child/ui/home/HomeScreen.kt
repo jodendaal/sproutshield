@@ -275,7 +275,7 @@ fun HomeScreen(
         scope.launch {
             try {
                 AppUpdater.downloadAndLaunchInstaller(context, manifest)
-                    .onSuccess { updateStatus = "Installer opened." }
+                    .onSuccess { updateStatus = "Installing update... Follow the prompt if shown." }
                     .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
             } finally {
                 isUpdating = false
