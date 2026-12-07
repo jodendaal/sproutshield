@@ -428,6 +428,7 @@ public sealed class PairingViewModel : INotifyPropertyChanged
         try
         {
             await _credentialStore.ClearAsync();
+            SproutShield.ChildWindows.Core.Enforcement.WebFiltering.BlockedSiteTracker.ClearSharedStore();
             IsPaired = false;
             PairedDeviceId = string.Empty;
             StatusMessage = "Unpaired. Local credentials removed.";

@@ -12,8 +12,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -37,89 +35,132 @@
             <Button x:Name="WeekButton" Content="Last 7 days" Padding="14,6" FontWeight="SemiBold" Cursor="Hand" Click="WeekButton_Click" />
         </StackPanel>
 
-        <!-- Summary card -->
-        <Border Grid.Row="2" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <TextBlock Text="Total screen time" FontSize="12" Foreground="#6B7280" />
-                    <TextBlock x:Name="TotalTimeText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#0F766E" Margin="0,2,0,0" />
-                </StackPanel>
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Apps used" FontSize="12" Foreground="#6B7280" />
-                    <TextBlock x:Name="AppsCountText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,0" />
-                </StackPanel>
-            </Grid>
-        </Border>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,10,0">
+                <!-- Summary card -->
+                <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="Total screen time" FontSize="12" Foreground="#6B7280" />
+                            <TextBlock x:Name="TotalTimeText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#0F766E" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Apps used" FontSize="12" Foreground="#6B7280" />
+                            <TextBlock x:Name="AppsCountText" Text="—" FontSize="22" FontWeight="Bold" Foreground="#111827" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
 
-        <!-- Time by category card (donut chart + legend) -->
-        <Border x:Name="CategoryCard" Grid.Row="3" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12" Visibility="Collapsed">
-            <StackPanel>
-                <TextBlock Text="Time by category" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,10" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Canvas x:Name="CategoryPieCanvas" Grid.Column="0" Width="136" Height="136" Margin="4,0,20,0" VerticalAlignment="Center" />
-                    <ItemsControl x:Name="CategoryLegendItems" Grid.Column="1" VerticalAlignment="Center">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="0,0,0,7">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding ColorBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="2" Text="{Binding FormattedDuration}" FontSize="12.5" Foreground="#374151" VerticalAlignment="Center" Margin="10,0,8,0" />
-                                    <TextBlock Grid.Column="3" Text="{Binding FormattedPercent}" FontSize="12" Foreground="#6B7280" VerticalAlignment="Center" Width="38" TextAlignment="Right" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Grid>
-            </StackPanel>
-        </Border>
+                <!-- Time by category card (donut chart + legend) -->
+                <Border x:Name="CategoryCard" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="Time by category" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" Margin="0,0,0,10" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Canvas x:Name="CategoryPieCanvas" Grid.Column="0" Width="136" Height="136" Margin="4,0,20,0" VerticalAlignment="Center" />
+                            <ItemsControl x:Name="CategoryLegendItems" Grid.Column="1" VerticalAlignment="Center">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Ellipse Grid.Column="0" Width="10" Height="10" Fill="{Binding ColorBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="#111827" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Text="{Binding FormattedDuration}" FontSize="12.5" Foreground="#374151" VerticalAlignment="Center" Margin="10,0,8,0" />
+                                            <TextBlock Grid.Column="3" Text="{Binding FormattedPercent}" FontSize="12" Foreground="#6B7280" VerticalAlignment="Center" Width="38" TextAlignment="Right" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
-        <!-- App list card -->
-        <Border Grid.Row="4" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14">
-            <Grid>
-                <TextBlock x:Name="EmptyStateText" Text="Loading activity..." Foreground="#6B7280" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
-                <ScrollViewer x:Name="UsageScrollViewer" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                    <ItemsControl x:Name="UsageItemsControl" Padding="0,0,14,0">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,0,12">
-                                    <Grid Margin="0,0,0,4">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" Foreground="#111827" TextTrimming="CharacterEllipsis" />
-                                            <Border Background="#F1F5F9" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Category}" FontSize="11" Foreground="#475569" />
+                <!-- App list card -->
+                <Border Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="EmptyStateText" Text="Loading activity..." Foreground="#6B7280" FontSize="13" HorizontalAlignment="Center" Margin="0,12" TextWrapping="Wrap" TextAlignment="Center" />
+                        <ItemsControl x:Name="UsageItemsControl" Visibility="Collapsed">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,12">
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" Foreground="#111827" TextTrimming="CharacterEllipsis" />
+                                                <Border Background="#F1F5F9" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Category}" FontSize="11" Foreground="#475569" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding FormattedDuration}" FontSize="13" Foreground="#374151" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <ProgressBar Value="{Binding Percentage}" Minimum="0" Maximum="100" Height="7" Foreground="{Binding BarBrush}" Background="#E5E7EB" BorderThickness="0" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Recently blocked websites card (visible when blocks exist) -->
+                <Border x:Name="BlockedSitesCard" Background="White" BorderBrush="#E5E7EB" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,4" Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Blocked sites" FontSize="13.5" FontWeight="SemiBold" Foreground="#111827" />
+                                <TextBlock Text="Recent blocks in the last 24 hours" FontSize="11.5" Foreground="#6B7280" Margin="0,1,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Clear" VerticalAlignment="Center" Padding="10,4" Background="Transparent" BorderThickness="0" Foreground="#0F766E" FontWeight="SemiBold" Cursor="Hand" Click="ClearBlockedSitesButton_Click" />
+                        </Grid>
+
+                        <ItemsControl x:Name="BlockedSitesItemsControl">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="0,8,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding DisplayDomain}" FontSize="13" FontWeight="SemiBold" Foreground="#111827" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DetailLine}" FontSize="11.5" Foreground="#6B7280" Margin="0,1,0,0" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Border Grid.Column="1" Background="#FEF3C7" CornerRadius="999" Padding="9,3" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <TextBlock Text="{Binding BadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="#92400E" />
                                             </Border>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="{Binding FormattedDuration}" FontSize="13" Foreground="#374151" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                    </Grid>
-                                    <ProgressBar Value="{Binding Percentage}" Minimum="0" Maximum="100" Height="7" Foreground="{Binding BarBrush}" Background="#E5E7EB" BorderThickness="0" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Grid>
-        </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button x:Name="ToggleBlockedExpandButton" Content="Show all" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,6,0,0" Padding="10,4" Background="Transparent" BorderThickness="0" Foreground="#0F766E" FontWeight="SemiBold" Cursor="Hand" Click="ToggleBlockedExpandButton_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- Footer: app version, refresh status and Parent settings button -->
-        <Grid Grid.Row="5" Margin="0,12,0,0">
+        <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

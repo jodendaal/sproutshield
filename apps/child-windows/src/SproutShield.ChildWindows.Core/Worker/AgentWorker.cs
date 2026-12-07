@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Enforcement;
 using SproutShield.ChildWindows.Core.Location;
 using SproutShield.ChildWindows.Core.ML;
@@ -84,6 +85,7 @@ public sealed class AgentWorker : BackgroundService
     public Task UnpairAsync(CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Unpairing device and clearing local credentials.");
+        BlockedSiteTracker.ClearSharedStore();
         return _credentialStore.ClearAsync(cancellationToken);
     }
 

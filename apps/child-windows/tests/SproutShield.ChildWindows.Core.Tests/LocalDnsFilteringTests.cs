@@ -5,9 +5,11 @@ using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Reporting;
 
 namespace SproutShield.ChildWindows.Core.Tests;
 
@@ -243,5 +245,125 @@ public class LocalDnsFilteringTests
         Assert.NotNull(payload);
         Assert.Equal("bbc.co.uk", payload!.Domain);
         Assert.Equal("blocked_domain:bbc.co.uk", payload.Reason);
+    }
+
+    private sealed class RecordingAlertReporter : IAlertReporter
+    {
+        public List<AlertPayload> Alerts { get; } = new();
+
+        public Task<AlertResponse?> ReportAsync(AlertPayload alert, CancellationToken cancellationToken = default)
+        {
+            Alerts.Add(alert);
+            return Task.FromResult<AlertResponse?>(new AlertResponse { Received = true });
+        }
+
+        public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    private sealed class InMemoryBlockedSiteStore : IBlockedSiteStore
+    {
+        public BlockedSiteSnapshot Snapshot { get; set; } = new(0, new List<BlockedSiteEntry>());
+        public BlockedSiteSnapshot Load() => Snapshot;
+        public void Save(BlockedSiteSnapshot snapshot) => Snapshot = snapshot;
+    }
+
+    [Fact]
+    public void BlockedSiteTracker_Collapses_Subdomains_And_Companion_Cdns()
+    {
+        var now = 1_000_000L;
+        var store = new InMemoryBlockedSiteStore();
+        var tracker = new BlockedSiteTracker(store, () => now);
+
+        Assert.Null(tracker.Record("use-application-dns.net", "doh_bypass_guard"));
+
+        tracker.Record("facebook.com", "category:social_media");
+        now += 1000;
+        tracker.Record("web.facebook.com", "category:social_media");
+        now += 1000;
+        tracker.Record("chat-e2ee-mini.facebook.com", "category:social_media");
+        now += 1000;
+        tracker.Record("sonar6.xy.fbcdn.net", "category:social_media");
+        now += 1000;
+        tracker.Record("scontent-lhr8-1.cdninstagram.com", "category:social_media");
+
+        var entries = tracker.GetEntries();
+        Assert.Equal(2, entries.Count);
+        Assert.Equal("instagram.com", entries[0].DisplayDomain);
+        Assert.Equal(1, entries[0].HitCount);
+        Assert.Equal("facebook.com", entries[1].DisplayDomain);
+        Assert.Equal(4, entries[1].HitCount);
+
+        tracker.Clear();
+        Assert.Empty(tracker.GetEntries());
+    }
+
+    [Fact]
+    public async Task LocalDnsProxyWebBlocker_Reports_To_ParentPortal_When_Popups_Disabled_And_Deduplicates_Toasts()
+    {
+        var upstream = new FakeUpstreamResolver();
+        var reporter = new RecordingAlertReporter();
+        var tracker = new BlockedSiteTracker(new InMemoryBlockedSiteStore());
+        var sentToasts = new List<(string Domain, string Reason)>();
+
+        using var blocker = new LocalDnsProxyWebBlocker(
+            upstream,
+            NullLogger<LocalDnsProxyWebBlocker>.Instance,
+            reporter,
+            tracker,
+            (domain, reason, _) =>
+            {
+                sentToasts.Add((domain, reason));
+                return Task.CompletedTask;
+            });
+
+        // 1. FriendlyBlockAlerts = false: NO popup toast, still logs to BlockedSiteTracker + Parent Portal once for facebook group.
+        var silentPolicy = new Policy
+        {
+            Version = 4,
+            WebFiltering = new WebFilteringSettings
+            {
+                Enabled = true,
+                BlockedCategories = new() { "social_media" },
+                FriendlyBlockAlerts = false,
+            },
+        };
+        blocker.GetType()
+            .GetField("_evaluator", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(blocker, DnsPolicyEvaluator.Compile(silentPolicy));
+
+        await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("web.facebook.com", DnsWireCodec.TypeA));
+        await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("chat-e2ee-mini.facebook.com", DnsWireCodec.TypeA));
+        await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("sonar6.xy.fbcdn.net", DnsWireCodec.TypeA));
+
+        Assert.Empty(sentToasts);
+        var silentEntries = tracker.GetEntries();
+        Assert.Single(silentEntries);
+        Assert.Equal("facebook.com", silentEntries[0].DisplayDomain);
+        Assert.Equal(3, silentEntries[0].HitCount);
+        Assert.Single(reporter.Alerts);
+        Assert.Equal("web_blocked", reporter.Alerts[0].Category);
+        Assert.Equal("Blocked access to facebook.com", reporter.Alerts[0].Summary);
+
+        // 2. FriendlyBlockAlerts = true: sends ONE deduplicated toast for instagram group without re-spamming.
+        var popupPolicy = new Policy
+        {
+            Version = 5,
+            WebFiltering = new WebFilteringSettings
+            {
+                Enabled = true,
+                BlockedCategories = new() { "social_media" },
+                FriendlyBlockAlerts = true,
+            },
+        };
+        blocker.GetType()
+            .GetField("_evaluator", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(blocker, DnsPolicyEvaluator.Compile(popupPolicy));
+
+        await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("www.instagram.com", DnsWireCodec.TypeA));
+        await blocker.HandleDnsPacketAsync(DnsWireCodec.BuildEncodedQuery("scontent.cdninstagram.com", DnsWireCodec.TypeA));
+
+        Assert.Single(sentToasts);
+        Assert.Equal("instagram.com", sentToasts[0].Domain);
+        Assert.Equal(2, reporter.Alerts.Count);
     }
 }
