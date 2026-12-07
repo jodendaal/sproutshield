@@ -128,6 +128,10 @@ def _ensure_alert_columns() -> None:
     if "policies" in tables:
         existing = {col["name"] for col in inspector.get_columns("policies")}
         with engine.begin() as conn:
+            if "location_rules" not in existing:
+                conn.execute(text("ALTER TABLE policies ADD COLUMN location_rules JSON"))
+            if "ml_settings" not in existing:
+                conn.execute(text("ALTER TABLE policies ADD COLUMN ml_settings JSON"))
             if "web_filtering" not in existing:
                 conn.execute(text("ALTER TABLE policies ADD COLUMN web_filtering JSON"))
             if "screen_time" not in existing:
