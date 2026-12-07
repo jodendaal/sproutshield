@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-ARG VERSION=0.1.86
+ARG VERSION=0.1.87
 RUN echo "$VERSION" > /app/VERSION
 
 # Install system dependencies
