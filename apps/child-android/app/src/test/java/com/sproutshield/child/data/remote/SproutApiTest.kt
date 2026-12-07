@@ -1,10 +1,13 @@
 package com.sproutshield.child.data.remote
 
+import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.data.remote.api.SproutApi
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
+import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -155,5 +158,33 @@ class SproutApiTest {
 
         assertTrue(response.isSuccessful)
         assertEquals(true, response.body()?.received)
+    }
+
+    @Test
+    fun `version header interceptor attaches current version on checkIn`() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"received": true}""")
+        )
+
+        val versionedApi = Retrofit.Builder()
+            .baseUrl(server.url("/api/v1/"))
+            .client(
+                OkHttpClient.Builder()
+                    .addInterceptor(ChildRepository.versionHeaderInterceptor())
+                    .build()
+            )
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(SproutApi::class.java)
+
+        val response = versionedApi.checkIn("dev-123", "Bearer token-abc")
+        assertTrue(response.isSuccessful)
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/api/v1/devices/dev-123/check-in", request.path)
+        assertEquals(BuildConfig.VERSION_NAME, request.getHeader("X-SproutShield-Version"))
     }
 }

@@ -28,6 +28,9 @@ class SproutApplication : Application() {
         connectivityManager?.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 AlertReporter.getInstance(this@SproutApplication).flush()
+                if (SecureStorage.getInstance(this@SproutApplication).isPaired) {
+                    SproutWorker.enqueueVersionCheckInIfNeeded(this@SproutApplication)
+                }
             }
         })
     }
