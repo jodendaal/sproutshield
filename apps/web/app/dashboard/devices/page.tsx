@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw } from "lucide-react";
+import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw, MoreHorizontal } from "lucide-react";
 import { api, Family, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
@@ -140,6 +140,51 @@ export default function DevicesPage() {
   const [error, setError] = useState("");
   const [isPairModalOpen, setIsPairModalOpen] = useState(false);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<{
+    deviceId: string;
+    top: number;
+    right: number;
+    openUp: boolean;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    function handlePointerDown(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest("[data-device-menu-trigger='true']")) return;
+      setOpenMenu(null);
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpenMenu(null);
+    }
+    function handleViewportChange() {
+      setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("scroll", handleViewportChange, true);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("scroll", handleViewportChange, true);
+    };
+  }, [openMenu]);
+
+  function toggleDeviceMenu(deviceId: string, button: HTMLButtonElement) {
+    if (openMenu?.deviceId === deviceId) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const right = Math.max(12, window.innerWidth - rect.right);
+    const openUp = window.innerHeight - rect.bottom < 195;
+    const top = openUp ? rect.top - 6 : rect.bottom + 6;
+    setOpenMenu({ deviceId, top, right, openUp });
+  }
 
   async function refreshFamilyAndProfiles(familyId: string) {
     const [data, loadedProfiles] = await Promise.all([
@@ -310,7 +355,7 @@ export default function DevicesPage() {
         ) : (
           <>
             <div className="desktop-only" style={{ overflowX: "auto" }}>
-              <table className="table" style={{ width: "100%", fontSize: "0.9rem" }}>
+              <table className="table devices-table" style={{ width: "100%", fontSize: "0.9rem" }}>
                 <thead>
                   <tr>
                     <th>Device</th>
@@ -319,208 +364,186 @@ export default function DevicesPage() {
                     <th>Protection</th>
                     <th style={{ whiteSpace: "nowrap" }}>Last seen</th>
                     <th>Location</th>
-                    <th style={{ textAlign: "right" }}>Actions</th>
+                    <th style={{ width: 48, textAlign: "right" }}>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {family.devices.map((device) => (
-                    <tr key={device.id}>
-                      <td>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                          <span
-                            style={{
-                              display: "inline-block",
-                              width: 8,
-                              height: 8,
-                              flexShrink: 0,
-                              borderRadius: "50%",
-                              background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
-                            }}
-                            title={isDeviceOnline(device.last_check_in) ? "Online" : "Offline"}
-                          />
-                          <strong>{device.name}</strong>
-                        </div>
-                      </td>
-                      <td>
-                        <select
-                          aria-label={`Assign ${device.name} to person`}
-                          className="input"
-                          value={device.child_user_id || ""}
-                          onChange={(e) => assignDevice(device.id, e.target.value)}
-                          style={{ width: "auto", minWidth: 96, padding: "0.25rem 0.45rem", fontSize: "0.84rem" }}
-                        >
-                          <option value="">Unassigned</option>
-                          {children.map((child) => (
-                            <option key={child.user_id} value={child.user_id}>
-                              {child.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        {renderPlatformSummary(device.platform, device.app_version, latestUpdates)}
-                      </td>
-                      <td>
-                        {renderDeviceStatus(
-                          device.id,
-                          device.platform,
-                          device.is_paired,
-                          device.protection_status,
-                          device.policy_profile_name
-                        )}
-                      </td>
-                      <td style={{ whiteSpace: "nowrap" }}>{device.last_check_in ? formatRelative(device.last_check_in) : "—"}</td>
-                      <td style={{ whiteSpace: "nowrap" }}>
-                        {device.last_location ? (
-                          <div>
+                  {family.devices.map((device) => {
+                    const online = isDeviceOnline(device.last_check_in);
+                    const isMenuOpen = openMenu?.deviceId === device.id;
+                    return (
+                      <tr key={device.id}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+                            <span
+                              style={{
+                                display: "inline-block",
+                                width: 8,
+                                height: 8,
+                                flexShrink: 0,
+                                borderRadius: "50%",
+                                background: online ? "#16a34a" : "#9ca3af",
+                                boxShadow: online ? "0 0 0 3px rgba(22, 163, 74, 0.16)" : undefined,
+                              }}
+                              title={online ? "Online" : "Offline"}
+                            />
                             <Link
-                              href="/dashboard/location"
-                              title={`Coordinates: ${device.last_location.latitude.toFixed(4)}, ${device.last_location.longitude.toFixed(4)}`}
-                              style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontSize: "0.84rem", fontWeight: 500 }}
+                              href={`/dashboard/devices/${device.id}/policy`}
+                              style={{ color: "var(--text)", fontWeight: 600 }}
                             >
-                              <MapPin size={13} />
-                              View map
+                              {device.name}
                             </Link>
-                            <div>
-                              <small style={{ color: "var(--muted)" }}>{formatRelative(device.last_location.updated_at)}</small>
-                            </div>
                           </div>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", gap: "0.3rem", alignItems: "center" }}>
-                          <Link
-                            href={`/dashboard/devices/${device.id}/policy`}
-                            className="button secondary"
-                            style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
+                        </td>
+                        <td>
+                          <select
+                            aria-label={`Assign ${device.name} to person`}
+                            className="input"
+                            value={device.child_user_id || ""}
+                            onChange={(e) => assignDevice(device.id, e.target.value)}
+                            style={{
+                              width: "auto",
+                              minWidth: 110,
+                              maxWidth: 155,
+                              padding: "0.3rem 0.55rem",
+                              fontSize: "0.84rem",
+                              borderRadius: 8,
+                              backgroundColor: "#f8fafc",
+                            }}
                           >
-                            <Settings size={13} />
-                            Rules
-                          </Link>
-                          <Link
-                            href={`/dashboard/devices/${device.id}/usage`}
-                            className="button secondary"
-                            style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
-                          >
-                            <BarChart3 size={13} />
-                            Usage
-                          </Link>
+                            <option value="">Unassigned</option>
+                            {children.map((child) => (
+                              <option key={child.user_id} value={child.user_id}>
+                                {child.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          {renderPlatformSummary(device.platform, device.app_version, latestUpdates)}
+                        </td>
+                        <td>
+                          {renderDeviceStatus(
+                            device.id,
+                            device.platform,
+                            device.is_paired,
+                            device.protection_status,
+                            device.policy_profile_name
+                          )}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap", color: "var(--muted)", fontSize: "0.86rem" }}>
+                          {device.last_check_in ? formatRelative(device.last_check_in) : "—"}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {device.last_location ? (
+                            <div>
+                              <Link
+                                href="/dashboard/location"
+                                title={`Coordinates: ${device.last_location.latitude.toFixed(4)}, ${device.last_location.longitude.toFixed(4)}`}
+                                style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", fontSize: "0.84rem", fontWeight: 500 }}
+                              >
+                                <MapPin size={13} />
+                                View map
+                              </Link>
+                              <div>
+                                <small style={{ color: "var(--muted)" }}>{formatRelative(device.last_location.updated_at)}</small>
+                              </div>
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                           <button
-                            className="secondary"
-                            style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
-                            onClick={() => revokeAndRepairDevice(device)}
-                            aria-label={`Revoke and re-pair ${device.name}`}
-                            title="Revoke active token and generate a new pairing code"
+                            type="button"
+                            data-device-menu-trigger="true"
+                            className={`icon-menu-trigger${isMenuOpen ? " open" : ""}`}
+                            onClick={(e) => toggleDeviceMenu(device.id, e.currentTarget)}
+                            aria-label={`Actions for ${device.name}`}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpen}
                           >
-                            <RefreshCw size={13} />
-                            Re-pair
+                            <MoreHorizontal size={17} />
                           </button>
-                          <button
-                            className="danger"
-                            style={{ padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
-                            onClick={() => removeDevice(device.id, device.name)}
-                            aria-label={`Remove ${device.name}`}
-                          >
-                            <Trash2 size={13} />
-                            Remove
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             <ul className="list mobile-only">
-              {family.devices.map((device) => (
-                <li key={device.id} style={{ flexDirection: "column", alignItems: "stretch", gap: "0.6rem" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 8,
-                          height: 8,
-                          borderRadius: "50%",
-                          background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
-                        }}
-                      />
-                      <strong>{device.name}</strong>
+              {family.devices.map((device) => {
+                const isMenuOpen = openMenu?.deviceId === device.id;
+                return (
+                  <li key={device.id} style={{ flexDirection: "column", alignItems: "stretch", gap: "0.6rem" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <span
+                          style={{
+                            display: "inline-block",
+                            width: 8,
+                            height: 8,
+                            borderRadius: "50%",
+                            background: isDeviceOnline(device.last_check_in) ? "#16a34a" : "#9ca3af",
+                          }}
+                        />
+                        <strong>{device.name}</strong>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                        <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
+                          {device.is_paired ? "paired" : "pending"}
+                        </span>
+                        <button
+                          type="button"
+                          data-device-menu-trigger="true"
+                          className={`icon-menu-trigger${isMenuOpen ? " open" : ""}`}
+                          onClick={(e) => toggleDeviceMenu(device.id, e.currentTarget)}
+                          aria-label={`Actions for ${device.name}`}
+                          aria-haspopup="menu"
+                          aria-expanded={isMenuOpen}
+                        >
+                          <MoreHorizontal size={17} />
+                        </button>
+                      </div>
                     </div>
-                    <span className={`badge ${device.is_paired ? "badge-green" : "badge-amber"}`}>
-                      {device.is_paired ? "paired" : "pending"}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
-                    {formatPlatform(device.platform)}
-                    {device.app_version ? ` · v${device.app_version}` : ""} ·{" "}
-                    {device.last_check_in ? `Last seen ${formatRelative(device.last_check_in)}` : "Not connected yet"}
-                  </div>
-                  {renderDeviceStatus(
-                    device.id,
-                    device.platform,
-                    device.is_paired,
-                    device.protection_status,
-                    device.policy_profile_name
-                  )}
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
-                      Person:
-                    </label>
-                    <select
-                      id={`mobile-assign-${device.id}`}
-                      className="input"
-                      value={device.child_user_id || ""}
-                      onChange={(e) => assignDevice(device.id, e.target.value)}
-                      style={{ width: "auto", minWidth: 130, padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
-                    >
-                      <option value="">Unassigned</option>
-                      {children.map((child) => (
-                        <option key={child.user_id} value={child.user_id}>
-                          {child.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
-                    <Link
-                      href={`/dashboard/devices/${device.id}/policy`}
-                      className="button secondary"
-                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
-                    >
-                      <Settings size={14} />
-                      Rules
-                    </Link>
-                    <Link
-                      href={`/dashboard/devices/${device.id}/usage`}
-                      className="button secondary"
-                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
-                    >
-                      <BarChart3 size={14} />
-                      Usage
-                    </Link>
-                    <button
-                      className="secondary"
-                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
-                      onClick={() => revokeAndRepairDevice(device)}
-                    >
-                      <RefreshCw size={14} />
-                      Re-pair
-                    </button>
-                    <button
-                      className="danger"
-                      style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem", marginLeft: "auto" }}
-                      onClick={() => removeDevice(device.id, device.name)}
-                    >
-                      <Trash2 size={14} />
-                      Remove
-                    </button>
-                  </div>
-                </li>
-              ))}
+                    <div style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
+                      {formatPlatform(device.platform)}
+                      {device.app_version ? ` · v${device.app_version}` : ""} ·{" "}
+                      {device.last_check_in ? `Last seen ${formatRelative(device.last_check_in)}` : "Not connected yet"}
+                    </div>
+                    {renderDeviceStatus(
+                      device.id,
+                      device.platform,
+                      device.is_paired,
+                      device.protection_status,
+                      device.policy_profile_name
+                    )}
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                      <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+                        Person:
+                      </label>
+                      <select
+                        id={`mobile-assign-${device.id}`}
+                        className="input"
+                        value={device.child_user_id || ""}
+                        onChange={(e) => assignDevice(device.id, e.target.value)}
+                        style={{ width: "auto", minWidth: 130, padding: "0.3rem 0.5rem", fontSize: "0.82rem" }}
+                      >
+                        <option value="">Unassigned</option>
+                        {children.map((child) => (
+                          <option key={child.user_id} value={child.user_id}>
+                            {child.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}
@@ -628,6 +651,68 @@ export default function DevicesPage() {
           </div>
         </div>
       )}
+
+      {openMenu && (() => {
+        const activeMenuDevice = family.devices.find((d) => d.id === openMenu.deviceId);
+        if (!activeMenuDevice) return null;
+        return (
+          <div
+            ref={menuRef}
+            className="dropdown-menu"
+            role="menu"
+            aria-label={`Actions for ${activeMenuDevice.name}`}
+            style={{
+              top: openMenu.top,
+              right: openMenu.right,
+              transform: openMenu.openUp ? "translateY(-100%)" : undefined,
+            }}
+          >
+            <Link
+              href={`/dashboard/devices/${activeMenuDevice.id}/policy`}
+              className="dropdown-item"
+              role="menuitem"
+              onClick={() => setOpenMenu(null)}
+            >
+              <Settings size={15} />
+              Rules &amp; policy
+            </Link>
+            <Link
+              href={`/dashboard/devices/${activeMenuDevice.id}/usage`}
+              className="dropdown-item"
+              role="menuitem"
+              onClick={() => setOpenMenu(null)}
+            >
+              <BarChart3 size={15} />
+              Screen time &amp; usage
+            </Link>
+            <div className="dropdown-divider" />
+            <button
+              type="button"
+              className="dropdown-item"
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                revokeAndRepairDevice(activeMenuDevice);
+              }}
+            >
+              <RefreshCw size={15} />
+              Re-pair device
+            </button>
+            <button
+              type="button"
+              className="dropdown-item danger"
+              role="menuitem"
+              onClick={() => {
+                setOpenMenu(null);
+                removeDevice(activeMenuDevice.id, activeMenuDevice.name);
+              }}
+            >
+              <Trash2 size={15} />
+              Remove device
+            </button>
+          </div>
+        );
+      })()}
 
       {isWizardOpen && (
         <SetupWizardModal
