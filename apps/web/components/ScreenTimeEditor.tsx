@@ -365,8 +365,13 @@ export default function ScreenTimeEditor({
     });
   };
 
+  const staticPresetTargets = new Set(APP_PRESETS.slice(0, 6).map((p) => p.target.toLowerCase()));
   const unusedRecentApps = recentApps
-    .filter((app) => !screenTime.app_limits.some((l) => l.target.toLowerCase() === app.toLowerCase()))
+    .filter(
+      (app) =>
+        !staticPresetTargets.has(app.toLowerCase()) &&
+        !screenTime.app_limits.some((l) => l.target.toLowerCase() === app.toLowerCase())
+    )
     .slice(0, 6);
 
   return (

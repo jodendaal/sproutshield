@@ -33,6 +33,32 @@ This document is for autonomous AI agents (Claude Code, Codex, OpenCode, Hermes 
 2. Tests and documentation alongside code.
 3. Keep the MVP path clear: parent dashboard ↔ backend ↔ child app must work end-to-end.
 
+## Local testing & browser UI verification
+
+### Backend tests & linting
+
+Use the repository virtual environment in `services/server/.venv`:
+
+- Windows: `services\server\.venv\Scripts\python.exe -m pytest` and `ruff check .` (from `services/server`)
+- Linux / macOS: `services/server/.venv/bin/python -m pytest` and `ruff check .` (from `services/server`)
+
+### Running the full stack locally for UI testing
+
+1. Start the FastAPI backend on `http://127.0.0.1:8000` (from `services/server`):
+   - `uvicorn app.main:app --host 127.0.0.1 --port 8000`
+2. Seed deterministic local test data (idempotent; local loopback only):
+   - `services/server/.venv/Scripts/python.exe scripts/seed-local-dev.py`
+3. Start the Next.js Parent Portal on `http://localhost:3000` (from `apps/web`) with `NEXT_PUBLIC_API_URL=/api` and `API_URL=http://127.0.0.1:8000`:
+   - `npm run dev -- --port 3000`
+
+### Standard local test credentials
+
+*(For local dev SQLite databases only — never use or seed these on production servers.)*
+
+- **Email:** `dev@example.com`
+- **Password:** `devpassword123`
+- **Family:** `Demo Family` with paired devices `ALEX-PC` (Windows, pre-configured with screen-time schedules and app limits) and `SAM-PHONE` (Android), plus sample app usage entries.
+
 ## When you finish
 
 - Close the issue with a summary of what changed and how it was verified.
