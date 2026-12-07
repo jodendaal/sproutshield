@@ -93,6 +93,8 @@ def _ensure_alert_columns() -> None:
         with engine.begin() as conn:
             if "app_version" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN app_version VARCHAR"))
+            if "last_check_in" not in existing:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN last_check_in DATETIME"))
             if "protection_status" not in existing:
                 conn.execute(text("ALTER TABLE devices ADD COLUMN protection_status JSON"))
             if "geofence_state" not in existing:
