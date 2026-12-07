@@ -123,4 +123,23 @@ class PolicyTest {
         assertEquals("all", policy.mlSettings.scanMode)
         assertTrue(policy.shouldScanPackage("com.anything.app"))
     }
+
+    @Test
+    fun `explicit allow overrides web block and webFiltering defaults match approved config`() {
+        val response = PolicyResponse(
+            version = 4,
+            webRules = listOf(
+                mapOf("host" to "reddit.com", "action" to "block"),
+                mapOf("host" to "docs.reddit.com", "action" to "allow")
+            )
+        )
+        val policy = response.toPolicy()
+
+        assertTrue(policy.isDomainBlocked("reddit.com"))
+        assertEquals(false, policy.isDomainBlocked("docs.reddit.com"))
+        assertEquals("family", policy.webFiltering.dnsProfile)
+        assertEquals("off", policy.webFiltering.youtubeRestrictedMode)
+        assertTrue(policy.webFiltering.safesearchEnabled)
+        assertTrue(policy.webFiltering.blockDohBypass)
+    }
 }

@@ -1,8 +1,16 @@
 package com.sproutshield.child.ui.home
 
+import android.app.Activity
 import android.content.Intent
+import android.net.VpnService
 import android.provider.Settings
 import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,9 +64,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.data.local.SecureStorage
-import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.repository.ChildRepository
@@ -69,7 +77,9 @@ import com.sproutshield.child.service.AppUpdater
 import com.sproutshield.child.service.LocationTracker
 import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.PolicyCache
+import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeTracker
+import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +96,8 @@ import kotlinx.coroutines.withContext
 fun HomeScreen(
     blockedPackage: String? = null,
     feedbackId: String? = null,
+    justPaired: Boolean = false,
+    onSetupAcknowledge: () -> Unit = {},
     onFeedbackOpened: () -> Unit = {},
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -112,7 +124,51 @@ fun HomeScreen(
     var todayUsage by remember { mutableStateOf<List<ScreenTimeTracker.AppUsageSummary>>(emptyList()) }
     var rangeDays by remember { mutableIntStateOf(1) }
     var hasUsagePerm by remember { mutableStateOf(screenTimeTracker.hasUsageStatsPermission()) }
+    var isVpnActive by remember { mutableStateOf(SproutVpnService.isRunning) }
+    var hasAccessibility by remember { mutableStateOf(ProtectionMonitor.isAccessibilityEnabled(context)) }
+    var hasDeviceAdmin by remember { mutableStateOf(ProtectionMonitor.isDeviceAdminEnabled(context)) }
+    var privateDnsInfo by remember { mutableStateOf(ProtectionMonitor.inspectPrivateDns(context)) }
+    val activePolicy by PolicyCache.policy.collectAsState()
     var lastRefreshedAt by remember { mutableStateOf<String?>(null) }
+
+    fun refreshProtectionState() {
+        hasUsagePerm = screenTimeTracker.hasUsageStatsPermission()
+        isVpnActive = SproutVpnService.isRunning
+        hasAccessibility = ProtectionMonitor.isAccessibilityEnabled(context)
+        hasDeviceAdmin = ProtectionMonitor.isDeviceAdminEnabled(context)
+        privateDnsInfo = ProtectionMonitor.inspectPrivateDns(context)
+        hasParentPin = storage.hasParentPin
+    }
+
+    val vpnPrepareLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK || VpnService.prepare(context) == null) {
+            SproutVpnService.start(context)
+            refreshProtectionState()
+        }
+    }
+
+    fun requestWebShieldStart() {
+        val prepareIntent = VpnService.prepare(context)
+        if (prepareIntent != null) {
+            vpnPrepareLauncher.launch(prepareIntent)
+        } else {
+            SproutVpnService.start(context)
+            refreshProtectionState()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshProtectionState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showDiagnostics by remember { mutableStateOf(false) }
 
     var updateManifest by remember { mutableStateOf<UpdateManifestDto?>(null) }
@@ -168,7 +224,26 @@ fun HomeScreen(
     }
 
     LaunchedEffect(Unit) {
+        PolicyCache.ensureLoaded(context)
+        refreshProtectionState()
         refreshUsage(1)
+        if (justPaired || PolicyCache.current().version == 0) {
+            repository.syncPolicy().onSuccess { response ->
+                val policy = PolicyCache.persistAndUpdate(context, response)
+                if (policy.webFiltering.enabled && VpnService.prepare(context) == null) {
+                    SproutVpnService.start(context)
+                }
+            }
+            onSetupAcknowledge()
+        } else {
+            SproutVpnService.startIfEnabledAndPrepared(context)
+        }
+        if (!storage.hasParentPin) {
+            pinInput = ""
+            pinError = null
+            showSetPinDialog = true
+        }
+        refreshProtectionState()
         val mode = PolicyCache.current().mlSettings.autoUpdateMode
         if (mode != "off") {
             checkForUpdates(manual = false)
@@ -185,8 +260,12 @@ fun HomeScreen(
         scope.launch {
             val results = mutableListOf<String>()
             repository.syncPolicy().onSuccess { response ->
-                val policy = response.toPolicy()
-                PolicyCache.update(policy)
+                val policy = PolicyCache.persistAndUpdate(context, response)
+                if (policy.webFiltering.enabled) {
+                    SproutVpnService.startIfEnabledAndPrepared(context)
+                } else {
+                    SproutVpnService.stop(context)
+                }
                 results.add("Policy v${policy.version} synced")
             }.onFailure {
                 results.add("Policy failed: ${it.localizedMessage}")
@@ -219,11 +298,12 @@ fun HomeScreen(
                 }
             }
 
-            repository.checkIn().onSuccess {
+            repository.checkIn(ProtectionMonitor.collectStatus(context)).onSuccess {
                 results.add("Checked in")
             }.onFailure {
                 results.add("Check-in failed: ${it.localizedMessage}")
             }
+            refreshProtectionState()
             syncStatus = results.joinToString("\n")
             isSyncing = false
         }
@@ -350,6 +430,22 @@ fun HomeScreen(
                 )
             }
         }
+
+        ProtectionSetupCard(
+            webFilteringEnabled = activePolicy.webFiltering.enabled,
+            isVpnActive = isVpnActive,
+            hasAccessibility = hasAccessibility,
+            hasUsagePerm = hasUsagePerm,
+            hasParentPin = hasParentPin,
+            hasDeviceAdmin = hasDeviceAdmin,
+            privateDnsInfo = privateDnsInfo,
+            onEnableWebShield = ::requestWebShieldStart,
+            onSetPin = {
+                pinInput = ""
+                pinError = null
+                showSetPinDialog = true
+            }
+        )
 
         // Range selector pills
         Row(
@@ -656,6 +752,22 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    OutlinedButton(
+                        onClick = {
+                            if (isVpnActive) {
+                                SproutVpnService.stop(context)
+                                refreshProtectionState()
+                            } else {
+                                requestWebShieldStart()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isVpnActive) "Web Shield active (Tap to pause)" else "Enable Web Shield (VPN)")
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Button(
                         onClick = ::manualSync,
                         enabled = !isSyncing,
@@ -925,9 +1037,14 @@ fun HomeScreen(
     }
 
     if (showSetPinDialog) {
+        val pinRequiredForSetup = !hasParentPin
         AlertDialog(
-            onDismissRequest = { showSetPinDialog = false },
-            title = { Text(if (hasParentPin) "Change parent PIN" else "Set parent PIN") },
+            onDismissRequest = { if (!pinRequiredForSetup) showSetPinDialog = false },
+            properties = DialogProperties(
+                dismissOnBackPress = !pinRequiredForSetup,
+                dismissOnClickOutside = !pinRequiredForSetup
+            ),
+            title = { Text(if (hasParentPin) "Change parent PIN" else "Set required parent PIN") },
             text = {
                 Column {
                     Text(
@@ -971,8 +1088,10 @@ fun HomeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSetPinDialog = false }) {
-                    Text("Cancel")
+                if (!pinRequiredForSetup) {
+                    TextButton(onClick = { showSetPinDialog = false }) {
+                        Text("Cancel")
+                    }
                 }
             }
         )

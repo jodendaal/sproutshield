@@ -13,7 +13,9 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             if (SecureStorage.getInstance(context).isPaired) {
+                PolicyCache.ensureLoaded(context)
                 SproutWorker.schedule(context)
+                SproutVpnService.startIfEnabledAndPrepared(context)
             }
         }
     }

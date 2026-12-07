@@ -26,7 +26,18 @@ data class PolicyResponse(
     @SerializedName("web_rules") val webRules: List<Map<String, Any>>? = null,
     @SerializedName("time_rules") val timeRules: List<Map<String, Any>>? = null,
     @SerializedName("location_rules") val locationRules: List<Map<String, Any>>? = null,
-    @SerializedName("ml_settings") val mlSettings: MlSettingsDto? = null
+    @SerializedName("ml_settings") val mlSettings: MlSettingsDto? = null,
+    @SerializedName("web_filtering") val webFiltering: WebFilteringSettingsDto? = null
+)
+
+data class WebFilteringSettingsDto(
+    val enabled: Boolean? = null,
+    @SerializedName("dns_profile") val dnsProfile: String? = null,
+    @SerializedName("blocked_categories") val blockedCategories: List<String>? = null,
+    @SerializedName("safesearch_enabled") val safesearchEnabled: Boolean? = null,
+    @SerializedName("youtube_restricted_mode") val youtubeRestrictedMode: String? = null,
+    @SerializedName("block_doh_bypass") val blockDohBypass: Boolean? = null,
+    @SerializedName("friendly_block_alerts") val friendlyBlockAlerts: Boolean? = null
 )
 
 data class MlSettingsDto(
@@ -96,6 +107,21 @@ data class LocationRequest(
 
 data class CheckInResponse(
     val received: Boolean
+)
+
+data class ProtectionStatusRequest(
+    @SerializedName("web_shield") val webShield: String = "unknown",
+    val accessibility: String = "unknown",
+    @SerializedName("private_dns_conflict") val privateDnsConflict: Boolean = false,
+    @SerializedName("private_dns_mode") val privateDnsMode: String? = null,
+    @SerializedName("always_on_vpn") val alwaysOnVpn: Boolean = false,
+    @SerializedName("browser_doh_locked") val browserDohLocked: Boolean = false,
+    @SerializedName("nrpt_active") val nrptActive: Boolean = false,
+    @SerializedName("parent_pin_set") val parentPinSet: Boolean = false
+)
+
+data class CheckInRequest(
+    @SerializedName("protection_status") val protectionStatus: ProtectionStatusRequest? = null
 )
 
 data class AppUsageEntryDto(
