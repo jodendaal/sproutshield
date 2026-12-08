@@ -609,6 +609,7 @@ public class LocalDnsFilteringTests
             appBlocker,
             webBlocker,
             alertReporter,
+            new CurrentPolicyProvider(),
             null,
             NullLogger<AgentWorker>.Instance);
 
