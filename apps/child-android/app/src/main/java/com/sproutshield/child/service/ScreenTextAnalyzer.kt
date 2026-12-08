@@ -239,6 +239,9 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                         append(", fingerprint: $fingerprint")
                     },
                     confidence = result.confidence,
+                    source = packageName,
+                    domain = domain,
+                    fingerprint = fingerprint,
                     feedbackText = windowResult.windowText
                 )
 

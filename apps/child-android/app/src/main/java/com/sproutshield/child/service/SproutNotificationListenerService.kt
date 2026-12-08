@@ -187,6 +187,9 @@ class SproutNotificationListenerService : NotificationListenerService() {
                         append(", fingerprint: $windowFingerprint")
                     },
                     confidence = result.confidence,
+                    source = packageName,
+                    domain = null,
+                    fingerprint = windowFingerprint,
                     feedbackText = windowResult.windowText
                 )
 

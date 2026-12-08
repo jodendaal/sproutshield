@@ -1030,6 +1030,7 @@ async def triage_device_content(
 
     from app.db.models import Alert
 
+    local_override = False
     should_create = verdict["should_alert"] and verdict["severity"] in {"review", "high"}
     if should_create and not policy_ml.is_category_enabled(verdict.get("category")):
         should_create = False
@@ -1040,6 +1041,7 @@ async def triage_device_content(
             and (payload.local_confidence or 0.0) >= policy_ml.effective_threshold(payload.local_category)
         ):
             should_create = True
+            local_override = True
             verdict["category"] = payload.local_category or verdict["category"]
             verdict["severity"] = payload.local_severity
             verdict["confidence"] = payload.local_confidence or verdict["confidence"]
@@ -1080,6 +1082,8 @@ async def triage_device_content(
         f"severity: {verdict['severity']}",
         f"confidence: {verdict['confidence'] * 100:.1f}%",
     ]
+    if local_override:
+        detail_parts.append("local override")
     if payload.domain:
         detail_parts.append(f"domain: {payload.domain}")
     if payload.fingerprint:

@@ -156,7 +156,14 @@ def record_triage_training_feedback(
     llm_confirmed = bool(verdict.get("should_alert")) and verdict.get("severity") in {"review", "high"}
     local_norm = (local_category or "").strip().lower().replace("_", "-")
 
-    if not llm_confirmed:
+    if alert_created and local_norm in KEEPER_CATEGORIES:
+        category = local_norm
+        expected_category = map_llm_category_to_keeper(verdict.get("category"), local_norm) or local_norm
+        tag = "true_positive" if expected_category == local_norm else "wrong_category"
+        severity = (local_severity or "review").strip().lower()
+        if severity not in {"review", "high"}:
+            severity = "review"
+    elif not llm_confirmed:
         tag = "false_positive"
         expected_category = "none"
         category = (

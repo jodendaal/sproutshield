@@ -18,5 +18,9 @@ data class PendingAlert(
     val summary: String,
     val details: String?,
     val confidence: Float? = null,
+    val source: String? = null,
+    val domain: String? = null,
+    val fingerprint: String? = null,
+    val feedbackText: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
