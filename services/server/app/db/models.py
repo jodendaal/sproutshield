@@ -43,6 +43,7 @@ class Family(Base):
     devices = relationship("Device", back_populates="family", cascade="all, delete-orphan")
     alerts = relationship("Alert", back_populates="family", cascade="all, delete-orphan")
     policy_profiles = relationship("PolicyProfile", back_populates="family", cascade="all, delete-orphan")
+    places = relationship("FamilyPlace", back_populates="family", cascade="all, delete-orphan")
 
 
 class FamilyMember(Base):
@@ -207,3 +208,24 @@ class PushSubscription(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
     user = relationship("User")
+
+
+class FamilyPlace(Base):
+    """Family-level Saved Place (geofence) assignable to all mobile devices or specific devices."""
+
+    __tablename__ = "family_places"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    family_id = Column(String, ForeignKey("families.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    radius_meters = Column(Float, nullable=False, default=150.0)
+    notify_on_enter = Column(Boolean, nullable=False, default=True)
+    notify_on_exit = Column(Boolean, nullable=False, default=True)
+    apply_to_all_mobile = Column(Boolean, nullable=False, default=True)
+    device_ids = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    family = relationship("Family", back_populates="places")

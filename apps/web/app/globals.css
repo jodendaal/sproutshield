@@ -619,3 +619,39 @@ button.schedule-mode-card.active {
   background: white;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
 }
+
+.location-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 420px);
+  gap: 1rem;
+  align-items: start;
+}
+
+.location-map-shell {
+  position: relative;
+  height: 600px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.location-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: 600px;
+  overflow: hidden;
+  padding: 0;
+}
+
+@media (max-width: 900px) {
+  .location-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .location-map-shell {
+    height: 380px;
+  }
+
+  .location-panel {
+    max-height: none;
+  }
+}

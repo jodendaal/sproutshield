@@ -2,9 +2,25 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { MapPin, Navigation, Clock, RefreshCw, Plus, Trash2, Search, X } from "lucide-react";
-import { api, Family, GeocodeResult, SavedPlace } from "@/lib/api";
-import { formatRelative } from "@/lib/format";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Edit2,
+  ExternalLink,
+  MapPin,
+  Maximize2,
+  Monitor,
+  Plus,
+  RefreshCw,
+  Search,
+  Smartphone,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api, Family, FamilyPlace, GeocodeResult } from "@/lib/api";
+import { formatPlatform, formatRelative } from "@/lib/format";
 import type { DraftPlacePreview, LocationInfo, MapFocusTarget } from "@/components/LocationMap";
 
 const LocationMap = dynamic(() => import("@/components/LocationMap"), {
@@ -17,27 +33,59 @@ const LocationMap = dynamic(() => import("@/components/LocationMap"), {
 });
 
 const PLACE_PRESETS = ["Home", "School", "Practice", "Grandparents"];
-const RADIUS_OPTIONS = [100, 150, 250, 500, 1000];
+const RADIUS_PRESETS = [100, 150, 250, 500, 1000];
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = 6_371_000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+function formatRadiusLabel(meters: number): string {
+  const rounded = Math.round(meters);
+  if (rounded >= 1000) {
+    const km = rounded / 1000;
+    return `${Number.isInteger(km) ? km : km.toFixed(1)}km`;
+  }
+  return `${rounded}m`;
+}
 
 export default function LocationPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [locations, setLocations] = useState<LocationInfo[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
-  const [places, setPlaces] = useState<SavedPlace[]>([]);
-  const [loadingPlaces, setLoadingPlaces] = useState(false);
-  const [savingPlaces, setSavingPlaces] = useState(false);
-
-  const [placeName, setPlaceName] = useState("");
-  const [placeLat, setPlaceLat] = useState("");
-  const [placeLon, setPlaceLon] = useState("");
-  const [placeRadius, setPlaceRadius] = useState("150");
-  const [notifyEnter, setNotifyEnter] = useState(true);
-  const [notifyExit, setNotifyExit] = useState(true);
-
+  const [places, setPlaces] = useState<FamilyPlace[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingPlace, setSavingPlace] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // Workspace UI state
+  const [activeTab, setActiveTab] = useState<"devices" | "places">("devices");
+  const [showDesktops, setShowDesktops] = useState(false);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [focusPoint, setFocusPoint] = useState<MapFocusTarget | null>(null);
+  const [fitAllSeq, setFitAllSeq] = useState(0);
+
+  // Add / Edit Place editor state
+  const [editorMode, setEditorMode] = useState<"closed" | "add" | "edit">("closed");
+  const [editingPlaceId, setEditingPlaceId] = useState<string | null>(null);
+  const [placeName, setPlaceName] = useState("");
+  const [placeLat, setPlaceLat] = useState("");
+  const [placeLon, setPlaceLon] = useState("");
+  const [placeRadius, setPlaceRadius] = useState(150);
+  const [notifyEnter, setNotifyEnter] = useState(true);
+  const [notifyExit, setNotifyExit] = useState(true);
+  const [applyToAllMobile, setApplyToAllMobile] = useState(true);
+  const [selectedPlaceDeviceIds, setSelectedPlaceDeviceIds] = useState<string[]>([]);
+  const [showAdvancedCoords, setShowAdvancedCoords] = useState(false);
+
+  // Location search state
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -45,7 +93,6 @@ export default function LocationPage() {
   const [hasSearched, setHasSearched] = useState(false);
   const [resultsOpen, setResultsOpen] = useState(false);
   const [selectedSearchLabel, setSelectedSearchLabel] = useState("");
-  const [focusPoint, setFocusPoint] = useState<MapFocusTarget | null>(null);
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -65,21 +112,24 @@ export default function LocationPage() {
         setLoading(false);
         return;
       }
-      const fam: Family = await api.getFamily(familyId);
+      const [fam, familyPlaces] = await Promise.all([
+        api.getFamily(familyId) as Promise<Family>,
+        api.listFamilyPlaces(familyId).catch(() => [] as FamilyPlace[]),
+      ]);
       setFamily(fam);
+      setPlaces(familyPlaces);
+
       const memberNameById = new Map(fam.members.map((m) => [m.user_id, m.name]));
       const locs: LocationInfo[] = fam.devices.map((device) => ({
         deviceId: device.id,
         name: device.name,
         personName: device.child_user_id ? memberNameById.get(device.child_user_id) || null : null,
+        platform: device.platform,
         latitude: device.last_location?.latitude || 0,
         longitude: device.last_location?.longitude || 0,
         updatedAt: device.last_location?.updated_at || null,
       }));
       setLocations(locs);
-      if (fam.devices.length > 0) {
-        setSelectedDeviceId((prev) => prev || fam.devices[0].id);
-      }
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -91,51 +141,59 @@ export default function LocationPage() {
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!selectedDeviceId) return;
-    let cancelled = false;
-    setLoadingPlaces(true);
-    api
-      .getDeviceGeofences(selectedDeviceId)
-      .then((list) => {
-        if (!cancelled) setPlaces(list);
-      })
-      .catch(() => {
-        if (!cancelled) setPlaces([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPlaces(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedDeviceId]);
+  const enrichedLocations = useMemo<LocationInfo[]>(() => {
+    return locations.map((loc) => {
+      const isDesktop = (loc.platform || "").toLowerCase() === "windows";
+      if (isDesktop || (loc.latitude === 0 && loc.longitude === 0)) {
+        return { ...loc, currentPlaceName: null };
+      }
+      let bestName: string | null = null;
+      let bestDist = Infinity;
+      for (const place of places) {
+        const assigned =
+          place.assigned_device_ids.length > 0
+            ? place.assigned_device_ids.includes(loc.deviceId)
+            : place.apply_to_all_mobile || place.device_ids.includes(loc.deviceId);
+        if (!assigned) continue;
+        const dist = haversineMeters(loc.latitude, loc.longitude, place.latitude, place.longitude);
+        if (dist <= place.radius_meters && dist < bestDist) {
+          bestDist = dist;
+          bestName = place.name;
+        }
+      }
+      return { ...loc, currentPlaceName: bestName };
+    });
+  }, [locations, places]);
 
-  const selectedLocation = useMemo(
-    () => locations.find((l) => l.deviceId === selectedDeviceId) || null,
-    [locations, selectedDeviceId]
+  const mobileLocations = useMemo(
+    () => enrichedLocations.filter((l) => (l.platform || "").toLowerCase() !== "windows"),
+    [enrichedLocations]
+  );
+  const desktopLocations = useMemo(
+    () => enrichedLocations.filter((l) => (l.platform || "").toLowerCase() === "windows"),
+    [enrichedLocations]
   );
 
-  const memberNameByUserId = useMemo(
-    () => new Map((family?.members || []).map((m) => [m.user_id, m.name])),
-    [family]
-  );
+  const visibleLocations = useMemo(() => {
+    if (mobileLocations.length === 0) return enrichedLocations;
+    return showDesktops ? enrichedLocations : mobileLocations;
+  }, [enrichedLocations, mobileLocations, showDesktops]);
 
   const draftPlace = useMemo<DraftPlacePreview | null>(() => {
+    if (editorMode === "closed") return null;
     if (placeLat.trim() === "" || placeLon.trim() === "") return null;
     const lat = parseFloat(placeLat);
     const lon = parseFloat(placeLon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
       return null;
     }
-    const radius = Math.min(5000, Math.max(100, parseFloat(placeRadius) || 150));
     return {
       latitude: lat,
       longitude: lon,
-      radiusMeters: radius,
+      radiusMeters: Math.min(5000, Math.max(100, placeRadius || 150)),
       name: placeName.trim() || undefined,
     };
-  }, [placeLat, placeLon, placeRadius, placeName]);
+  }, [editorMode, placeLat, placeLon, placeRadius, placeName]);
 
   const runLocationSearch = useCallback(async (queryText: string) => {
     const trimmed = queryText.trim();
@@ -213,6 +271,67 @@ export default function LocationPage() {
     };
   }, []);
 
+  function clearSearch() {
+    abortRef.current?.abort();
+    setSearchQuery("");
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearchError("");
+    setResultsOpen(false);
+    setSearching(false);
+    setSelectedSearchLabel("");
+  }
+
+  function openAddEditor() {
+    setError("");
+    setNotice("");
+    setActiveTab("places");
+    setEditorMode("add");
+    setEditingPlaceId(null);
+    setSelectedPlaceId(null);
+    setPlaceName("");
+    setPlaceLat("");
+    setPlaceLon("");
+    setPlaceRadius(150);
+    setNotifyEnter(true);
+    setNotifyExit(true);
+    setApplyToAllMobile(true);
+    setSelectedPlaceDeviceIds([]);
+    setShowAdvancedCoords(false);
+    clearSearch();
+  }
+
+  function openEditEditor(place: FamilyPlace) {
+    setError("");
+    setNotice("");
+    setActiveTab("places");
+    setEditorMode("edit");
+    setEditingPlaceId(place.id);
+    setSelectedPlaceId(place.id);
+    setPlaceName(place.name);
+    setPlaceLat(place.latitude.toFixed(5));
+    setPlaceLon(place.longitude.toFixed(5));
+    setPlaceRadius(Math.round(place.radius_meters));
+    setNotifyEnter(place.notify_on_enter);
+    setNotifyExit(place.notify_on_exit);
+    setApplyToAllMobile(place.apply_to_all_mobile);
+    setSelectedPlaceDeviceIds(place.device_ids || []);
+    setShowAdvancedCoords(false);
+    clearSearch();
+    setFocusPoint((prev) => ({
+      latitude: place.latitude,
+      longitude: place.longitude,
+      zoom: 16,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }
+
+  function closeEditor() {
+    setEditorMode("closed");
+    setEditingPlaceId(null);
+    clearSearch();
+  }
+
   function handleSelectSearchResult(item: GeocodeResult) {
     setPlaceLat(item.latitude.toFixed(5));
     setPlaceLon(item.longitude.toFixed(5));
@@ -230,108 +349,136 @@ export default function LocationPage() {
     }));
   }
 
-  function handleClearSearch() {
-    abortRef.current?.abort();
-    setSearchQuery("");
-    setSearchResults([]);
-    setHasSearched(false);
-    setSearchError("");
-    setResultsOpen(false);
-    setSearching(false);
-    setSelectedSearchLabel("");
-  }
-
-  async function savePlacesForDevice(deviceId: string, nextPlaces: SavedPlace[], successMsg: string) {
-    setSavingPlaces(true);
-    setError("");
-    setNotice("");
-    try {
-      const updated = await api.updateDeviceGeofences(deviceId, nextPlaces);
-      setPlaces(updated);
-      setNotice(successMsg);
-    } catch (err: any) {
-      setError(err.message || "Failed to update saved places");
-    } finally {
-      setSavingPlaces(false);
-    }
-  }
-
-  async function handleAddPlace(e: React.FormEvent) {
+  async function handleSavePlace(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedDeviceId) return;
-    const name = placeName.trim();
+    if (!family) return;
+    const cleanName = placeName.trim();
     const lat = parseFloat(placeLat);
     const lon = parseFloat(placeLon);
-    const radius = Math.min(5000, Math.max(100, parseFloat(placeRadius) || 150));
-    if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
-      setError("Enter a place name and valid latitude/longitude (search above or click the map).");
+    if (!cleanName || Number.isNaN(lat) || Number.isNaN(lon)) {
+      setError("Search for an address or click on the map to choose a location, and enter a place name.");
+      return;
+    }
+    if (!applyToAllMobile && selectedPlaceDeviceIds.length === 0) {
+      setError("Select at least one device, or switch 'Applies to' back to All mobile devices.");
       return;
     }
 
-    const newPlace: SavedPlace = {
-      id: `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "place"}-${Date.now().toString(36).slice(-4)}`,
-      name,
+    const payload = {
+      name: cleanName,
       latitude: lat,
       longitude: lon,
-      radius_meters: radius,
+      radius_meters: Math.min(5000, Math.max(100, placeRadius || 150)),
       notify_on_enter: notifyEnter,
       notify_on_exit: notifyExit,
+      apply_to_all_mobile: applyToAllMobile,
+      device_ids: applyToAllMobile ? [] : selectedPlaceDeviceIds,
     };
 
-    await savePlacesForDevice(selectedDeviceId, [...places, newPlace], `Added saved place "${name}".`);
-    setPlaceName("");
-    setPlaceLat("");
-    setPlaceLon("");
-    handleClearSearch();
-  }
-
-  async function handleRemovePlace(placeId: string) {
-    if (!selectedDeviceId) return;
-    await savePlacesForDevice(
-      selectedDeviceId,
-      places.filter((p) => p.id !== placeId),
-      "Saved place removed."
-    );
-  }
-
-  async function handleCopyToAllDevices() {
-    if (!family || family.devices.length <= 1) return;
-    setSavingPlaces(true);
+    setSavingPlace(true);
     setError("");
     setNotice("");
     try {
-      await Promise.all(
-        family.devices
-          .filter((d) => d.id !== selectedDeviceId)
-          .map((d) => api.updateDeviceGeofences(d.id, places))
-      );
-      setNotice("Copied saved places to all family devices.");
+      if (editorMode === "edit" && editingPlaceId) {
+        const updated = await api.updateFamilyPlace(family.id, editingPlaceId, payload);
+        setPlaces((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setNotice(`Updated "${updated.name}".`);
+      } else {
+        const created = await api.createFamilyPlace(family.id, payload);
+        setPlaces((prev) => [...prev, created]);
+        setNotice(`Added "${created.name}" for ${created.apply_to_all_mobile ? "all mobile devices" : `${created.assigned_device_ids.length} device(s)`}.`);
+      }
+      closeEditor();
     } catch (err: any) {
-      setError(err.message || "Failed to copy saved places");
+      setError(err.message || "Failed to save place");
     } finally {
-      setSavingPlaces(false);
+      setSavingPlace(false);
     }
   }
+
+  async function handleDeletePlace(place: FamilyPlace) {
+    if (!family) return;
+    if (!confirm(`Remove "${place.name}"? Arrival and departure alerts for this place will stop.`)) {
+      return;
+    }
+    setSavingPlace(true);
+    setError("");
+    setNotice("");
+    try {
+      await api.deleteFamilyPlace(family.id, place.id);
+      setPlaces((prev) => prev.filter((p) => p.id !== place.id));
+      if (selectedPlaceId === place.id) setSelectedPlaceId(null);
+      setNotice(`Removed "${place.name}".`);
+    } catch (err: any) {
+      setError(err.message || "Failed to delete place");
+    } finally {
+      setSavingPlace(false);
+    }
+  }
+
+  function formatPlaceAssignment(place: FamilyPlace): string {
+    if (place.apply_to_all_mobile) {
+      return "All mobile devices";
+    }
+    const count = place.assigned_device_ids.length;
+    if (count === 0) return "No devices selected";
+    const labels = place.assigned_device_ids
+      .map((id) => {
+        const loc = enrichedLocations.find((l) => l.deviceId === id);
+        return loc ? loc.personName || loc.name : null;
+      })
+      .filter(Boolean) as string[];
+    if (labels.length === 0) return `${count} device${count === 1 ? "" : "s"}`;
+    if (labels.length <= 2) return labels.join(", ");
+    return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+  }
+
+  const firstMobileWithCoords = useMemo(
+    () =>
+      enrichedLocations.find(
+        (l) => (l.platform || "").toLowerCase() !== "windows" && (l.latitude !== 0 || l.longitude !== 0)
+      ) || enrichedLocations.find((l) => l.latitude !== 0 || l.longitude !== 0) || null,
+    [enrichedLocations]
+  );
 
   if (loading) {
     return <div className="container">Loading…</div>;
   }
 
-  const hasAnyLocation = locations.some((l) => l.latitude !== 0 || l.longitude !== 0);
+  const mapPlaces = editorMode === "edit" && editingPlaceId
+    ? places.filter((p) => p.id !== editingPlaceId)
+    : places;
 
   return (
     <div className="container">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "0.75rem",
+          marginBottom: "1rem",
+        }}
+      >
         <div>
           <h1 style={{ margin: 0 }}>Location &amp; Saved Places</h1>
           <p style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.95rem" }}>
-            View device locations and configure arrival/departure alerts for Home, School, or other Saved Places.
+            See where family devices are and configure shared arrival/departure geofences.
           </p>
         </div>
-        <button type="button" className="secondary" onClick={load} style={{ padding: "0.45rem 0.8rem" }}>
-          <RefreshCw size={15} />
-          Refresh
-        </button>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          <button type="button" className="secondary" onClick={load} style={{ padding: "0.45rem 0.8rem" }}>
+            <RefreshCw size={15} />
+            Refresh
+          </button>
+          {family && family.devices.length > 0 && editorMode === "closed" && (
+            <button type="button" onClick={openAddEditor} style={{ padding: "0.45rem 0.85rem" }}>
+              <Plus size={15} />
+              Add Place
+            </button>
+          )}
+        </div>
       </div>
 
       {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
@@ -339,471 +486,857 @@ export default function LocationPage() {
 
       {!family || family.devices.length === 0 ? (
         <div className="card">
-          <p style={{ color: "var(--muted)" }}>No devices paired yet. Pair a device to see its location.</p>
+          <p style={{ color: "var(--muted)", margin: 0 }}>No devices paired yet. Pair a device to see its location.</p>
         </div>
       ) : (
-        <>
-          <div className="card" style={{ height: 400, padding: 0, overflow: "hidden", marginBottom: "1rem" }}>
+        <div className="location-workspace">
+          {/* Map column */}
+          <div className="card location-map-shell">
             <LocationMap
-              locations={locations}
-              places={places}
+              locations={visibleLocations}
+              places={mapPlaces}
               draftPlace={draftPlace}
               focusPoint={focusPoint}
+              selectedDeviceId={selectedDeviceId}
+              selectedPlaceId={selectedPlaceId}
+              draftDraggable={editorMode !== "closed"}
+              fitAllSeq={fitAllSeq}
               onMapClick={(lat, lon) => {
+                if (editorMode === "closed") {
+                  openAddEditor();
+                }
+                setPlaceLat(lat.toFixed(5));
+                setPlaceLon(lon.toFixed(5));
+                setSelectedSearchLabel("");
+              }}
+              onDraftDragEnd={(lat, lon) => {
                 setPlaceLat(lat.toFixed(5));
                 setPlaceLon(lon.toFixed(5));
                 setSelectedSearchLabel("");
               }}
             />
-          </div>
 
-          {!hasAnyLocation && (
-            <div className="card" style={{ marginBottom: "1rem" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
-                <MapPin size={20} style={{ color: "var(--muted)" }} />
-                <div>
-                  <strong>No GPS pings yet</strong>
-                  <span style={{ color: "var(--muted)", fontSize: "0.88rem", marginLeft: "0.45rem" }}>
-                    You can still search for an address below or click anywhere on the map above to set up Saved Places in advance.
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Saved Places / Geofencing */}
-          <div className="card" style={{ marginBottom: "1rem" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
-              <div>
-                <h2 style={{ margin: 0 }}>Saved Places &amp; Arrival/Departure Alerts</h2>
-                <p style={{ margin: "0.2rem 0 0", color: "var(--muted)", fontSize: "0.86rem" }}>
-                  Search for an address or place, or click anywhere on the map to fill coordinates, then save below.
-                </p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <select
-                  aria-label="Select device for saved places"
-                  value={selectedDeviceId}
-                  onChange={(e) => setSelectedDeviceId(e.target.value)}
-                  style={{ width: "auto", minWidth: 170 }}
-                >
-                  {family.devices.map((d) => {
-                    const personName = d.child_user_id ? memberNameByUserId.get(d.child_user_id) : undefined;
-                    return (
-                      <option key={d.id} value={d.id}>
-                        {personName ? `${d.name} (${personName})` : d.name}
-                      </option>
-                    );
-                  })}
-                </select>
-                {family.devices.length > 1 && places.length > 0 && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={savingPlaces}
-                    onClick={handleCopyToAllDevices}
-                    style={{ fontSize: "0.84rem" }}
-                  >
-                    Copy to all devices
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div ref={searchContainerRef} style={{ position: "relative", marginBottom: "0.75rem" }}>
-              <div style={{ display: "flex", gap: "0.5rem", alignItems: "stretch", flexWrap: "wrap" }}>
-                <div style={{ position: "relative", flex: "1 1 260px", minWidth: 0 }}>
-                  <Search
-                    size={16}
-                    aria-hidden="true"
-                    style={{
-                      position: "absolute",
-                      left: "0.7rem",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      color: "var(--muted)",
-                      pointerEvents: "none",
-                    }}
-                  />
-                  <input
-                    type="text"
-                    aria-label="Search for a location"
-                    placeholder="Search address, postcode, or place (e.g. school, High Street, postcode)…"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      if (e.target.value.trim().length < 2) {
-                        setResultsOpen(false);
-                      }
-                    }}
-                    onFocus={() => {
-                      if (searchResults.length > 0 || searchError || hasSearched) {
-                        setResultsOpen(true);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        runLocationSearch(searchQuery);
-                      } else if (e.key === "Escape") {
-                        setResultsOpen(false);
-                      }
-                    }}
-                    style={{ paddingLeft: "2.2rem", paddingRight: searchQuery ? "2.1rem" : undefined }}
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      aria-label="Clear location search"
-                      onClick={handleClearSearch}
-                      style={{
-                        position: "absolute",
-                        right: "0.35rem",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        padding: "0.25rem",
-                        background: "transparent",
-                        color: "var(--muted)",
-                        border: 0,
-                      }}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={searching || searchQuery.trim().length < 2}
-                  onClick={() => runLocationSearch(searchQuery)}
-                  style={{ whiteSpace: "nowrap" }}
-                >
-                  <Search size={15} />
-                  {searching ? "Searching…" : "Search"}
-                </button>
-              </div>
-
-              {resultsOpen && (searching || searchError || hasSearched) && (
-                <div
-                  role="listbox"
-                  aria-label="Location search results"
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    right: 0,
-                    top: "calc(100% + 0.3rem)",
-                    zIndex: 40,
-                    background: "var(--card)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "0.5rem",
-                    boxShadow: "0 12px 28px -6px rgba(15, 23, 42, 0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.08)",
-                    maxHeight: 280,
-                    overflowY: "auto",
-                  }}
-                >
-                  {searching ? (
-                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--muted)", fontSize: "0.88rem" }}>
-                      Searching locations…
-                    </div>
-                  ) : searchError ? (
-                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--danger)", fontSize: "0.88rem" }}>
-                      {searchError}
-                    </div>
-                  ) : searchResults.length === 0 ? (
-                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--muted)", fontSize: "0.88rem" }}>
-                      No matching locations found. Try adding a town, street, or postcode.
-                    </div>
-                  ) : (
-                    <>
-                      {searchResults.map((item, idx) => (
-                        <button
-                          key={`${item.latitude}-${item.longitude}-${idx}`}
-                          type="button"
-                          role="option"
-                          aria-selected={false}
-                          className="dropdown-item"
-                          onClick={() => handleSelectSearchResult(item)}
-                          style={{
-                            borderRadius: 0,
-                            borderBottom: "1px solid var(--border)",
-                            padding: "0.6rem 0.85rem",
-                            alignItems: "flex-start",
-                          }}
-                        >
-                          <MapPin size={16} style={{ color: "var(--primary)", flexShrink: 0, marginTop: "0.15rem" }} />
-                          <span style={{ minWidth: 0 }}>
-                            <span style={{ display: "block", fontWeight: 600, color: "var(--text)" }}>{item.name}</span>
-                            <span
-                              style={{
-                                display: "block",
-                                fontSize: "0.8rem",
-                                color: "var(--muted)",
-                                whiteSpace: "normal",
-                                wordBreak: "break-word",
-                              }}
-                            >
-                              {item.display_name}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                      <div
-                        style={{
-                          padding: "0.4rem 0.85rem",
-                          fontSize: "0.74rem",
-                          color: "var(--muted)",
-                          background: "var(--bg)",
-                        }}
-                      >
-                        Search data &copy; OpenStreetMap contributors
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {selectedSearchLabel && (
-                <div style={{ marginTop: "0.35rem", fontSize: "0.8rem", color: "var(--muted)" }}>
-                  Pinned: {selectedSearchLabel}
-                </div>
-              )}
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.65rem", alignItems: "center" }}>
-              <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>Quick name:</span>
-              {PLACE_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="secondary"
-                  style={{ padding: "0.2rem 0.55rem", fontSize: "0.78rem" }}
-                  onClick={() => setPlaceName(preset)}
-                >
-                  {preset}
-                </button>
-              ))}
-              {selectedLocation && (selectedLocation.latitude !== 0 || selectedLocation.longitude !== 0) && (
-                <button
-                  type="button"
-                  className="secondary"
-                  style={{ padding: "0.2rem 0.55rem", fontSize: "0.78rem", marginLeft: "auto" }}
-                  onClick={() => {
-                    setPlaceLat(selectedLocation.latitude.toFixed(5));
-                    setPlaceLon(selectedLocation.longitude.toFixed(5));
-                    setSelectedSearchLabel("");
-                    setFocusPoint((prev) => ({
-                      latitude: selectedLocation.latitude,
-                      longitude: selectedLocation.longitude,
-                      zoom: 16,
-                      seq: (prev?.seq ?? 0) + 1,
-                    }));
-                  }}
-                >
-                  Use{" "}
-                  {selectedLocation.personName
-                    ? `${selectedLocation.personName} (${selectedLocation.name})`
-                    : selectedLocation.name}
-                  &apos;s current coordinates
-                </button>
-              )}
-            </div>
-
-            <form
-              onSubmit={handleAddPlace}
-              style={{ display: "grid", gap: "0.65rem", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", marginBottom: "0.85rem" }}
+            {/* Floating map controls */}
+            <div
+              style={{
+                position: "absolute",
+                top: "0.65rem",
+                right: "0.65rem",
+                zIndex: 400,
+                display: "flex",
+                gap: "0.4rem",
+                flexWrap: "wrap",
+              }}
             >
-              <input
-                type="text"
-                placeholder="Place name (e.g. Home)"
-                value={placeName}
-                onChange={(e) => setPlaceName(e.target.value)}
-                required
-              />
-              <input
-                type="number"
-                step="any"
-                placeholder="Latitude"
-                value={placeLat}
-                onChange={(e) => {
-                  setPlaceLat(e.target.value);
-                  setSelectedSearchLabel("");
+              {desktopLocations.length > 0 && mobileLocations.length > 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setShowDesktops((v) => !v)}
+                  style={{
+                    padding: "0.3rem 0.65rem",
+                    fontSize: "0.78rem",
+                    boxShadow: "0 2px 6px rgba(15,23,42,0.16)",
+                    background: showDesktops ? "#0f766e" : "#ffffff",
+                    color: showDesktops ? "#ffffff" : "var(--text)",
+                    borderColor: showDesktops ? "#0f766e" : "var(--border)",
+                  }}
+                >
+                  <Monitor size={13} />
+                  {showDesktops ? "Hide desktops" : `Show desktops (${desktopLocations.length})`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setFitAllSeq((s) => s + 1)}
+                style={{
+                  padding: "0.3rem 0.65rem",
+                  fontSize: "0.78rem",
+                  boxShadow: "0 2px 6px rgba(15,23,42,0.16)",
                 }}
-                required
-              />
-              <input
-                type="number"
-                step="any"
-                placeholder="Longitude"
-                value={placeLon}
-                onChange={(e) => {
-                  setPlaceLon(e.target.value);
-                  setSelectedSearchLabel("");
-                }}
-                required
-              />
-              <select value={placeRadius} onChange={(e) => setPlaceRadius(e.target.value)} aria-label="Radius in meters">
-                {RADIUS_OPTIONS.map((r) => (
-                  <option key={r} value={String(r)}>
-                    {r}m radius
-                  </option>
-                ))}
-              </select>
-              <button type="submit" disabled={savingPlaces}>
-                <Plus size={15} />
-                {savingPlaces ? "Saving…" : "Add Place"}
+              >
+                <Maximize2 size={13} />
+                Fit all
               </button>
-            </form>
-
-            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.85rem", marginBottom: "0.85rem" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={notifyEnter}
-                  onChange={(e) => setNotifyEnter(e.target.checked)}
-                  style={{ width: "auto" }}
-                />
-                Notify on arrival
-              </label>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={notifyExit}
-                  onChange={(e) => setNotifyExit(e.target.checked)}
-                  style={{ width: "auto" }}
-                />
-                Notify on departure
-              </label>
             </div>
 
-            {loadingPlaces ? (
-              <p style={{ color: "var(--muted)", marginBottom: 0 }}>Loading saved places…</p>
-            ) : places.length === 0 ? (
-              <p style={{ color: "var(--muted)", marginBottom: 0, fontSize: "0.88rem" }}>
-                No saved places yet for this device.
-              </p>
-            ) : (
-              <ul className="list">
-                {places.map((p) => (
-                  <li key={p.id}>
-                    <span>
-                      <strong>{p.name}</strong>{" "}
-                      <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}>
-                        ({p.latitude.toFixed(4)}, {p.longitude.toFixed(4)} · {Math.round(p.radius_meters)}m)
-                      </span>{" "}
-                      {p.notify_on_enter && <span className="badge badge-green">Arrival</span>}{" "}
-                      {p.notify_on_exit && <span className="badge badge-amber">Departure</span>}
-                    </span>
-                    <button
-                      type="button"
-                      className="danger"
-                      disabled={savingPlaces}
-                      onClick={() => handleRemovePlace(p.id)}
-                      style={{ padding: "0.3rem 0.6rem", fontSize: "0.82rem" }}
-                    >
-                      <Trash2 size={14} />
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
+            {editorMode !== "closed" && (
+              <div
+                style={{
+                  position: "absolute",
+                  bottom: "0.75rem",
+                  left: "50%",
+                  transform: "translateX(-50%)",
+                  zIndex: 400,
+                  background: "rgba(15, 23, 42, 0.85)",
+                  color: "#ffffff",
+                  padding: "0.35rem 0.8rem",
+                  borderRadius: "999px",
+                  fontSize: "0.78rem",
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                }}
+              >
+                {draftPlace
+                  ? "Drag the amber pin or click the map to fine-tune"
+                  : "Search on the right or click anywhere on the map to drop a pin"}
+              </div>
             )}
           </div>
 
-          {hasAnyLocation && (
-            <div className="card">
-              <div className="desktop-only" style={{ overflowX: "auto" }}>
-                <table className="table" style={{ width: "100%" }}>
-                  <thead>
-                    <tr>
-                      <th>Device</th>
-                      <th>Person</th>
-                      <th>Last updated</th>
-                      <th>Coordinates</th>
-                      <th style={{ textAlign: "right" }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {locations.map((loc) => (
-                      <tr key={loc.deviceId}>
-                        <td><strong>{loc.name}</strong></td>
-                        <td>
-                          {loc.personName ? (
-                            <span>{loc.personName}</span>
-                          ) : (
-                            <span style={{ color: "var(--muted)" }}>Unassigned</span>
-                          )}
-                        </td>
-                        <td>
-                          {loc.updatedAt ? (
-                            <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
-                              <Clock size={14} />
-                              {formatRelative(loc.updatedAt)}
-                            </span>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td>
-                          {loc.latitude && loc.longitude
-                            ? `${loc.latitude.toFixed(5)}, ${loc.longitude.toFixed(5)}`
-                            : "—"}
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          {loc.latitude && loc.longitude && (
+          {/* Right tabbed panel */}
+          <div className="card location-panel">
+            {/* Tabs */}
+            <div
+              role="tablist"
+              aria-label="Location sections"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                borderBottom: "1px solid var(--border)",
+                background: "var(--bg)",
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "devices"}
+                onClick={() => setActiveTab("devices")}
+                style={{
+                  borderRadius: 0,
+                  padding: "0.75rem 0.9rem",
+                  background: activeTab === "devices" ? "var(--card)" : "transparent",
+                  color: activeTab === "devices" ? "var(--primary)" : "var(--muted)",
+                  borderBottom: activeTab === "devices" ? "2px solid var(--primary)" : "2px solid transparent",
+                  fontWeight: activeTab === "devices" ? 600 : 500,
+                  fontSize: "0.9rem",
+                }}
+              >
+                Devices ({visibleLocations.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "places"}
+                onClick={() => setActiveTab("places")}
+                style={{
+                  borderRadius: 0,
+                  padding: "0.75rem 0.9rem",
+                  background: activeTab === "places" ? "var(--card)" : "transparent",
+                  color: activeTab === "places" ? "var(--primary)" : "var(--muted)",
+                  borderBottom: activeTab === "places" ? "2px solid var(--primary)" : "2px solid transparent",
+                  fontWeight: activeTab === "places" ? 600 : 500,
+                  fontSize: "0.9rem",
+                }}
+              >
+                Saved Places ({places.length})
+              </button>
+            </div>
+
+            {/* Tab body */}
+            <div style={{ padding: "1rem", overflowY: "auto", flex: 1 }}>
+              {activeTab === "devices" ? (
+                visibleLocations.length === 0 ? (
+                  <p style={{ color: "var(--muted)", margin: 0, fontSize: "0.9rem" }}>
+                    No devices to display.
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                    {visibleLocations.map((loc) => {
+                      const isDesktop = (loc.platform || "").toLowerCase() === "windows";
+                      const hasCoords = loc.latitude !== 0 || loc.longitude !== 0;
+                      const isSelected = selectedDeviceId === loc.deviceId;
+                      return (
+                        <div
+                          key={loc.deviceId}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            setSelectedDeviceId(loc.deviceId);
+                            setSelectedPlaceId(null);
+                            if (hasCoords) {
+                              setFocusPoint((prev) => ({
+                                latitude: loc.latitude,
+                                longitude: loc.longitude,
+                                zoom: 16,
+                                seq: (prev?.seq ?? 0) + 1,
+                              }));
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              (e.currentTarget as HTMLDivElement).click();
+                            }
+                          }}
+                          style={{
+                            border: `1.5px solid ${isSelected ? "var(--primary)" : "var(--border)"}`,
+                            background: isSelected ? "#f0fdfa" : "var(--card)",
+                            borderRadius: "0.65rem",
+                            padding: "0.75rem 0.85rem",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "0.65rem",
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                              {isDesktop ? (
+                                <Monitor size={15} style={{ color: "var(--muted)", flexShrink: 0 }} />
+                              ) : (
+                                <Smartphone size={15} style={{ color: "var(--primary)", flexShrink: 0 }} />
+                              )}
+                              <strong style={{ fontSize: "0.94rem" }}>
+                                {loc.personName || loc.name}
+                              </strong>
+                              {isDesktop ? (
+                                <span
+                                  className="badge"
+                                  style={{ background: "#f1f5f9", color: "#475569", textTransform: "none" }}
+                                >
+                                  Approx. (IP)
+                                </span>
+                              ) : loc.currentPlaceName ? (
+                                <span className="badge badge-green" style={{ textTransform: "none" }}>
+                                  At {loc.currentPlaceName}
+                                </span>
+                              ) : hasCoords ? (
+                                <span
+                                  className="badge"
+                                  style={{ background: "#f1f5f9", color: "#475569", textTransform: "none" }}
+                                >
+                                  Away
+                                </span>
+                              ) : (
+                                <span
+                                  className="badge"
+                                  style={{ background: "#fef3c7", color: "#92400e", textTransform: "none" }}
+                                >
+                                  No GPS yet
+                                </span>
+                              )}
+                            </div>
+
+                            <div
+                              style={{
+                                fontSize: "0.8rem",
+                                color: "var(--muted)",
+                                marginTop: "0.25rem",
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              {loc.personName && <span>{loc.name} ·</span>}
+                              <span>{formatPlatform(loc.platform || "android")}</span>
+                              <span>·</span>
+                              <Clock size={12} />
+                              <span>{loc.updatedAt ? formatRelative(loc.updatedAt) : "Never"}</span>
+                            </div>
+                          </div>
+
+                          {hasCoords && (
                             <a
                               href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=15`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="button secondary"
-                              style={{ padding: "0.35rem 0.6rem", fontSize: "0.85rem" }}
+                              title="Open in OpenStreetMap"
+                              aria-label={`Open ${loc.personName || loc.name} in OpenStreetMap`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="icon-menu-trigger"
                             >
-                              <Navigation size={14} />
-                              Open in Maps
+                              <ExternalLink size={14} />
                             </a>
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : editorMode === "closed" ? (
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      marginBottom: "0.75rem",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <span style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+                      Shared places apply across assigned devices.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={openAddEditor}
+                      style={{ padding: "0.38rem 0.7rem", fontSize: "0.82rem", whiteSpace: "nowrap" }}
+                    >
+                      <Plus size={14} />
+                      Add Place
+                    </button>
+                  </div>
 
-              <ul className="list mobile-only">
-                {locations.map((loc) => (
-                  <li key={loc.deviceId} style={{ gap: "0.75rem" }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>
-                        {loc.name}
-                        {loc.personName && (
-                          <span style={{ color: "var(--muted)", fontWeight: 400 }}> · {loc.personName}</span>
+                  {places.length === 0 ? (
+                    <div
+                      style={{
+                        border: "1px dashed var(--border)",
+                        borderRadius: "0.65rem",
+                        padding: "1.25rem 1rem",
+                        textAlign: "center",
+                      }}
+                    >
+                      <MapPin size={22} style={{ color: "var(--muted)", marginBottom: "0.35rem" }} />
+                      <div style={{ fontWeight: 600, marginBottom: "0.25rem" }}>No Saved Places yet</div>
+                      <p style={{ color: "var(--muted)", fontSize: "0.84rem", margin: "0 0 0.85rem" }}>
+                        Add Home, School, or Practice once and get arrival/departure alerts for your family.
+                      </p>
+                      <button type="button" onClick={openAddEditor} style={{ fontSize: "0.86rem" }}>
+                        <Plus size={15} />
+                        Add your first place
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                      {places.map((p) => {
+                        const isSelected = selectedPlaceId === p.id;
+                        return (
+                          <div
+                            key={p.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setSelectedPlaceId(p.id);
+                              setSelectedDeviceId(null);
+                              setFocusPoint((prev) => ({
+                                latitude: p.latitude,
+                                longitude: p.longitude,
+                                zoom: 16,
+                                seq: (prev?.seq ?? 0) + 1,
+                              }));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                (e.currentTarget as HTMLDivElement).click();
+                              }
+                            }}
+                            style={{
+                              border: `1.5px solid ${isSelected ? "var(--primary)" : "var(--border)"}`,
+                              background: isSelected ? "#f0fdfa" : "var(--card)",
+                              borderRadius: "0.65rem",
+                              padding: "0.75rem 0.85rem",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "0.5rem" }}>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                                  {p.name}{" "}
+                                  <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.82rem" }}>
+                                    · {formatRadiusLabel(p.radius_meters)}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.18rem" }}>
+                                  {formatPlaceAssignment(p)}
+                                </div>
+                                <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap", marginTop: "0.4rem" }}>
+                                  {p.notify_on_enter && <span className="badge badge-green">Arrival</span>}
+                                  {p.notify_on_exit && <span className="badge badge-amber">Departure</span>}
+                                </div>
+                              </div>
+
+                              <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="icon-menu-trigger"
+                                  aria-label={`Edit ${p.name}`}
+                                  title="Edit place"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openEditEditor(p);
+                                  }}
+                                >
+                                  <Edit2 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-menu-trigger"
+                                  aria-label={`Delete ${p.name}`}
+                                  title="Delete place"
+                                  disabled={savingPlace}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeletePlace(p);
+                                  }}
+                                  style={{ color: "var(--danger)" }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* Add / Edit Place inline editor */
+                <form onSubmit={handleSavePlace} style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      className="icon-menu-trigger"
+                      aria-label="Back to Saved Places"
+                      onClick={closeEditor}
+                    >
+                      <ArrowLeft size={15} />
+                    </button>
+                    <strong style={{ fontSize: "0.98rem" }}>
+                      {editorMode === "edit" ? `Edit ${placeName || "Place"}` : "Add Saved Place"}
+                    </strong>
+                  </div>
+
+                  {/* Address / place search */}
+                  <div ref={searchContainerRef} style={{ position: "relative" }}>
+                    <label htmlFor="place-search" style={{ fontSize: "0.82rem" }}>
+                      Find address or place
+                    </label>
+                    <div style={{ display: "flex", gap: "0.4rem" }}>
+                      <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
+                        <Search
+                          size={15}
+                          aria-hidden="true"
+                          style={{
+                            position: "absolute",
+                            left: "0.65rem",
+                            top: "50%",
+                            transform: "translateY(-50%)",
+                            color: "var(--muted)",
+                            pointerEvents: "none",
+                          }}
+                        />
+                        <input
+                          id="place-search"
+                          type="text"
+                          placeholder="Address, postcode, or school…"
+                          value={searchQuery}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
+                            if (e.target.value.trim().length < 2) setResultsOpen(false);
+                          }}
+                          onFocus={() => {
+                            if (searchResults.length > 0 || searchError || hasSearched) setResultsOpen(true);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              runLocationSearch(searchQuery);
+                            } else if (e.key === "Escape") {
+                              setResultsOpen(false);
+                            }
+                          }}
+                          style={{
+                            paddingLeft: "2.1rem",
+                            paddingRight: searchQuery ? "2rem" : undefined,
+                            fontSize: "0.9rem",
+                          }}
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            aria-label="Clear location search"
+                            onClick={clearSearch}
+                            style={{
+                              position: "absolute",
+                              right: "0.3rem",
+                              top: "50%",
+                              transform: "translateY(-50%)",
+                              padding: "0.2rem",
+                              background: "transparent",
+                              color: "var(--muted)",
+                              border: 0,
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
                         )}
                       </div>
-                      <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.2rem", display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
-                        <Clock size={12} />
-                        <span>{loc.updatedAt ? formatRelative(loc.updatedAt) : "No timestamp"}</span>
-                        {loc.latitude && loc.longitude ? (
-                          <span>· {loc.latitude.toFixed(4)}, {loc.longitude.toFixed(4)}</span>
-                        ) : null}
-                      </div>
-                    </div>
-                    {loc.latitude && loc.longitude && (
-                      <a
-                        href={`https://www.openstreetmap.org/?mlat=${loc.latitude}&mlon=${loc.longitude}&zoom=15`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="button secondary"
-                        style={{ padding: "0.35rem 0.65rem", fontSize: "0.82rem" }}
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={searching || searchQuery.trim().length < 2}
+                        onClick={() => runLocationSearch(searchQuery)}
+                        style={{ padding: "0.45rem 0.7rem", fontSize: "0.84rem" }}
                       >
-                        <Navigation size={13} />
-                        Maps
-                      </a>
+                        {searching ? "…" : "Go"}
+                      </button>
+                    </div>
+
+                    {resultsOpen && (searching || searchError || hasSearched) && (
+                      <div
+                        role="listbox"
+                        aria-label="Location search results"
+                        style={{
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          top: "calc(100% + 0.25rem)",
+                          zIndex: 50,
+                          background: "var(--card)",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.5rem",
+                          boxShadow: "0 12px 28px -6px rgba(15, 23, 42, 0.16)",
+                          maxHeight: 220,
+                          overflowY: "auto",
+                        }}
+                      >
+                        {searching ? (
+                          <div style={{ padding: "0.65rem 0.8rem", color: "var(--muted)", fontSize: "0.84rem" }}>
+                            Searching…
+                          </div>
+                        ) : searchError ? (
+                          <div style={{ padding: "0.65rem 0.8rem", color: "var(--danger)", fontSize: "0.84rem" }}>
+                            {searchError}
+                          </div>
+                        ) : searchResults.length === 0 ? (
+                          <div style={{ padding: "0.65rem 0.8rem", color: "var(--muted)", fontSize: "0.84rem" }}>
+                            No matching locations found.
+                          </div>
+                        ) : (
+                          searchResults.map((item, idx) => (
+                            <button
+                              key={`${item.latitude}-${item.longitude}-${idx}`}
+                              type="button"
+                              role="option"
+                              aria-selected={false}
+                              className="dropdown-item"
+                              onClick={() => handleSelectSearchResult(item)}
+                              style={{
+                                borderRadius: 0,
+                                borderBottom: "1px solid var(--border)",
+                                padding: "0.55rem 0.75rem",
+                                alignItems: "flex-start",
+                              }}
+                            >
+                              <MapPin size={15} style={{ color: "var(--primary)", flexShrink: 0, marginTop: "0.15rem" }} />
+                              <span style={{ minWidth: 0 }}>
+                                <span style={{ display: "block", fontWeight: 600, fontSize: "0.86rem" }}>{item.name}</span>
+                                <span
+                                  style={{
+                                    display: "block",
+                                    fontSize: "0.76rem",
+                                    color: "var(--muted)",
+                                    whiteSpace: "normal",
+                                    wordBreak: "break-word",
+                                  }}
+                                >
+                                  {item.display_name}
+                                </span>
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
                     )}
-                  </li>
-                ))}
-              </ul>
+
+                    {selectedSearchLabel && (
+                      <div style={{ marginTop: "0.3rem", fontSize: "0.76rem", color: "var(--muted)" }}>
+                        Pinned: {selectedSearchLabel}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Place Name + Quick presets */}
+                  <div>
+                    <label htmlFor="place-name" style={{ fontSize: "0.82rem" }}>Place name</label>
+                    <input
+                      id="place-name"
+                      type="text"
+                      placeholder="e.g. Home"
+                      value={placeName}
+                      onChange={(e) => setPlaceName(e.target.value)}
+                      required
+                      style={{ fontSize: "0.92rem" }}
+                    />
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.4rem" }}>
+                      {PLACE_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className="secondary"
+                          onClick={() => setPlaceName(preset)}
+                          style={{
+                            padding: "0.18rem 0.5rem",
+                            fontSize: "0.75rem",
+                            background: placeName === preset ? "#f0fdfa" : undefined,
+                            borderColor: placeName === preset ? "var(--primary)" : undefined,
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Radius slider + quick presets */}
+                  <div>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.2rem" }}>
+                      <label htmlFor="place-radius" style={{ margin: 0, fontSize: "0.82rem" }}>
+                        Zone radius
+                      </label>
+                      <strong style={{ fontSize: "0.84rem", color: "var(--primary)" }}>
+                        {formatRadiusLabel(placeRadius)}
+                      </strong>
+                    </div>
+                    <input
+                      id="place-radius"
+                      type="range"
+                      min={100}
+                      max={2000}
+                      step={50}
+                      value={Math.min(2000, Math.max(100, placeRadius))}
+                      onChange={(e) => setPlaceRadius(parseInt(e.target.value, 10))}
+                    />
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.3rem" }}>
+                      {RADIUS_PRESETS.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className="secondary"
+                          onClick={() => setPlaceRadius(r)}
+                          style={{
+                            padding: "0.16rem 0.45rem",
+                            fontSize: "0.74rem",
+                            background: placeRadius === r ? "#f0fdfa" : undefined,
+                            borderColor: placeRadius === r ? "var(--primary)" : undefined,
+                          }}
+                        >
+                          {formatRadiusLabel(r)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Applies to */}
+                  <div>
+                    <label style={{ fontSize: "0.82rem", marginBottom: "0.35rem" }}>Applies to</label>
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        background: "var(--bg)",
+                        padding: "0.2rem",
+                        borderRadius: "0.5rem",
+                        border: "1px solid var(--border)",
+                        gap: "0.2rem",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setApplyToAllMobile(true)}
+                        style={{
+                          padding: "0.35rem 0.5rem",
+                          fontSize: "0.8rem",
+                          borderRadius: "0.35rem",
+                          background: applyToAllMobile ? "var(--card)" : "transparent",
+                          color: applyToAllMobile ? "var(--text)" : "var(--muted)",
+                          fontWeight: applyToAllMobile ? 600 : 500,
+                          boxShadow: applyToAllMobile ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                        }}
+                      >
+                        All mobile devices
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setApplyToAllMobile(false)}
+                        style={{
+                          padding: "0.35rem 0.5rem",
+                          fontSize: "0.8rem",
+                          borderRadius: "0.35rem",
+                          background: !applyToAllMobile ? "var(--card)" : "transparent",
+                          color: !applyToAllMobile ? "var(--text)" : "var(--muted)",
+                          fontWeight: !applyToAllMobile ? 600 : 500,
+                          boxShadow: !applyToAllMobile ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                        }}
+                      >
+                        Specific devices
+                      </button>
+                    </div>
+
+                    {!applyToAllMobile && (
+                      <div
+                        style={{
+                          marginTop: "0.45rem",
+                          border: "1px solid var(--border)",
+                          borderRadius: "0.5rem",
+                          padding: "0.5rem 0.65rem",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "0.35rem",
+                          maxHeight: 130,
+                          overflowY: "auto",
+                        }}
+                      >
+                        {enrichedLocations.map((loc) => {
+                          const checked = selectedPlaceDeviceIds.includes(loc.deviceId);
+                          return (
+                            <label
+                              key={loc.deviceId}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.45rem",
+                                margin: 0,
+                                fontSize: "0.82rem",
+                                fontWeight: 400,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setSelectedPlaceDeviceIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, loc.deviceId]
+                                      : prev.filter((id) => id !== loc.deviceId)
+                                  );
+                                }}
+                                style={{ width: "auto" }}
+                              />
+                              <span>
+                                {loc.personName ? `${loc.personName} (${loc.name})` : loc.name}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Auto check-in alerts */}
+                  <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.83rem" }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", margin: 0, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={notifyEnter}
+                        onChange={(e) => setNotifyEnter(e.target.checked)}
+                        style={{ width: "auto" }}
+                      />
+                      Notify on arrival
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", gap: "0.4rem", margin: 0, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={notifyExit}
+                        onChange={(e) => setNotifyExit(e.target.checked)}
+                        style={{ width: "auto" }}
+                      />
+                      Notify on departure
+                    </label>
+                  </div>
+
+                  {/* Collapsible Advanced coordinates */}
+                  <div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => setShowAdvancedCoords((v) => !v)}
+                      style={{
+                        width: "100%",
+                        justifyContent: "space-between",
+                        padding: "0.4rem 0.65rem",
+                        fontSize: "0.8rem",
+                        color: "var(--muted)",
+                      }}
+                    >
+                      <span>
+                        Advanced coordinates
+                        {draftPlace ? ` (${draftPlace.latitude.toFixed(4)}, ${draftPlace.longitude.toFixed(4)})` : ""}
+                      </span>
+                      {showAdvancedCoords ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+
+                    {showAdvancedCoords && (
+                      <div style={{ marginTop: "0.5rem", display: "grid", gap: "0.45rem" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.45rem" }}>
+                          <input
+                            type="number"
+                            step="any"
+                            placeholder="Latitude"
+                            value={placeLat}
+                            onChange={(e) => {
+                              setPlaceLat(e.target.value);
+                              setSelectedSearchLabel("");
+                            }}
+                            style={{ fontSize: "0.86rem" }}
+                          />
+                          <input
+                            type="number"
+                            step="any"
+                            placeholder="Longitude"
+                            value={placeLon}
+                            onChange={(e) => {
+                              setPlaceLon(e.target.value);
+                              setSelectedSearchLabel("");
+                            }}
+                            style={{ fontSize: "0.86rem" }}
+                          />
+                        </div>
+                        {firstMobileWithCoords && (
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => {
+                              setPlaceLat(firstMobileWithCoords.latitude.toFixed(5));
+                              setPlaceLon(firstMobileWithCoords.longitude.toFixed(5));
+                              setSelectedSearchLabel("");
+                              setFocusPoint((prev) => ({
+                                latitude: firstMobileWithCoords.latitude,
+                                longitude: firstMobileWithCoords.longitude,
+                                zoom: 16,
+                                seq: (prev?.seq ?? 0) + 1,
+                              }));
+                            }}
+                            style={{ padding: "0.3rem 0.55rem", fontSize: "0.78rem" }}
+                          >
+                            Use {firstMobileWithCoords.personName || firstMobileWithCoords.name}&apos;s current location
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Save / Cancel */}
+                  <div style={{ display: "flex", gap: "0.5rem", paddingTop: "0.2rem" }}>
+                    <button type="submit" disabled={savingPlace} style={{ flex: 1, fontSize: "0.9rem" }}>
+                      {savingPlace
+                        ? "Saving…"
+                        : editorMode === "edit"
+                        ? "Save Changes"
+                        : "Save Place"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={closeEditor}
+                      style={{ fontSize: "0.9rem" }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
-          )}
-        </>
+          </div>
+        </div>
       )}
     </div>
   );

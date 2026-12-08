@@ -338,6 +338,43 @@ class DeviceGeofencesUpdate(BaseModel):
     places: list[SavedPlace] = Field(default_factory=list)
 
 
+class FamilyPlaceCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+    radius_meters: float = Field(default=150.0, ge=100.0, le=5000.0)
+    notify_on_enter: bool = True
+    notify_on_exit: bool = True
+    apply_to_all_mobile: bool = True
+    device_ids: list[str] = Field(default_factory=list)
+
+
+class FamilyPlaceUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    latitude: float | None = Field(None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(None, ge=-180.0, le=180.0)
+    radius_meters: float | None = Field(None, ge=100.0, le=5000.0)
+    notify_on_enter: bool | None = None
+    notify_on_exit: bool | None = None
+    apply_to_all_mobile: bool | None = None
+    device_ids: list[str] | None = None
+
+
+class FamilyPlaceOut(BaseModel):
+    id: str
+    family_id: str
+    name: str
+    latitude: float
+    longitude: float
+    radius_meters: float
+    notify_on_enter: bool
+    notify_on_exit: bool
+    apply_to_all_mobile: bool
+    device_ids: list[str] = Field(default_factory=list)
+    assigned_device_ids: list[str] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
 class ChildCheckInRequest(BaseModel):
     latitude: float | None = Field(None, ge=-90.0, le=90.0)
     longitude: float | None = Field(None, ge=-180.0, le=180.0)

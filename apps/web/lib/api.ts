@@ -117,6 +117,22 @@ export const api = {
   deleteFamilyProfile: (familyId: string, profileId: string) =>
     fetchJson(`/api/v1/families/${familyId}/profiles/${profileId}`, { method: "DELETE" }),
 
+  // Family Saved Places (Geofencing)
+  listFamilyPlaces: (familyId: string) =>
+    fetchJson(`/api/v1/families/${familyId}/places`) as Promise<FamilyPlace[]>,
+  createFamilyPlace: (familyId: string, data: FamilyPlacePayload) =>
+    fetchJson(`/api/v1/families/${familyId}/places`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }) as Promise<FamilyPlace>,
+  updateFamilyPlace: (familyId: string, placeId: string, data: Partial<FamilyPlacePayload>) =>
+    fetchJson(`/api/v1/families/${familyId}/places/${placeId}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }) as Promise<FamilyPlace>,
+  deleteFamilyPlace: (familyId: string, placeId: string) =>
+    fetchJson(`/api/v1/families/${familyId}/places/${placeId}`, { method: "DELETE" }),
+
   // Devices
   generatePairingCode: (data: {
     family_id: string;
@@ -453,6 +469,24 @@ export interface SavedPlace {
   radius_meters: number;
   notify_on_enter: boolean;
   notify_on_exit: boolean;
+}
+
+export interface FamilyPlacePayload {
+  name: string;
+  latitude: number;
+  longitude: number;
+  radius_meters: number;
+  notify_on_enter: boolean;
+  notify_on_exit: boolean;
+  apply_to_all_mobile: boolean;
+  device_ids: string[];
+}
+
+export interface FamilyPlace extends FamilyPlacePayload {
+  id: string;
+  family_id: string;
+  assigned_device_ids: string[];
+  updated_at?: string | null;
 }
 
 export interface GeocodeResult {

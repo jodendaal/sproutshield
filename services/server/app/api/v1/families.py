@@ -17,10 +17,13 @@ from app.crud import (
     list_user_families,
     update_family,
 )
-from app.db.models import AppUsage, Device, FamilyMember, PolicyProfile, PushSubscription, User
+from app.db.models import AppUsage, Device, FamilyMember, FamilyPlace, PolicyProfile, PushSubscription, User
 from app.schemas import (
     FamilyCreate,
     FamilyOut,
+    FamilyPlaceCreate,
+    FamilyPlaceOut,
+    FamilyPlaceUpdate,
     PolicyProfileCreate,
     PolicyProfileOut,
     PolicyProfileUpdate,
@@ -655,6 +658,172 @@ def delete_family_profile(
 
     db.flush()
     db.delete(profile)
+    db.commit()
+    return None
+
+
+def _assigned_device_ids_for_place(place: FamilyPlace, family) -> list[str]:
+    explicit = set(place.device_ids or [])
+    result: list[str] = []
+    for dev in family.devices:
+        is_mobile = (dev.platform or "").lower() != "windows"
+        if (place.apply_to_all_mobile and is_mobile) or (dev.id in explicit):
+            result.append(dev.id)
+    return result
+
+
+def _serialize_family_place(place: FamilyPlace, family) -> FamilyPlaceOut:
+    valid_ids = {d.id for d in family.devices}
+    explicit = [did for did in (place.device_ids or []) if did in valid_ids]
+    return FamilyPlaceOut(
+        id=place.id,
+        family_id=place.family_id,
+        name=place.name,
+        latitude=place.latitude,
+        longitude=place.longitude,
+        radius_meters=place.radius_meters,
+        notify_on_enter=place.notify_on_enter,
+        notify_on_exit=place.notify_on_exit,
+        apply_to_all_mobile=place.apply_to_all_mobile,
+        device_ids=explicit,
+        assigned_device_ids=_assigned_device_ids_for_place(place, family),
+        updated_at=place.updated_at,
+    )
+
+
+def _bump_policy_versions_for_devices(family, device_ids: set[str]) -> None:
+    for dev in family.devices:
+        if dev.id in device_ids and dev.policy is not None:
+            dev.policy.version += 1
+
+
+def _validate_family_device_ids(family, device_ids: list[str]) -> list[str]:
+    valid_ids = {d.id for d in family.devices}
+    deduped: list[str] = []
+    for did in device_ids:
+        if did not in valid_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="One or more selected devices do not belong to this family",
+            )
+        if did not in deduped:
+            deduped.append(did)
+    return deduped
+
+
+@router.get("/{family_id}/places", response_model=list[FamilyPlaceOut])
+def list_family_places(
+    family_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_member(db, family_id, current_user.id)
+    places = (
+        db.query(FamilyPlace)
+        .filter(FamilyPlace.family_id == family_id)
+        .order_by(FamilyPlace.created_at.asc())
+        .all()
+    )
+    return [_serialize_family_place(place, family) for place in places]
+
+
+@router.post("/{family_id}/places", response_model=FamilyPlaceOut, status_code=status.HTTP_201_CREATED)
+def create_family_place(
+    family_id: str,
+    payload: FamilyPlaceCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_member(db, family_id, current_user.id)
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Place name is required")
+    validated_device_ids = _validate_family_device_ids(family, payload.device_ids)
+
+    place = FamilyPlace(
+        family_id=family_id,
+        name=clean_name,
+        latitude=payload.latitude,
+        longitude=payload.longitude,
+        radius_meters=payload.radius_meters,
+        notify_on_enter=payload.notify_on_enter,
+        notify_on_exit=payload.notify_on_exit,
+        apply_to_all_mobile=payload.apply_to_all_mobile,
+        device_ids=validated_device_ids,
+    )
+    db.add(place)
+    db.flush()
+    _bump_policy_versions_for_devices(family, set(_assigned_device_ids_for_place(place, family)))
+    db.commit()
+    db.refresh(place)
+    return _serialize_family_place(place, family)
+
+
+@router.put("/{family_id}/places/{place_id}", response_model=FamilyPlaceOut)
+def update_family_place(
+    family_id: str,
+    place_id: str,
+    payload: FamilyPlaceUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_member(db, family_id, current_user.id)
+    place = (
+        db.query(FamilyPlace)
+        .filter(FamilyPlace.id == place_id, FamilyPlace.family_id == family_id)
+        .first()
+    )
+    if not place:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved place not found")
+
+    affected = set(_assigned_device_ids_for_place(place, family))
+
+    if payload.name is not None:
+        clean_name = payload.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Place name is required")
+        place.name = clean_name
+    if payload.latitude is not None:
+        place.latitude = payload.latitude
+    if payload.longitude is not None:
+        place.longitude = payload.longitude
+    if payload.radius_meters is not None:
+        place.radius_meters = payload.radius_meters
+    if payload.notify_on_enter is not None:
+        place.notify_on_enter = payload.notify_on_enter
+    if payload.notify_on_exit is not None:
+        place.notify_on_exit = payload.notify_on_exit
+    if payload.apply_to_all_mobile is not None:
+        place.apply_to_all_mobile = payload.apply_to_all_mobile
+    if payload.device_ids is not None:
+        place.device_ids = _validate_family_device_ids(family, payload.device_ids)
+
+    affected.update(_assigned_device_ids_for_place(place, family))
+    _bump_policy_versions_for_devices(family, affected)
+    db.commit()
+    db.refresh(place)
+    return _serialize_family_place(place, family)
+
+
+@router.delete("/{family_id}/places/{place_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_family_place(
+    family_id: str,
+    place_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_member(db, family_id, current_user.id)
+    place = (
+        db.query(FamilyPlace)
+        .filter(FamilyPlace.id == place_id, FamilyPlace.family_id == family_id)
+        .first()
+    )
+    if not place:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved place not found")
+
+    affected = set(_assigned_device_ids_for_place(place, family))
+    db.delete(place)
+    _bump_policy_versions_for_devices(family, affected)
     db.commit()
     return None
 

@@ -40,6 +40,50 @@ def parse_saved_places(raw_rules: list[dict[str, Any]] | None) -> list[SavedPlac
     return places
 
 
+def resolve_effective_places(device: Device) -> list[SavedPlace]:
+    """Merge family-level Saved Places assigned to this device with any legacy device rules."""
+    places: list[SavedPlace] = []
+    seen_ids: set[str] = set()
+    is_mobile = (device.platform or "").lower() != "windows"
+
+    family = getattr(device, "family", None)
+    if family is not None:
+        for fp in getattr(family, "places", None) or []:
+            explicit_ids = set(fp.device_ids or [])
+            if (fp.apply_to_all_mobile and is_mobile) or (device.id in explicit_ids):
+                places.append(
+                    SavedPlace(
+                        id=fp.id,
+                        name=fp.name,
+                        latitude=fp.latitude,
+                        longitude=fp.longitude,
+                        radius_meters=fp.radius_meters,
+                        notify_on_enter=fp.notify_on_enter,
+                        notify_on_exit=fp.notify_on_exit,
+                    )
+                )
+                seen_ids.add(fp.id)
+
+    legacy = parse_saved_places(device.policy.location_rules if device.policy else None)
+    for place in legacy:
+        if place.id not in seen_ids:
+            places.append(place)
+            seen_ids.add(place.id)
+
+    return places
+
+
+def resolve_device_actor_name(device: Device) -> str:
+    """Return the assigned family member's name if linked, else the device name."""
+    child_user_id = getattr(device, "child_user_id", None)
+    family = getattr(device, "family", None)
+    if child_user_id and family is not None:
+        for member in getattr(family, "members", None) or []:
+            if member.user_id == child_user_id and member.user and (member.user.name or "").strip():
+                return member.user.name.strip()
+    return device.name
+
+
 def find_matching_place(lat: float, lon: float, places: list[SavedPlace]) -> SavedPlace | None:
     """Return the closest SavedPlace containing (lat, lon), or None."""
     best: SavedPlace | None = None
@@ -62,7 +106,10 @@ def evaluate_geofences(
     Evaluate device coordinates against saved places using exit hysteresis
     and transition cooldowns to avoid GPS-jitter alert storms.
     """
-    places = parse_saved_places(device.policy.location_rules if device.policy else None)
+    places = resolve_effective_places(device)
+    actor = resolve_device_actor_name(device)
+    device_detail = f", device: {device.name}" if actor != device.name else ""
+
     place_ids = {p.id for p in places}
     state: dict[str, Any] = {
         k: v for k, v in (device.geofence_state or {}).items() if k in place_ids
@@ -99,10 +146,10 @@ def evaluate_geofences(
                 transitions.append(
                     {
                         "severity": "low",
-                        "summary": f"{device.name} arrived at {place.name}",
+                        "summary": f"{actor} arrived at {place.name}",
                         "details": (
                             f"Place: {place.name}, distance: {round(dist)}m, "
-                            f"radius: {round(place.radius_meters)}m"
+                            f"radius: {round(place.radius_meters)}m{device_detail}"
                         ),
                     }
                 )
@@ -116,10 +163,10 @@ def evaluate_geofences(
                 transitions.append(
                     {
                         "severity": "medium",
-                        "summary": f"{device.name} left {place.name}",
+                        "summary": f"{actor} left {place.name}",
                         "details": (
                             f"Place: {place.name}, distance: {round(dist)}m, "
-                            f"radius: {round(place.radius_meters)}m"
+                            f"radius: {round(place.radius_meters)}m{device_detail}"
                         ),
                     }
                 )

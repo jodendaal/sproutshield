@@ -46,7 +46,13 @@ from app.schemas import (
     ScreenTimeSettings,
     WebFilteringSettings,
 )
-from app.services.geofencing import evaluate_geofences, find_matching_place, parse_saved_places
+from app.services.geofencing import (
+    evaluate_geofences,
+    find_matching_place,
+    parse_saved_places,
+    resolve_device_actor_name,
+    resolve_effective_places,
+)
 from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
 from app.services.policy_profiles import (
     ensure_device_policy_row,
@@ -239,7 +245,7 @@ def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
         app_rules=merged_app,
         web_rules=effective_web_rules,
         time_rules=(policy.time_rules or []) if policy else [],
-        location_rules=(policy.location_rules or []) if policy else [],
+        location_rules=[p.model_dump() for p in resolve_effective_places(device)],
         ml_settings=MlSettings(**(policy.ml_settings or ml_defaults.model_dump())) if policy else ml_defaults,
         web_filtering=WebFilteringSettings(**effective_wf_dict),
         screen_time=normalize_screen_time(policy.screen_time if policy else None),
@@ -751,21 +757,22 @@ def child_location_check_in(
         lat = float(payload.latitude)
         lon = float(payload.longitude)
         db.add(Location(device_id=device.id, latitude=lat, longitude=lon, timestamp=now))
-        places = parse_saved_places(device.policy.location_rules if device.policy else None)
+        places = resolve_effective_places(device)
         matched = find_matching_place(lat, lon, places)
         matched_place_name = matched.name if matched else None
         next_state, _ = evaluate_geofences(device, lat, lon, now)
         device.geofence_state = dict(next_state)
 
+    actor = resolve_device_actor_name(device)
     note = (payload.note or "").strip() or None
     if matched_place_name and note:
-        summary = f"{device.name} checked in at {matched_place_name}: {note}"
+        summary = f"{actor} checked in at {matched_place_name}: {note}"
     elif matched_place_name:
-        summary = f"{device.name} checked in at {matched_place_name}"
+        summary = f"{actor} checked in at {matched_place_name}"
     elif note:
-        summary = f"{device.name} checked in: {note}"
+        summary = f"{actor} checked in: {note}"
     else:
-        summary = f"{device.name} sent a location check-in"
+        summary = f"{actor} sent a location check-in"
 
     detail_parts: list[str] = []
     if has_coords:

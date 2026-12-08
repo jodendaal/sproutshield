@@ -189,3 +189,105 @@ def test_child_location_check_in_matches_place_and_supports_note_only(client):
     alerts = client.get(f"/api/v1/families/{family_id}/alerts", headers=headers).json()["items"]
     assert len(alerts) == 2
     assert all(a["category"] == "check_in" for a in alerts)
+
+
+def test_family_places_crud_assignment_and_person_named_alerts(client, db_session):
+    headers = _auth_header(client, email="places-parent@example.com")
+    family_id = _create_family(client, headers, name="Places Family")
+
+    child = client.post(
+        f"/api/v1/families/{family_id}/children",
+        json={"name": "Sam", "role": "child"},
+        headers=headers,
+    ).json()
+
+    phone_pair, phone_key = pair_test_device(
+        client, headers, family_id, name="SM-S938B", platform="android", child_user_id=child["user_id"]
+    )
+    pc_pair, pc_key = pair_test_device(
+        client, headers, family_id, name="SAM-PC", platform="windows", child_user_id=child["user_id"]
+    )
+    phone_id = phone_pair["device_id"]
+    pc_id = pc_pair["device_id"]
+
+    # Create a Family Place targeting all mobile devices
+    create_res = client.post(
+        f"/api/v1/families/{family_id}/places",
+        json={
+            "name": "Home",
+            "latitude": 51.5000,
+            "longitude": -0.1000,
+            "radius_meters": 200.0,
+            "notify_on_enter": True,
+            "notify_on_exit": True,
+            "apply_to_all_mobile": True,
+            "device_ids": [],
+        },
+        headers=headers,
+    )
+    assert create_res.status_code == 201
+    place = create_res.json()
+    assert phone_id in place["assigned_device_ids"]
+    assert pc_id not in place["assigned_device_ids"]
+
+    # Phone policy includes Home; Windows PC policy does NOT
+    phone_policy = client.get(
+        f"/api/v1/devices/{phone_id}/policy",
+        headers=phone_key.auth_headers("GET", f"/api/v1/devices/{phone_id}/policy", phone_pair["access_token"]),
+    ).json()
+    assert len(phone_policy["location_rules"]) == 1
+    assert phone_policy["location_rules"][0]["name"] == "Home"
+
+    pc_policy = client.get(
+        f"/api/v1/devices/{pc_id}/policy",
+        headers=pc_key.auth_headers("GET", f"/api/v1/devices/{pc_id}/policy", pc_pair["access_token"]),
+    ).json()
+    assert pc_policy["location_rules"] == []
+
+    # Update Home -> reflected in phone policy
+    put_res = client.put(
+        f"/api/v1/families/{family_id}/places/{place['id']}",
+        json={"name": "Family Home", "radius_meters": 300.0},
+        headers=headers,
+    )
+    assert put_res.status_code == 200
+    assert put_res.json()["name"] == "Family Home"
+
+    # Trigger departure and arrival -> summary uses person name ("Sam"), not raw model ("SM-S938B")
+    loc_path = f"/api/v1/devices/{phone_id}/location"
+    client.post(
+        loc_path,
+        json={"latitude": 51.5000, "longitude": -0.1000},
+        headers=phone_key.auth_headers("POST", loc_path, phone_pair["access_token"]),
+    )
+    client.post(
+        loc_path,
+        json={"latitude": 51.5050, "longitude": -0.1000},
+        headers=phone_key.auth_headers("POST", loc_path, phone_pair["access_token"]),
+    )
+    alerts = client.get(f"/api/v1/families/{family_id}/alerts", headers=headers).json()["items"]
+    assert len(alerts) == 1
+    assert alerts[0]["summary"] == "Sam left Family Home"
+
+    dev = db_session.query(Device).filter(Device.id == phone_id).first()
+    state = copy.deepcopy(dev.geofence_state)
+    state[place["id"]]["last_transition_at"] = (utc_now() - timedelta(minutes=10)).isoformat()
+    dev.geofence_state = state
+    db_session.commit()
+
+    client.post(
+        loc_path,
+        json={"latitude": 51.5000, "longitude": -0.1000},
+        headers=phone_key.auth_headers("POST", loc_path, phone_pair["access_token"]),
+    )
+    alerts = client.get(f"/api/v1/families/{family_id}/alerts", headers=headers).json()["items"]
+    assert any(a["summary"] == "Sam arrived at Family Home" for a in alerts)
+
+    # Delete Family Place -> removed from phone policy
+    del_res = client.delete(f"/api/v1/families/{family_id}/places/{place['id']}", headers=headers)
+    assert del_res.status_code == 204
+    phone_policy_after = client.get(
+        f"/api/v1/devices/{phone_id}/policy",
+        headers=phone_key.auth_headers("GET", f"/api/v1/devices/{phone_id}/policy", phone_pair["access_token"]),
+    ).json()
+    assert phone_policy_after["location_rules"] == []
