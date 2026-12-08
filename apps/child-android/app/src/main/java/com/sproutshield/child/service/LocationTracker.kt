@@ -65,20 +65,27 @@ class LocationTracker(context: Context) {
     /**
      * Obtain a fresh GPS/network fix when [preferFresh] is true, falling back to
      * Play Services' cached location and Android's framework [LocationManager].
+     *
+     * When [highAccuracy] is false, uses [Priority.PRIORITY_BALANCED_POWER_ACCURACY]
+     * (Wi-Fi + cell towers) to avoid waking the dedicated GPS radio during routine
+     * background syncs.
      */
-    suspend fun getCurrentOrLastLocation(preferFresh: Boolean = true): Pair<Double, Double>? {
+    suspend fun getCurrentOrLastLocation(
+        preferFresh: Boolean = true,
+        highAccuracy: Boolean = true
+    ): Pair<Double, Double>? {
         if (!hasPermission()) return null
 
         if (preferFresh) {
-            val priority = if (hasFineLocationPermission()) {
+            val priority = if (highAccuracy && hasFineLocationPermission()) {
                 Priority.PRIORITY_HIGH_ACCURACY
             } else {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY
             }
             requestCurrentLocation(
                 priority = priority,
-                maxUpdateAgeMs = 60_000L,
-                durationMs = 10_000L
+                maxUpdateAgeMs = if (highAccuracy) 60_000L else 3L * 60_000L,
+                durationMs = if (highAccuracy) 10_000L else 8_000L
             )?.let { return it }
 
             runCatching { getLastLocation() }.getOrNull()?.let { return it }

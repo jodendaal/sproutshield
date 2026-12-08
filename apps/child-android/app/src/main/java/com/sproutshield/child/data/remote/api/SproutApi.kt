@@ -43,7 +43,8 @@ interface SproutApi {
     @GET("devices/{device_id}/policy")
     suspend fun getPolicy(
         @Path("device_id") deviceId: String,
-        @Header("Authorization") authHeader: String
+        @Header("Authorization") authHeader: String,
+        @Header("If-None-Match") ifNoneMatch: String? = null
     ): Response<PolicyResponse>
 
     @POST("devices/{device_id}/location")

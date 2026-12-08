@@ -64,7 +64,8 @@ class MockSproutApi : SproutApi {
 
     override suspend fun getPolicy(
         deviceId: String,
-        authHeader: String
+        authHeader: String,
+        ifNoneMatch: String?
     ): Response<PolicyResponse> {
         val samplePolicy = PolicyResponse(
             version = 2,

@@ -22,6 +22,10 @@ import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Periodic worker that keeps the device in sync with the SproutShield backend.
@@ -58,35 +62,51 @@ class SproutWorker(
             return@withContext runPostUpdateCheckIn()
         }
 
-        // 1. Sync policy even when locked/screen-off so notifications and unlock scans use fresh rules.
-        repository.syncPolicy().onSuccess { response ->
-            val policy = PolicyCache.persistAndUpdate(applicationContext, response)
-            Log.i(TAG, "Policy synced (version ${policy.version})")
-        }.onFailure {
-            Log.e(TAG, "Policy sync failed", it)
-        }
-
-        SproutVpnService.startIfEnabledAndPrepared(applicationContext)
-
         val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val keyguardManager = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val isScreenOff = powerManager != null && !powerManager.isInteractive
         val isLocked = keyguardManager != null && keyguardManager.isKeyguardLocked
         if (isScreenOff || isLocked) {
-            maybePostIdleLocation()
+            maybeRunIdleSync()
             return@withContext Result.success()
         }
 
-        // 2. Post location (best-effort)
+        // 1. Check-in heartbeat first so the server returns the current policy_etag.
+        var checkInPolicyEtag: String? = null
+        repository.checkIn(ProtectionMonitor.collectStatus(applicationContext)).onSuccess { res ->
+            checkInPolicyEtag = res.policyEtag
+        }.onFailure {
+            Log.e(TAG, "Check-in failed", it)
+        }
+
+        // 2. Sync policy only when ETag changed (or no cached policy exists yet).
+        val cachedEtag = storage.cachedPolicyEtag
+        val hasCachedPolicy = !storage.cachedPolicyJson.isNullOrEmpty()
+        if (checkInPolicyEtag != null && checkInPolicyEtag == cachedEtag && hasCachedPolicy) {
+            Log.d(TAG, "Policy unchanged (etag=$cachedEtag); skipping GET /policy")
+        } else {
+            repository.syncPolicyIfChanged().onSuccess { response ->
+                if (response != null) {
+                    val policy = PolicyCache.persistAndUpdate(applicationContext, response)
+                    Log.i(TAG, "Policy synced (version ${policy.version})")
+                } else {
+                    Log.d(TAG, "Policy unchanged (304 Not Modified)")
+                }
+            }.onFailure {
+                Log.e(TAG, "Policy sync failed", it)
+            }
+        }
+
+        SproutVpnService.startIfEnabledAndPrepared(applicationContext)
+
+        // 3. Post balanced-power location (skipping redundant uploads <30m within 1h)
         try {
             if (locationTracker.hasPermission()) {
-                val coords = locationTracker.getCurrentOrLastLocation(preferFresh = true)
+                val coords = locationTracker.getCurrentOrLastLocation(preferFresh = true, highAccuracy = false)
                 if (coords != null) {
-                    repository.postLocation(coords.first, coords.second).onFailure { error ->
-                        Log.e(TAG, "Location upload failed", error)
-                    }
+                    maybeUploadLocation(coords)
                 } else {
-                    Log.w(TAG, "Location permission granted but no GPS fix available")
+                    Log.w(TAG, "Location permission granted but no location fix available")
                 }
             } else {
                 Log.w(TAG, "Location permission not granted")
@@ -95,7 +115,7 @@ class SproutWorker(
             Log.e(TAG, "Location read failed", e)
         }
 
-        // 3. Upload app usage sessions (best-effort)
+        // 4. Upload app usage sessions (best-effort)
         try {
             if (screenTimeTracker.hasUsageStatsPermission()) {
                 val batch = screenTimeTracker.collectPendingUsage()
@@ -116,16 +136,11 @@ class SproutWorker(
             Log.e(TAG, "Usage read failed", e)
         }
 
-        // 4. Check if accessibility protection was turned off since last run
+        // 5. Check if accessibility protection was turned off since last run
         checkAccessibilityTamper()
 
-        // 5. Flush any queued alerts that could not be sent while offline.
+        // 6. Flush any queued alerts that could not be sent while offline.
         AlertReporter.getInstance(applicationContext).flush()
-
-        // 6. Check-in heartbeat with live protection status
-        repository.checkIn(ProtectionMonitor.collectStatus(applicationContext)).onFailure {
-            Log.e(TAG, "Check-in failed", it)
-        }
 
         // We return success even on partial failures so WorkManager does not
         // treat a transient backend outage as a permanent failure.
@@ -191,30 +206,63 @@ class SproutWorker(
     }
 
     /**
-     * When the phone is locked or screen-off (e.g., in a school bag), skip heavy sync/ML
-     * work and only send a passive cached location at most once per hour.
+     * When the phone is locked or screen-off (e.g., in a school bag), back off all
+     * background network & location work to at most once per hour.
      */
-    private suspend fun maybePostIdleLocation() {
+    private suspend fun maybeRunIdleSync() {
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        val lastSent = prefs.getLong(KEY_LAST_IDLE_LOCATION_AT, 0L)
-        if (now - lastSent < IDLE_LOCATION_INTERVAL_MS) {
-            Log.d(TAG, "Screen off/locked and within idle location cooldown; skipping")
+        val lastIdleSync = prefs.getLong(KEY_LAST_IDLE_SYNC_AT, 0L)
+        if (now - lastIdleSync < IDLE_SYNC_INTERVAL_MS) {
+            Log.d(TAG, "Screen off/locked and within idle sync cooldown; skipping radio wakeup")
             return
         }
 
+        repository.syncPolicyIfChanged().onSuccess { response ->
+            if (response != null) {
+                val policy = PolicyCache.persistAndUpdate(applicationContext, response)
+                Log.i(TAG, "Idle policy synced (version ${policy.version})")
+            }
+        }.onFailure {
+            Log.e(TAG, "Idle policy sync failed", it)
+        }
+
+        SproutVpnService.startIfEnabledAndPrepared(applicationContext)
+
         try {
             if (locationTracker.hasPermission()) {
-                locationTracker.getCurrentOrLastLocation(preferFresh = false)?.let { (lat, lon) ->
-                    repository.postLocation(lat, lon).onSuccess {
-                        prefs.edit().putLong(KEY_LAST_IDLE_LOCATION_AT, now).apply()
-                    }.onFailure { error ->
-                        Log.e(TAG, "Idle location upload failed", error)
-                    }
+                locationTracker.getCurrentOrLastLocation(preferFresh = false, highAccuracy = false)?.let { coords ->
+                    maybeUploadLocation(coords)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Idle location read failed", e)
+        }
+
+        prefs.edit().putLong(KEY_LAST_IDLE_SYNC_AT, now).apply()
+    }
+
+    private suspend fun maybeUploadLocation(coords: Pair<Double, Double>) {
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val hasLast = prefs.contains(KEY_LAST_LOC_LAT) && prefs.contains(KEY_LAST_LOC_LON)
+        val lastLat = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LAT, 0f).toDouble() else null
+        val lastLon = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LON, 0f).toDouble() else null
+        val lastSentAt = prefs.getLong(KEY_LAST_LOC_SENT_AT, 0L)
+
+        if (!shouldUploadLocation(coords.first, coords.second, now, lastLat, lastLon, lastSentAt)) {
+            Log.d(TAG, "Location unchanged (<30m) and within heartbeat; skipping upload")
+            return
+        }
+
+        repository.postLocation(coords.first, coords.second).onSuccess {
+            prefs.edit()
+                .putFloat(KEY_LAST_LOC_LAT, coords.first.toFloat())
+                .putFloat(KEY_LAST_LOC_LON, coords.second.toFloat())
+                .putLong(KEY_LAST_LOC_SENT_AT, now)
+                .apply()
+        }.onFailure { error ->
+            Log.e(TAG, "Location upload failed", error)
         }
     }
 
@@ -225,8 +273,37 @@ class SproutWorker(
         private const val KEY_CHECK_IN_ONLY = "check_in_only"
         private const val MAX_VERSION_CHECK_IN_ATTEMPTS = 5
         private const val PREFS_NAME = "sproutshield_worker_prefs"
-        private const val KEY_LAST_IDLE_LOCATION_AT = "last_idle_location_at"
-        private const val IDLE_LOCATION_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
+        private const val KEY_LAST_IDLE_SYNC_AT = "last_idle_sync_at"
+        private const val KEY_LAST_LOC_LAT = "last_loc_lat"
+        private const val KEY_LAST_LOC_LON = "last_loc_lon"
+        private const val KEY_LAST_LOC_SENT_AT = "last_loc_sent_at"
+        private const val IDLE_SYNC_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
+        private const val LOCATION_HEARTBEAT_MS = 60L * 60L * 1000L // 1 hour
+        private const val MIN_LOCATION_DISPLACEMENT_METERS = 30.0
+
+        internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val earthRadiusM = 6_371_000.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val a = sin(dLat / 2) * sin(dLat / 2) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+                sin(dLon / 2) * sin(dLon / 2)
+            val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+            return earthRadiusM * c
+        }
+
+        internal fun shouldUploadLocation(
+            lat: Double,
+            lon: Double,
+            nowMs: Long,
+            lastLat: Double?,
+            lastLon: Double?,
+            lastSentAtMs: Long
+        ): Boolean {
+            if (lastLat == null || lastLon == null || lastSentAtMs <= 0L) return true
+            if (nowMs - lastSentAtMs >= LOCATION_HEARTBEAT_MS) return true
+            return distanceMeters(lastLat, lastLon, lat, lon) >= MIN_LOCATION_DISPLACEMENT_METERS
+        }
 
         internal fun shouldEnqueueVersionCheckIn(
             isPaired: Boolean,

@@ -196,3 +196,53 @@ def test_bulk_acknowledge_and_delete_alerts(client):
 
     final = client.get(f"/api/v1/families/{family_id}/alerts", headers=parent_headers).json()
     assert final["total"] == 0
+
+
+def test_policy_etag_304_and_check_in_policy_etag(client):
+    parent_headers = _auth_header(client, email="etag-parent@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "ETag Family"}, headers=parent_headers).json()["id"]
+    paired, key = pair_test_device(client, parent_headers, family_id, name="Phone")
+    device_id = paired["device_id"]
+
+    policy_path = f"/api/v1/devices/{device_id}/policy"
+    r1 = client.get(policy_path, headers=key.auth_headers("GET", policy_path, paired["access_token"]))
+    assert r1.status_code == 200
+    etag1 = r1.headers.get("ETag")
+    assert etag1
+
+    # Conditional GET with matching ETag returns 304 Not Modified with empty body
+    r2_headers = key.auth_headers("GET", policy_path, paired["access_token"])
+    r2_headers["If-None-Match"] = etag1
+    r2 = client.get(policy_path, headers=r2_headers)
+    assert r2.status_code == 304
+    assert r2.content == b""
+    assert r2.headers.get("ETag") == etag1
+
+    # Check-in includes current policy_version and matching policy_etag
+    checkin_path = f"/api/v1/devices/{device_id}/check-in"
+    c1 = client.post(checkin_path, headers=key.auth_headers("POST", checkin_path, paired["access_token"]))
+    assert c1.status_code == 200
+    c1_json = c1.json()
+    assert c1_json["received"] is True
+    assert c1_json["policy_version"] == r1.json()["version"]
+    assert c1_json["policy_etag"] == etag1
+
+    # Parent updates policy -> check-in returns new etag, and old If-None-Match gets 200
+    put_res = client.put(
+        policy_path,
+        json={"version": 1, "rules": [{"type": "app", "action": "block", "target": "com.example.game"}]},
+        headers=parent_headers,
+    )
+    assert put_res.status_code == 200
+
+    c2 = client.post(checkin_path, headers=key.auth_headers("POST", checkin_path, paired["access_token"]))
+    assert c2.status_code == 200
+    c2_json = c2.json()
+    assert c2_json["policy_version"] > c1_json["policy_version"]
+    assert c2_json["policy_etag"] != etag1
+
+    r3_headers = key.auth_headers("GET", policy_path, paired["access_token"])
+    r3_headers["If-None-Match"] = etag1
+    r3 = client.get(policy_path, headers=r3_headers)
+    assert r3.status_code == 200
+    assert r3.headers.get("ETag") == c2_json["policy_etag"]

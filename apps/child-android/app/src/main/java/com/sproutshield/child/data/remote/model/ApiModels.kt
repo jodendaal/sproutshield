@@ -167,7 +167,9 @@ data class LocationCheckInResponse(
 )
 
 data class CheckInResponse(
-    val received: Boolean
+    val received: Boolean,
+    @SerializedName("policy_version") val policyVersion: Int? = null,
+    @SerializedName("policy_etag") val policyEtag: String? = null
 )
 
 data class ProtectionStatusRequest(

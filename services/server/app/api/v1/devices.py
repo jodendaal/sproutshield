@@ -1,8 +1,10 @@
+import hashlib
+import json
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -242,6 +244,23 @@ def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
         web_filtering=WebFilteringSettings(**effective_wf_dict),
         screen_time=normalize_screen_time(policy.screen_time if policy else None),
     )
+
+
+def _policy_etag(policy_out: Policy) -> str:
+    canonical = json.dumps(policy_out.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return f'"{hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    for raw_tag in if_none_match.split(","):
+        tag = raw_tag.strip()
+        if tag.startswith("W/"):
+            tag = tag[2:].strip()
+        if tag == "*" or tag == etag:
+            return True
+    return False
 
 
 def _serialize_parent_policy(device: Device, db: Session | None = None) -> PolicyParentOut:
@@ -792,10 +811,21 @@ def child_location_check_in(
 
 
 @router.get("/{device_id}/policy", response_model=Policy)
-def get_policy(device_id: str, device: Device = Depends(get_current_device), db: Session = Depends(get_db)):
+def get_policy(
+    device_id: str,
+    request: Request,
+    response: Response,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    return _serialize_policy(device, db)
+    policy_out = _serialize_policy(device, db)
+    etag = _policy_etag(policy_out)
+    if _etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag})
+    response.headers["ETag"] = etag
+    return policy_out
 
 
 @router.get("/{device_id}/policy/parent", response_model=PolicyParentOut)
@@ -1139,8 +1169,14 @@ def check_in(
 
             db.add(Location(device_id=device.id, latitude=ip_loc.latitude, longitude=ip_loc.longitude))
 
+    policy_out = _serialize_policy(device, db)
+    etag = _policy_etag(policy_out)
     db.commit()
-    return {"received": True}
+    return {
+        "received": True,
+        "policy_version": policy_out.version,
+        "policy_etag": etag,
+    }
 
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -147,11 +147,38 @@ class ChildRepository private constructor(context: Context) {
             response.body()?.let { body ->
                 if (!storage.useMockBackend) {
                     storage.cachedPolicyJson = com.google.gson.Gson().toJson(body)
+                    response.headers()["ETag"]?.let { storage.cachedPolicyEtag = it }
                 }
                 Result.success(body)
             } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
         } catch (e: Exception) {
             Log.e(TAG, "syncPolicy failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Fetch the latest policy only if the server's ETag differs from the cached one.
+     * Returns `Result.success(null)` when the server responds with `304 Not Modified`.
+     */
+    suspend fun syncPolicyIfChanged(): Result<PolicyResponse?> = withContext(Dispatchers.IO) {
+        val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+        try {
+            val ifNoneMatch = if (!storage.cachedPolicyJson.isNullOrEmpty()) storage.cachedPolicyEtag else null
+            val response = executeWithRefresh { api.getPolicy(deviceId, authHeader(), ifNoneMatch) }
+            if (response.code() == 304) {
+                response.headers()["ETag"]?.let { storage.cachedPolicyEtag = it }
+                return@withContext Result.success(null)
+            }
+            response.body()?.let { body ->
+                if (!storage.useMockBackend) {
+                    storage.cachedPolicyJson = com.google.gson.Gson().toJson(body)
+                    response.headers()["ETag"]?.let { storage.cachedPolicyEtag = it }
+                }
+                Result.success(body)
+            } ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+        } catch (e: Exception) {
+            Log.e(TAG, "syncPolicyIfChanged failed", e)
             Result.failure(e)
         }
     }
