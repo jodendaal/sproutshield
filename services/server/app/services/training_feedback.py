@@ -154,9 +154,19 @@ def record_triage_training_feedback(
         return False
 
     llm_confirmed = bool(verdict.get("should_alert")) and verdict.get("severity") in {"review", "high"}
+    local_override = alert_created and not llm_confirmed
     local_norm = (local_category or "").strip().lower().replace("_", "-")
 
-    if alert_created and local_norm in KEEPER_CATEGORIES:
+    if local_override:
+        # Policy forced an alert despite the LLM suppressing it. The LLM verdict is the
+        # preferred training label; the local model misfired.
+        category = local_norm if local_norm in KEEPER_CATEGORIES else "other"
+        expected_category = "none"
+        tag = "false_positive"
+        severity = (local_severity or "review").strip().lower()
+        if severity not in {"review", "high"}:
+            severity = "review"
+    elif alert_created and local_norm in KEEPER_CATEGORIES:
         category = local_norm
         expected_category = map_llm_category_to_keeper(verdict.get("category"), local_norm) or local_norm
         tag = "true_positive" if expected_category == local_norm else "wrong_category"
@@ -222,7 +232,11 @@ def record_triage_training_feedback(
         "FeedbackNote": (
             f"auto:server_llm_confirmed(llm={verdict.get('category')})"
             if llm_confirmed
-            else f"auto:server_llm_suppressed(llm={verdict.get('category')})"
+            else (
+                f"auto:server_llm_suppressed_but_local_override(llm={verdict.get('category')})"
+                if local_override
+                else f"auto:server_llm_suppressed(llm={verdict.get('category')})"
+            )
         ),
         "TextHash": text_hash,
     }

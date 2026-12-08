@@ -623,6 +623,7 @@ export interface Alert {
   app_name?: string | null;
   details?: string | null;
   llm_triaged?: boolean;
+  local_override?: boolean;
   confidence: number | null;
   created_at: string;
   device_id: string;

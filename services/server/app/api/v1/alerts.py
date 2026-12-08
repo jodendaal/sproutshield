@@ -90,6 +90,7 @@ def list_alerts(
                 "app_name": a.app_name,
                 "details": a.details,
                 "llm_triaged": bool(a.details and a.details.startswith("LLM triage")),
+                "local_override": bool(a.details and "local override" in a.details),
                 "confidence": a.confidence,
                 "created_at": a.created_at.isoformat() if a.created_at else None,
                 "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,

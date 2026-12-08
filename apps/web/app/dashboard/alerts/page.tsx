@@ -31,6 +31,7 @@ interface AlertGroup {
   count: number;
   reviewed: boolean;
   llmTriaged: boolean;
+  localOverride: boolean;
   alerts: Alert[];
 }
 
@@ -67,6 +68,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
         count: 1,
         reviewed: Boolean(alert.acknowledged_at),
         llmTriaged: Boolean(alert.llm_triaged),
+        localOverride: Boolean(alert.local_override),
         alerts: [alert],
       };
       groups.push(current);
@@ -76,6 +78,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
       current.count += 1;
       current.reviewed = current.reviewed && Boolean(alert.acknowledged_at);
       current.llmTriaged = current.llmTriaged || Boolean(alert.llm_triaged);
+      current.localOverride = current.localOverride || Boolean(alert.local_override);
       if (!current.appName && alert.app_name) current.appName = alert.app_name;
       if (alert.confidence != null) {
         current.confidence =
@@ -377,15 +380,20 @@ export default function AlertsPage() {
       },
       {
         headerName: "Source",
-        colId: "llmTriaged",
+        colId: "source",
         flex: 0.75,
         minWidth: 86,
         sortable: false,
-        valueGetter: (p: any) => (p.data?.llmTriaged ? "AI" : "On-device"),
-        cellStyle: (p: any) =>
-          p.data?.llmTriaged
-            ? { backgroundColor: "#ede9fe", color: "#5b21b6", fontWeight: 600 }
-            : { backgroundColor: "transparent", color: "#64748b", fontWeight: 400 },
+        valueGetter: (p: any) => {
+          if (!p.data?.llmTriaged) return "On-device";
+          return p.data?.localOverride ? "AI (override)" : "AI";
+        },
+        cellStyle: (p: any) => {
+          if (!p.data?.llmTriaged) return { backgroundColor: "transparent", color: "#64748b", fontWeight: 400 };
+          return p.data?.localOverride
+            ? { backgroundColor: "#fff7ed", color: "#9a3412", fontWeight: 600 }
+            : { backgroundColor: "#ede9fe", color: "#5b21b6", fontWeight: 600 };
+        },
       },
       {
         headerName: "Status",
@@ -755,9 +763,12 @@ export default function AlertsPage() {
                         {group.llmTriaged && (
                           <span
                             className="badge"
-                            style={{ background: "#ede9fe", color: "#5b21b6" }}
+                            style={{
+                              background: group.localOverride ? "#fff7ed" : "#ede9fe",
+                              color: group.localOverride ? "#9a3412" : "#5b21b6",
+                            }}
                           >
-                            AI
+                            {group.localOverride ? "AI (override)" : "AI"}
                           </span>
                         )}
                         <span
@@ -876,9 +887,9 @@ export default function AlertsPage() {
               {selectedGroup.llmTriaged && (
                 <span
                   className="badge"
-                  style={{ marginLeft: "0.5rem", background: "#ede9fe", color: "#5b21b6" }}
+                  style={{ marginLeft: "0.5rem", background: selectedGroup.localOverride ? "#fff7ed" : "#ede9fe", color: selectedGroup.localOverride ? "#9a3412" : "#5b21b6" }}
                 >
-                  AI triaged
+                  {selectedGroup.localOverride ? "AI triaged (override)" : "AI triaged"}
                 </span>
               )}
             </div>
@@ -891,7 +902,9 @@ export default function AlertsPage() {
                 Detection:{" "}
                 <strong>
                   {selectedGroup.llmTriaged
-                    ? "AI triaged"
+                    ? selectedGroup.localOverride
+                      ? "AI triaged, local override"
+                      : "AI triaged"
                     : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test", "geofence", "check_in", "screen_time"].includes(
                         selectedGroup.category.toLowerCase()
                       )
