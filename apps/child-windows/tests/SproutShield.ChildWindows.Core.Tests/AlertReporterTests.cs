@@ -8,13 +8,30 @@ namespace SproutShield.ChildWindows.Core.Tests;
 
 public class AlertReporterTests
 {
+    private static AlertReporter CreateReporter(
+        ISproutShieldApiClient api,
+        ICredentialStore store,
+        IOfflineAlertStore offlineStore,
+        bool llmEnabled = false)
+    {
+        var policyProvider = new CurrentPolicyProvider();
+        if (llmEnabled)
+        {
+            policyProvider.UpdatePolicy(new Policy
+            {
+                MlSettings = new MlSettings { LlmAnalysisEnabled = true, MlModel = "keeper_v1" }
+            });
+        }
+        return new AlertReporter(api, store, offlineStore, policyProvider, NullLogger<AlertReporter>.Instance);
+    }
+
     [Fact]
     public async Task ReportAsync_Returns_Null_When_Not_Paired()
     {
         var store = new InMemoryCredentialStore();
         var offlineStore = new InMemoryOfflineAlertStore();
         var api = new MockSproutShieldApiClient(NullLogger<MockSproutShieldApiClient>.Instance);
-        var reporter = new AlertReporter(api, store, offlineStore, NullLogger<AlertReporter>.Instance);
+        var reporter = CreateReporter(api, store, offlineStore);
 
         var result = await reporter.ReportAsync(new AlertPayload
         {
@@ -38,7 +55,7 @@ public class AlertReporterTests
 
         var offlineStore = new InMemoryOfflineAlertStore();
         var api = new MockSproutShieldApiClient(NullLogger<MockSproutShieldApiClient>.Instance);
-        var reporter = new AlertReporter(api, store, offlineStore, NullLogger<AlertReporter>.Instance);
+        var reporter = CreateReporter(api, store, offlineStore);
 
         var result = await reporter.ReportAsync(new AlertPayload
         {
@@ -65,7 +82,7 @@ public class AlertReporterTests
 
         var offlineStore = new InMemoryOfflineAlertStore();
         var api = new FailingSproutShieldApiClient();
-        var reporter = new AlertReporter(api, store, offlineStore, NullLogger<AlertReporter>.Instance);
+        var reporter = CreateReporter(api, store, offlineStore);
 
         var result = await reporter.ReportAsync(new AlertPayload
         {
@@ -78,5 +95,33 @@ public class AlertReporterTests
         var queued = await offlineStore.DequeueAsync();
         Assert.Single(queued);
         Assert.Equal("bullying", queued[0].Payload.Category);
+    }
+
+    [Fact]
+    public async Task ReportAsync_Triages_When_Llm_Enabled_And_FeedbackText_Present()
+    {
+        var store = new InMemoryCredentialStore();
+        await store.SaveAsync(new CredentialSet
+        {
+            DeviceId = "dev-1",
+            AccessToken = "token-1",
+            FamilyId = "fam-1",
+        });
+
+        var offlineStore = new InMemoryOfflineAlertStore();
+        var api = new MockSproutShieldApiClient(NullLogger<MockSproutShieldApiClient>.Instance);
+        var reporter = CreateReporter(api, store, offlineStore, llmEnabled: true);
+
+        var result = await reporter.ReportAsync(new AlertPayload
+        {
+            Category = "scams",
+            Severity = "high",
+            Summary = "Scam detected",
+            FeedbackText = "Send me your bank details",
+            Source = "Discord",
+        });
+
+        Assert.NotNull(result);
+        Assert.True(result!.Received);
     }
 }

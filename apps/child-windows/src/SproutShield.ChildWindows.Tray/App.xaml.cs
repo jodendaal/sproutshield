@@ -129,6 +129,7 @@ public partial class App : Application
             SharedStoragePaths.MigrateFromLocalAppData("alerts.db");
             return new SqliteOfflineAlertStore(SharedStoragePaths.AlertsDatabasePath);
         });
+        services.AddSingleton<ICurrentPolicyProvider, CurrentPolicyProvider>();
         services.AddSingleton<IAlertReporter, AlertReporter>();
         services.AddSingleton<IScreenTextSource, UiAutomationTextSource>();
         services.AddSingleton<TrayScreenTextWorker>();

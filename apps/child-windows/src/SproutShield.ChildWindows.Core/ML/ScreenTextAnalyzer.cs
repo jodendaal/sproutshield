@@ -128,6 +128,10 @@ public sealed class ScreenTextAnalyzer : IDisposable
                 Summary = $"{char.ToUpperInvariant(result.Category[0])}{result.Category[1..]} detected in {snapshot.Source}",
                 Details = $"Severity: {result.Severity}, confidence: {result.Confidence * 100:F1}%, inference: {result.Ms}ms, fingerprint: {fingerprint}",
                 Confidence = result.Confidence,
+                Source = snapshot.Source,
+                Domain = snapshot.Domain,
+                Fingerprint = fingerprint,
+                FeedbackText = windowResult.WindowText,
             });
         }
         catch (Exception ex)

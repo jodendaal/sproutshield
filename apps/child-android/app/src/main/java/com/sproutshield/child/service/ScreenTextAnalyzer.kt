@@ -244,13 +244,6 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     fingerprint = fingerprint,
                     feedbackText = windowResult.windowText
                 )
-
-                if (settings.showScamWarningBanner &&
-                    result.category.equals("scams", ignoreCase = true) &&
-                    result.severity.equals("high", ignoreCase = true)
-                ) {
-                    maybeShowScamWarningNotification(fingerprint)
-                }
             } finally {
                 runCatching { root.recycle() }
                 scanInFlight.set(false)

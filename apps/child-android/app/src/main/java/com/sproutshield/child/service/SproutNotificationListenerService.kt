@@ -192,13 +192,6 @@ class SproutNotificationListenerService : NotificationListenerService() {
                     fingerprint = windowFingerprint,
                     feedbackText = windowResult.windowText
                 )
-
-                if (settings.showScamWarningBanner &&
-                    result.category.equals("scams", ignoreCase = true) &&
-                    result.severity.equals("high", ignoreCase = true)
-                ) {
-                    ScreenTextAnalyzer.showScamWarningNotification(applicationContext)
-                }
             } finally {
                 pendingScans.decrementAndGet()
             }

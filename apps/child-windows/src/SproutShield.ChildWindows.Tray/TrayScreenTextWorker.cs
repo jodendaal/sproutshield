@@ -25,6 +25,7 @@ public sealed class TrayScreenTextWorker : IDisposable
     private readonly DebugLogService _debugLog;
     private readonly ISproutShieldApiClient _apiClient;
     private readonly ICredentialStore _credentialStore;
+    private readonly ICurrentPolicyProvider _policyProvider;
     private readonly ILogger<TrayScreenTextWorker>? _logger;
     private readonly DispatcherTimer _timer;
     private readonly RollingTextWindow _rollingWindow = new();
@@ -46,6 +47,7 @@ public sealed class TrayScreenTextWorker : IDisposable
         DebugLogService debugLog,
         ISproutShieldApiClient apiClient,
         ICredentialStore credentialStore,
+        ICurrentPolicyProvider policyProvider,
         ILogger<TrayScreenTextWorker>? logger = null)
     {
         _analyzer = analyzer;
@@ -54,6 +56,7 @@ public sealed class TrayScreenTextWorker : IDisposable
         _debugLog = debugLog;
         _apiClient = apiClient;
         _credentialStore = credentialStore;
+        _policyProvider = policyProvider;
         _logger = logger;
         _timer = new DispatcherTimer(
             TimeSpan.FromSeconds(5),
@@ -194,14 +197,11 @@ public sealed class TrayScreenTextWorker : IDisposable
                     Summary = $"{char.ToUpperInvariant(result.Category[0])}{result.Category[1..]} detected in {snapshot.Source}{domainSuffix}",
                     Details = $"Confidence: {result.Confidence * 100:F1}%, inference: {result.Ms}ms{(string.IsNullOrWhiteSpace(snapshot.Domain) ? "" : $", domain: {snapshot.Domain}")}, fingerprint: {fingerprint}",
                     Confidence = result.Confidence,
+                    Source = snapshot.Source,
+                    Domain = snapshot.Domain,
+                    Fingerprint = fingerprint,
+                    FeedbackText = windowResult.WindowText,
                 });
-
-                if (ml.ShowScamWarningBanner &&
-                    string.Equals(result.Category, "scams", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(result.Severity, "high", StringComparison.OrdinalIgnoreCase))
-                {
-                    MaybeShowScamWarning(snapshot.Source, fingerprint);
-                }
 
                 _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}", activeProfile);
             }
@@ -305,6 +305,7 @@ public sealed class TrayScreenTextWorker : IDisposable
             _apiClient.SetAccessToken(credentials.AccessToken);
             var policy = await _apiClient.GetPolicyAsync(credentials.DeviceId);
             _policy = policy;
+            _policyProvider.UpdatePolicy(policy);
 
             var intervalSeconds = Math.Max(1, policy.MlSettings.ScanIntervalSeconds);
             var interval = TimeSpan.FromSeconds(intervalSeconds);

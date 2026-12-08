@@ -21,4 +21,29 @@ public sealed class AlertPayload
 
     [JsonPropertyName("confidence")]
     public float? Confidence { get; set; }
+
+    /// <summary>
+    /// App or process that produced the content (e.g. "Discord", "Chrome").
+    /// </summary>
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
+
+    /// <summary>
+    /// Optional domain associated with the content, if known.
+    /// </summary>
+    [JsonPropertyName("domain")]
+    public string? Domain { get; set; }
+
+    /// <summary>
+    /// Content fingerprint used for deduplication.
+    /// </summary>
+    [JsonPropertyName("fingerprint")]
+    public string? Fingerprint { get; set; }
+
+    /// <summary>
+    /// The raw text that triggered the alert. When present and LLM is enabled,
+    /// the alert is sent to /triage first so it can be LLM-reviewed.
+    /// </summary>
+    [JsonPropertyName("feedback_text")]
+    public string? FeedbackText { get; set; }
 }

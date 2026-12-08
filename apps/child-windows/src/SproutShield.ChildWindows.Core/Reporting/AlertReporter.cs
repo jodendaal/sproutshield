@@ -14,13 +14,20 @@ public sealed class AlertReporter : IAlertReporter
     private readonly ISproutShieldApiClient _apiClient;
     private readonly ICredentialStore _credentialStore;
     private readonly IOfflineAlertStore _offlineStore;
+    private readonly ICurrentPolicyProvider _policyProvider;
     private readonly ILogger<AlertReporter> _logger;
 
-    public AlertReporter(ISproutShieldApiClient apiClient, ICredentialStore credentialStore, IOfflineAlertStore offlineStore, ILogger<AlertReporter> logger)
+    public AlertReporter(
+        ISproutShieldApiClient apiClient,
+        ICredentialStore credentialStore,
+        IOfflineAlertStore offlineStore,
+        ICurrentPolicyProvider policyProvider,
+        ILogger<AlertReporter> logger)
     {
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _credentialStore = credentialStore ?? throw new ArgumentNullException(nameof(credentialStore));
         _offlineStore = offlineStore ?? throw new ArgumentNullException(nameof(offlineStore));
+        _policyProvider = policyProvider ?? throw new ArgumentNullException(nameof(policyProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -36,6 +43,23 @@ public sealed class AlertReporter : IAlertReporter
         }
 
         _apiClient.SetAccessToken(credentials.AccessToken);
+
+        if (ShouldTriage(alert))
+        {
+            var triage = await PostTriageAsync(credentials.DeviceId, alert, cancellationToken);
+            if (triage is { Triaged: true })
+            {
+                if (triage.AlertCreated)
+                {
+                    _logger.LogInformation("Alert triaged and created: {Category} ({Summary})", alert.Category, alert.Summary);
+                    return new AlertResponse { Id = triage.AlertId ?? string.Empty, Received = true };
+                }
+
+                _logger.LogInformation("Alert triaged and suppressed: {Category} ({Summary})", alert.Category, alert.Summary);
+                return null;
+            }
+        }
+
         try
         {
             var response = await _apiClient.PostAlertAsync(credentials.DeviceId, alert, cancellationToken);
@@ -70,6 +94,24 @@ public sealed class AlertReporter : IAlertReporter
         {
             try
             {
+                if (ShouldTriage(item.Payload))
+                {
+                    var triage = await PostTriageAsync(credentials.DeviceId, item.Payload, cancellationToken);
+                    if (triage is { Triaged: true })
+                    {
+                        await _offlineStore.RemoveAsync(item, cancellationToken);
+                        if (triage.AlertCreated)
+                        {
+                            _logger.LogInformation("Flushed queued alert via triage: {Category}", item.Payload.Category);
+                        }
+                        else
+                        {
+                            _logger.LogInformation("Queued alert suppressed by triage: {Category}", item.Payload.Category);
+                        }
+                        continue;
+                    }
+                }
+
                 var response = await _apiClient.PostAlertAsync(credentials.DeviceId, item.Payload, cancellationToken);
                 if (response is { Received: true })
                 {
@@ -89,5 +131,39 @@ public sealed class AlertReporter : IAlertReporter
         }
 
         await _offlineStore.PruneAsync(TimeSpan.FromDays(7), cancellationToken);
+    }
+
+    private bool ShouldTriage(AlertPayload alert)
+    {
+        if (string.IsNullOrWhiteSpace(alert.FeedbackText))
+            return false;
+
+        var ml = _policyProvider.GetCurrentPolicy().MlSettings;
+        return ml.LlmAnalysisEnabled && !string.IsNullOrWhiteSpace(ml.MlModel);
+    }
+
+    private async Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, AlertPayload alert, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _apiClient.PostTriageAsync(
+                deviceId,
+                new DeviceTriageRequest
+                {
+                    Text = alert.FeedbackText!,
+                    Source = alert.Source ?? "unknown",
+                    Domain = alert.Domain,
+                    LocalCategory = alert.Category,
+                    LocalSeverity = alert.Severity,
+                    LocalConfidence = alert.Confidence,
+                    Fingerprint = alert.Fingerprint,
+                },
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Triage request failed; will fall back to direct alert.");
+            return null;
+        }
     }
 }

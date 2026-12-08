@@ -30,6 +30,7 @@ public sealed class AgentWorker : BackgroundService
     private readonly IWebBlocker _webBlocker;
     private readonly IAlertReporter _alertReporter;
     private readonly ScreenTextAnalyzer? _screenTextAnalyzer;
+    private readonly ICurrentPolicyProvider _policyProvider;
     private readonly ILogger<AgentWorker> _logger;
 
     private Policy _cachedPolicy = new();
@@ -43,6 +44,7 @@ public sealed class AgentWorker : BackgroundService
         IAppBlocker appBlocker,
         IWebBlocker webBlocker,
         IAlertReporter alertReporter,
+        ICurrentPolicyProvider policyProvider,
         ScreenTextAnalyzer? screenTextAnalyzer,
         ILogger<AgentWorker> logger)
     {
@@ -54,6 +56,7 @@ public sealed class AgentWorker : BackgroundService
         _appBlocker = appBlocker ?? throw new ArgumentNullException(nameof(appBlocker));
         _webBlocker = webBlocker ?? throw new ArgumentNullException(nameof(webBlocker));
         _alertReporter = alertReporter ?? throw new ArgumentNullException(nameof(alertReporter));
+        _policyProvider = policyProvider ?? throw new ArgumentNullException(nameof(policyProvider));
         _screenTextAnalyzer = screenTextAnalyzer;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -191,6 +194,7 @@ public sealed class AgentWorker : BackgroundService
         {
             var policy = await _apiClient.GetPolicyAsync(deviceId, cancellationToken);
             _cachedPolicy = policy;
+            _policyProvider.UpdatePolicy(policy);
             _screenTextAnalyzer?.UpdatePolicy(policy);
             _logger.LogInformation("Policy synced: version {Version}", policy.Version);
             return true;

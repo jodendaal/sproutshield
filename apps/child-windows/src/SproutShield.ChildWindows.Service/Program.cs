@@ -69,6 +69,7 @@ public static class Program
             var logger = sp.GetService<ILogger<SqliteOfflineAlertStore>>();
             return new SqliteOfflineAlertStore(dbPath, logger);
         });
+        builder.Services.AddSingleton<ICurrentPolicyProvider, CurrentPolicyProvider>();
         builder.Services.AddSingleton<IAlertReporter, AlertReporter>();
         builder.Services.AddSingleton<ILocationProvider>(sp =>
         {
@@ -101,6 +102,7 @@ public static class Program
             sp.GetRequiredService<IAppBlocker>(),
             sp.GetRequiredService<IWebBlocker>(),
             sp.GetRequiredService<IAlertReporter>(),
+            sp.GetRequiredService<ICurrentPolicyProvider>(),
             null,
             sp.GetRequiredService<ILogger<AgentWorker>>()));
 
