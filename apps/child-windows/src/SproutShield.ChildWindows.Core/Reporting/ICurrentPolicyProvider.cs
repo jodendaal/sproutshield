@@ -11,6 +11,11 @@ public interface ICurrentPolicyProvider
     /// Returns the current policy; never null.
     /// </summary>
     Policy GetCurrentPolicy();
+
+    /// <summary>
+    /// Updates the current policy.
+    /// </summary>
+    void UpdatePolicy(Policy? policy);
 }
 
 /// <summary>
