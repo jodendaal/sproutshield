@@ -112,7 +112,7 @@ class AlertReporter(context: Context) {
                     if (triaged.alertCreated && triaged.alertId != null) {
                         InteractiveFeedback.capture(appContext, alert.category, alert.severity, alert.feedbackText, triaged.alertId)
                     }
-                    dao.delete(alert)
+                    dao.delete(alert.id)
                 } else {
                     val result = repository.sendAlert(
                         AlertRequest(alert.category, alert.severity, alert.summary, alert.details, alert.confidence)
