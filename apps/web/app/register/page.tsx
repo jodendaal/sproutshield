@@ -23,8 +23,8 @@ export default function RegisterPage() {
       const data = await api.login(email, password);
       localStorage.setItem("sproutshield_token", data.access_token);
       router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Registration failed");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
       setLoading(false);
     }
@@ -47,23 +47,25 @@ export default function RegisterPage() {
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="name">Your name</label>
-            <input id="name" type="text" required value={name} onChange={(e) => setName(e.target.value)} disabled={!allowRegistration} />
+            <input id="name" type="text" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} disabled={!allowRegistration} />
           </div>
           <div className="form-group">
             <label htmlFor="email">Email</label>
-            <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={!allowRegistration} />
+            <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} disabled={!allowRegistration} />
           </div>
           <div className="form-group">
             <label htmlFor="password">Password</label>
             <input
               id="password"
               type="password"
+              autoComplete="new-password"
               required
               minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={!allowRegistration}
             />
+            <small style={{ color: "var(--muted)", fontSize: "0.85rem" }}>At least 8 characters.</small>
           </div>
           <button type="submit" disabled={loading || !allowRegistration} style={{ width: "100%" }}>
             {loading ? "Creating account…" : "Create account"}

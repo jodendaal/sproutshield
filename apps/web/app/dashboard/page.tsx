@@ -86,8 +86,8 @@ export default function DashboardPage() {
         if (familyId) {
           await refreshDashboard(familyId);
         }
-      } catch (err: any) {
-        setError(err.message);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Something went wrong");
       } finally {
         setLoading(false);
       }
@@ -352,7 +352,10 @@ export default function DashboardPage() {
           family={family}
           profiles={profiles}
           onClose={() => setIsWizardOpen(false)}
-          onComplete={() => refreshDashboard(family.id)}
+          onComplete={async () => {
+            setIsWizardOpen(false);
+            await refreshDashboard(family.id);
+          }}
         />
       )}
     </div>

@@ -3,17 +3,29 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Shield, Leaf, Menu, X } from "lucide-react";
+import {
+  Shield,
+  Leaf,
+  Menu,
+  X,
+  Home,
+  Users,
+  Smartphone,
+  Clock,
+  Bell,
+  MapPin,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import { api } from "@/lib/api";
 
-const navItems = [
-  { href: "/dashboard", label: "Overview" },
-  { href: "/dashboard/family", label: "Family" },
-  { href: "/dashboard/devices", label: "Devices" },
-  { href: "/dashboard/usage", label: "Usage" },
-  { href: "/dashboard/alerts", label: "Alerts" },
-  { href: "/dashboard/location", label: "Location" },
+const navItems: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/dashboard", label: "Home", icon: Home },
+  { href: "/dashboard/family", label: "Family", icon: Users },
+  { href: "/dashboard/devices", label: "Devices", icon: Smartphone },
+  { href: "/dashboard/usage", label: "Screen Time", icon: Clock },
+  { href: "/dashboard/alerts", label: "Alerts", icon: Bell },
+  { href: "/dashboard/location", label: "Location", icon: MapPin },
 ];
 
 function useAlertCount() {
@@ -48,10 +60,12 @@ function NavLink({
   href,
   label,
   badge,
+  icon: Icon,
   onClick,
 }: {
   href: string;
   label: string;
+  icon: LucideIcon;
   badge?: number;
   onClick?: () => void;
 }) {
@@ -65,6 +79,7 @@ function NavLink({
       className={isActive ? "navbar-link active" : "navbar-link"}
       aria-current={isActive ? "page" : undefined}
     >
+      <Icon size={16} aria-hidden />
       {label}
       {badge ? <span className="nav-badge">{badge > 99 ? "99+" : badge}</span> : null}
     </Link>
@@ -111,6 +126,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 key={item.href}
                 href={item.href}
                 label={item.label}
+                icon={item.icon}
                 badge={item.href === "/dashboard/alerts" ? alertCount : undefined}
                 onClick={() => setMenuOpen(false)}
               />

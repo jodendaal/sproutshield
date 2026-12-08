@@ -2,20 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AgGridReact } from "ag-grid-react";
-import type { ColDef, SelectionChangedEvent, SortChangedEvent } from "ag-grid-community";
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
 import { api, Alert, Family } from "@/lib/api";
 import ParentGuidanceCard from "@/components/ParentGuidanceCard";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
-import { formatCategory, formatRelative } from "@/lib/format";
-
-import "ag-grid-community/styles/ag-grid.css";
-import "ag-grid-community/styles/ag-theme-alpine.css";
+import { formatCategory, formatRelative, parseUtcDate } from "@/lib/format";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
-const SORTABLE_COLUMNS = ["created_at", "category", "severity", "confidence", "device_id"];
 const GROUP_MINUTES = 15;
 
 interface AlertGroup {
@@ -109,8 +103,7 @@ export default function AlertsPage() {
   const [confidenceMax, setConfidenceMax] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [sortBy, setSortBy] = useState("created_at");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
+  const [sortMode, setSortMode] = useState<"newest" | "oldest" | "severity">("newest");
 
   const [selectedGroup, setSelectedGroup] = useState<AlertGroup | null>(null);
   const [selectedGroups, setSelectedGroups] = useState<AlertGroup[]>([]);
@@ -194,8 +187,8 @@ export default function AlertsPage() {
             confidence_max: confidenceMax ? parseFloat(confidenceMax) / 100 : undefined,
             from_date: fromDate || undefined,
             to_date: toDate ? `${toDate}T23:59:59Z` : undefined,
-            sort_by: sortBy,
-            sort_order: sortOrder,
+            sort_by: "created_at",
+            sort_order: "desc",
           }),
           api.getFamily(familyId),
         ]);
@@ -209,19 +202,34 @@ export default function AlertsPage() {
       }
     }
     load();
-  }, [familyId, q, reviewFilter, severity, deviceFilter, confidenceMin, confidenceMax, fromDate, toDate, sortBy, sortOrder]);
+  }, [familyId, q, reviewFilter, severity, deviceFilter, confidenceMin, confidenceMax, fromDate, toDate]);
 
   const groupedAlerts = useMemo(() => groupAlerts(alerts), [alerts]);
+  const sortedGroups = useMemo(() => {
+    const rank: Record<string, number> = { high: 0, review: 1, medium: 2, low: 3 };
+    const list = [...groupedAlerts];
+    if (sortMode === "oldest") {
+      list.sort((a, b) => parseUtcDate(a.firstAt).getTime() - parseUtcDate(b.firstAt).getTime());
+    } else if (sortMode === "severity") {
+      list.sort(
+        (a, b) =>
+          (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) ||
+          parseUtcDate(b.firstAt).getTime() - parseUtcDate(a.firstAt).getTime()
+      );
+    }
+    return list;
+  }, [groupedAlerts, sortMode]);
   const pagedGroups = useMemo(
-    () => groupedAlerts.slice(page * pageSize, (page + 1) * pageSize),
-    [groupedAlerts, page, pageSize]
+    () => sortedGroups.slice(page * pageSize, (page + 1) * pageSize),
+    [sortedGroups, page, pageSize]
   );
 
   function formatGroupTime(group: AlertGroup): string {
-    if (group.count === 1) return new Date(group.firstAt).toLocaleString();
-    const first = new Date(group.firstAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    const last = new Date(group.lastAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-    return `${new Date(group.firstAt).toLocaleDateString()} ${first}–${last}`;
+    if (group.count === 1) return formatRelative(group.firstAt);
+    const first = parseUtcDate(group.firstAt);
+    const last = parseUtcDate(group.lastAt);
+    const opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+    return `${first.toLocaleDateString()} ${first.toLocaleTimeString(undefined, opts)}–${last.toLocaleTimeString(undefined, opts)}`;
   }
 
   async function refreshAlerts() {
@@ -237,8 +245,8 @@ export default function AlertsPage() {
       confidence_max: confidenceMax ? parseFloat(confidenceMax) / 100 : undefined,
       from_date: fromDate || undefined,
       to_date: toDate ? `${toDate}T23:59:59Z` : undefined,
-      sort_by: sortBy,
-      sort_order: sortOrder,
+      sort_by: "created_at",
+      sort_order: "desc",
     });
     setAlerts(result.items);
     setTotal(result.total);
@@ -299,144 +307,11 @@ export default function AlertsPage() {
     }
   }
 
-  function handleSelectionChanged(event: SelectionChangedEvent<AlertGroup>) {
-    setSelectedGroups(event.api.getSelectedRows());
-  }
 
   function blockAppFromAlert(group: AlertGroup) {
     router.push(`/dashboard/devices/${group.deviceId}/policy`);
   }
 
-  const columnDefs = useMemo<ColDef<AlertGroup>[]>(
-    () => [
-      {
-        headerName: "Time",
-        field: "firstAt",
-        valueFormatter: (p: any) => formatGroupTime(p.data),
-        flex: 1.2,
-        minWidth: 130,
-      },
-      {
-        headerName: "Category",
-        field: "category",
-        flex: 0.9,
-        minWidth: 95,
-        valueFormatter: (p: any) => formatCategory(p.value),
-      },
-      {
-        headerName: "Severity",
-        field: "severity",
-        flex: 0.7,
-        minWidth: 78,
-        cellStyle: (p: any) => {
-          const severity = p.value as string;
-          const backgroundColor =
-            severity === "high"
-              ? "#fee2e2"
-              : severity === "medium"
-              ? "#fef3c7"
-              : severity === "low"
-              ? "#dcfce7"
-              : "#e0e7ff";
-          return { backgroundColor, fontWeight: 600, textTransform: "capitalize" };
-        },
-      },
-      {
-        headerName: "Conf.",
-        field: "confidence",
-        flex: 0.6,
-        minWidth: 66,
-        valueFormatter: (p: any) => formatConfidence(p.value),
-      },
-      {
-        headerName: "Summary",
-        field: "summary",
-        flex: 1.9,
-        minWidth: 150,
-        valueFormatter: (p: any) => (p.value ? formatAlertSummary(String(p.value)) : ""),
-      },
-      {
-        headerName: "App",
-        field: "appName",
-        flex: 0.9,
-        minWidth: 95,
-        sortable: false,
-        valueFormatter: (p: any) => (p.value ? getAppDisplayName(String(p.value)) : "—"),
-      },
-      {
-        headerName: "Person",
-        colId: "person",
-        flex: 0.85,
-        minWidth: 90,
-        sortable: false,
-        valueGetter: (p: any) => (p.data ? devicePersonMap[p.data.deviceId] || "—" : "—"),
-      },
-      {
-        headerName: "Device",
-        field: "deviceId",
-        flex: 0.95,
-        minWidth: 95,
-        valueFormatter: (p: any) => deviceNameMap[p.value] || p.value.slice(0, 8),
-      },
-      {
-        headerName: "Source",
-        colId: "source",
-        flex: 0.75,
-        minWidth: 86,
-        sortable: false,
-        valueGetter: (p: any) => {
-          if (!p.data?.llmTriaged) return "On-device";
-          return p.data?.localOverride ? "AI (override)" : "AI";
-        },
-        cellStyle: (p: any) => {
-          if (!p.data?.llmTriaged) return { backgroundColor: "transparent", color: "#64748b", fontWeight: 400 };
-          return p.data?.localOverride
-            ? { backgroundColor: "#fff7ed", color: "#9a3412", fontWeight: 600 }
-            : { backgroundColor: "#ede9fe", color: "#5b21b6", fontWeight: 600 };
-        },
-      },
-      {
-        headerName: "Status",
-        colId: "status",
-        flex: 1.0,
-        minWidth: 112,
-        sortable: false,
-        valueGetter: (p: any) => (p.data?.reviewed ? "Reviewed" : "Needs review"),
-        cellStyle: (p: any) =>
-          p.data?.reviewed
-            ? { backgroundColor: "#dcfce7", color: "#166534", fontWeight: 600 }
-            : { backgroundColor: "#fef3c7", color: "#92400e", fontWeight: 600 },
-      },
-      {
-        headerName: "Count",
-        field: "count",
-        flex: 0.65,
-        minWidth: 74,
-        valueFormatter: (p: any) => (p.value > 1 ? `${p.value}×` : "1×"),
-      },
-    ],
-    [deviceNameMap, devicePersonMap]
-  );
-
-  const handleSortChanged = (event: SortChangedEvent<AlertGroup>) => {
-    const sorted = event.api.getColumnState().find((c) => c.sort != null);
-    if (sorted) {
-      const apiField =
-        sorted.colId === "firstAt"
-          ? "created_at"
-          : sorted.colId === "deviceId"
-          ? "device_id"
-          : sorted.colId;
-      if (SORTABLE_COLUMNS.includes(apiField)) {
-        setSortBy(apiField);
-        setSortOrder(sorted.sort === "asc" ? "asc" : "desc");
-      }
-    } else {
-      setSortBy("created_at");
-      setSortOrder("desc");
-    }
-    setPage(0);
-  };
 
   const totalPages = Math.max(1, Math.ceil(groupedAlerts.length / pageSize));
 
@@ -544,6 +419,17 @@ export default function AlertsPage() {
             style={{ flex: "1 1 180px", minWidth: 160, maxWidth: 280, padding: "0.4rem 0.65rem", fontSize: "0.875rem" }}
           />
 
+          <select
+            aria-label="Sort alerts"
+            value={sortMode}
+            onChange={(e) => { setSortMode(e.target.value as "newest" | "oldest" | "severity"); setPage(0); }}
+            className="input"
+            style={{ width: "auto", minWidth: 150, padding: "0.4rem 0.65rem", fontSize: "0.875rem" }}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="severity">Most severe first</option>
+          </select>
           <button
             type="button"
             className="secondary"
@@ -628,7 +514,7 @@ export default function AlertsPage() {
         )}
       </div>
 
-      <div className="card ag-theme-alpine">
+      <div className="card">
         {groupedAlerts.length > 0 && (
           <div
             style={{
@@ -642,8 +528,8 @@ export default function AlertsPage() {
           >
             <span style={{ color: "var(--muted)", fontSize: "0.875rem" }}>
               {selectedGroups.length > 0
-                ? `${selectedGroups.length} row${selectedGroups.length === 1 ? "" : "s"} selected`
-                : "Use checkboxes to select alerts, or apply to all."}
+                ? `${selectedGroups.length} alert${selectedGroups.length === 1 ? "" : "s"} selected`
+                : "Tap an alert for details. Checkboxes pick several at once."}
             </span>
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               {selectedGroups.length > 0 ? (
@@ -659,10 +545,10 @@ export default function AlertsPage() {
                   </button>
                   <button
                     type="button"
-                    className="danger"
+                    className="secondary"
                     disabled={bulkBusy}
                     onClick={() => handleBulkDelete(false)}
-                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
+                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem", color: "var(--danger)" }}
                   >
                     <Trash2 size={14} />
                     Delete selected
@@ -682,10 +568,10 @@ export default function AlertsPage() {
                   </button>
                   <button
                     type="button"
-                    className="danger"
+                    className="secondary"
                     disabled={bulkBusy}
                     onClick={() => handleBulkDelete(true)}
-                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
+                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem", color: "var(--danger)" }}
                   >
                     <Trash2 size={14} />
                     Delete all
@@ -698,98 +584,83 @@ export default function AlertsPage() {
         {loading && alerts.length === 0 ? (
           <p>Loading…</p>
         ) : groupedAlerts.length === 0 ? (
-          <p>{hasFilters ? "No alerts match the current filters." : "No alerts yet."}</p>
+          <p style={{ color: "var(--muted)" }}>
+            {hasFilters
+              ? "No alerts match the current filters."
+              : "No alerts yet. When something needs your attention, it will show up here."}
+          </p>
         ) : (
-          <>
-            <div className="desktop-only">
-              <AgGridReact
-                rowData={pagedGroups}
-                columnDefs={columnDefs}
-                defaultColDef={{ sortable: true, filter: false, resizable: true }}
-                autoSizeStrategy={{ type: "fitGridWidth" }}
-                pagination={false}
-                rowSelection={{ mode: "multiRow", checkboxes: true, headerCheckbox: true, enableClickSelection: false }}
-                domLayout="autoHeight"
-                onSortChanged={handleSortChanged}
-                onSelectionChanged={handleSelectionChanged}
-                onRowClicked={(event) => {
-                  if (event.data) setSelectedGroup(event.data as AlertGroup);
-                }}
-              />
-            </div>
-
-            <ul className="list mobile-only">
-              {pagedGroups.map((group) => {
-                const isSelected = selectedGroups.some((g) => g.id === group.id);
-                return (
-                  <li
-                    key={group.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: "0.75rem",
-                      cursor: "pointer",
-                    }}
-                    onClick={() => setSelectedGroup(group)}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isSelected}
-                      aria-label={`Select alert ${group.summary}`}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() =>
-                        setSelectedGroups((prev) =>
-                          prev.some((g) => g.id === group.id)
-                            ? prev.filter((g) => g.id !== group.id)
-                            : [...prev, group]
-                        )
-                      }
-                      style={{ width: "auto", marginTop: "0.25rem" }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+          <ul className="list">
+            {pagedGroups.map((group) => {
+              const isSelected = selectedGroups.some((g) => g.id === group.id);
+              return (
+                <li
+                  key={group.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: "0.75rem",
+                    cursor: "pointer",
+                  }}
+                  onClick={() => setSelectedGroup(group)}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    aria-label={`Select alert ${group.summary}`}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() =>
+                      setSelectedGroups((prev) =>
+                        prev.some((g) => g.id === group.id)
+                          ? prev.filter((g) => g.id !== group.id)
+                          : [...prev, group]
+                      )
+                    }
+                    style={{ width: "auto", marginTop: "0.25rem" }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                      <span
+                        className={`badge ${
+                          group.severity === "high"
+                            ? "badge-red"
+                            : group.severity === "medium"
+                            ? "badge-amber"
+                            : "badge-green"
+                        }`}
+                      >
+                        {group.severity}
+                      </span>
+                      <strong>{formatCategory(group.category)}</strong>
+                      {group.llmTriaged && (
                         <span
-                          className={`badge ${
-                            group.severity === "high"
-                              ? "badge-red"
-                              : group.severity === "medium"
-                              ? "badge-amber"
-                              : "badge-green"
-                          }`}
+                          className="badge"
+                          style={{
+                            background: group.localOverride ? "#fff7ed" : "#ede9fe",
+                            color: group.localOverride ? "#9a3412" : "#5b21b6",
+                          }}
                         >
-                          {group.severity}
+                          {group.localOverride ? "AI (override)" : "AI"}
                         </span>
-                        <strong>{formatCategory(group.category)}</strong>
-                        {group.llmTriaged && (
-                          <span
-                            className="badge"
-                            style={{
-                              background: group.localOverride ? "#fff7ed" : "#ede9fe",
-                              color: group.localOverride ? "#9a3412" : "#5b21b6",
-                            }}
-                          >
-                            {group.localOverride ? "AI (override)" : "AI"}
-                          </span>
-                        )}
-                        <span
-                          className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
-                          style={{ marginLeft: "auto" }}
-                        >
-                          {group.reviewed ? "Reviewed" : "Needs review"}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
-                      <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
-                        {group.appName ? `${getAppDisplayName(group.appName)} · ` : ""}
-                        {formatDeviceWithPerson(group.deviceId)} · {formatGroupTime(group)}
-                        {group.count > 1 ? ` · ${group.count}×` : ""}
-                      </div>
+                      )}
+                      <span
+                        className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
+                        style={{ marginLeft: "auto" }}
+                      >
+                        {group.reviewed ? "Reviewed" : "Needs review"}
+                      </span>
                     </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+                    <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
+                    <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
+                      {group.appName ? `${getAppDisplayName(group.appName)} · ` : ""}
+                      {formatDeviceWithPerson(group.deviceId)} · {formatGroupTime(group)}
+                      {group.count > 1 ? ` · ${group.count}×` : ""}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
 
@@ -850,7 +721,7 @@ export default function AlertsPage() {
               <div>
                 <h2 style={{ margin: 0 }}>Alert details</h2>
                 <p style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.85rem" }}>
-                  {formatGroupTime(selectedGroup)}
+                  {parseUtcDate(selectedGroup.firstAt).toLocaleString()}
                 </p>
               </div>
               <button
@@ -898,20 +769,6 @@ export default function AlertsPage() {
 
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
               <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
-              <div>
-                Detection:{" "}
-                <strong>
-                  {selectedGroup.llmTriaged
-                    ? selectedGroup.localOverride
-                      ? "AI triaged, local override"
-                      : "AI triaged"
-                    : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test", "geofence", "check_in", "screen_time"].includes(
-                        selectedGroup.category.toLowerCase()
-                      )
-                    ? "System event"
-                    : "On-device ML"}
-                </strong>
-              </div>
               {selectedGroup.appName && (
                 <div>App: <strong>{getAppDisplayName(selectedGroup.appName)}</strong></div>
               )}
@@ -919,8 +776,27 @@ export default function AlertsPage() {
                 <div>Person: <strong>{devicePersonMap[selectedGroup.deviceId]}</strong></div>
               )}
               <div>Device: {deviceNameMap[selectedGroup.deviceId] || selectedGroup.deviceId.slice(0, 8)}</div>
-              <div>Confidence: {formatConfidence(selectedGroup.confidence)}</div>
               <div>Occurrences: {selectedGroup.count}</div>
+              <details style={{ marginTop: "0.5rem" }}>
+                <summary style={{ cursor: "pointer", fontSize: "0.85rem" }}>Technical details</summary>
+                <div style={{ marginTop: "0.4rem", fontSize: "0.85rem" }}>
+                  <div>
+                    Detection:{" "}
+                    <strong>
+                      {selectedGroup.llmTriaged
+                        ? selectedGroup.localOverride
+                          ? "AI triaged, local override"
+                          : "AI triaged"
+                        : ["accessibility", "tamper", "app_blocked", "web_blocked", "manual_test", "geofence", "check_in", "screen_time"].includes(
+                            selectedGroup.category.toLowerCase()
+                          )
+                        ? "System event"
+                        : "On-device ML"}
+                    </strong>
+                  </div>
+                  <div>Confidence: {formatConfidence(selectedGroup.confidence)}</div>
+                </div>
+              </details>
             </div>
 
             <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
@@ -945,9 +821,8 @@ export default function AlertsPage() {
             <ul className="list" style={{ flex: 1 }}>
               {selectedGroup.alerts.map((alert) => (
                 <li key={alert.id} style={{ display: "block", padding: "0.5rem 0" }}>
-                  <div style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
-                    {new Date(alert.created_at).toLocaleString()}
-                    {alert.confidence != null ? ` · ${formatConfidence(alert.confidence)}` : ""}
+                  <div style={{ fontSize: "0.85rem", color: "var(--muted)" }} title={parseUtcDate(alert.created_at).toLocaleString()}>
+                    {formatRelative(alert.created_at)}
                   </div>
                   <div style={{ fontSize: "0.9rem" }}>{formatAlertSummary(alert.summary)}</div>
                 </li>
