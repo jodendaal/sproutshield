@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Settings, BarChart3, Trash2, Plus, Sparkles, MapPin, RefreshCw, MoreHorizontal, PauseCircle, PlayCircle } from "lucide-react";
+import { Settings, BarChart3, Trash2, Plus, MapPin, RefreshCw, MoreHorizontal, PauseCircle, PlayCircle, QrCode } from "lucide-react";
 import { api, Family, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
@@ -362,11 +362,11 @@ export default function DevicesPage() {
         </div>
         <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
           <button onClick={() => setIsWizardOpen(true)}>
-            <Sparkles size={16} />
-            Guided setup
-          </button>
-          <button className="secondary" onClick={() => setIsPairModalOpen(true)}>
             <Plus size={16} />
+            Add a device
+          </button>
+          <button className="secondary" onClick={() => setIsPairModalOpen(true)} title="Skip the questions and just get a pairing code">
+            <QrCode size={16} />
             Quick pair code
           </button>
         </div>
@@ -378,7 +378,7 @@ export default function DevicesPage() {
         <h2 style={{ marginTop: 0 }}>Connected devices</h2>
         {family.devices.length === 0 ? (
           <p>
-            No devices paired yet. Click <strong>Guided setup</strong> to protect your first device in 3 quick steps.
+            No devices paired yet. Click <strong>Add a device</strong> to protect your first device in 3 quick steps.
           </p>
         ) : (
           <>
@@ -652,7 +652,7 @@ export default function DevicesPage() {
                   )}
                   {profiles.length > 0 && (
                     <div className="form-group">
-                      <label htmlFor="pairProfile">Shared Safety Profile (optional)</label>
+                      <label htmlFor="pairProfile">Apply shared rules (optional)</label>
                       <select
                         id="pairProfile"
                         value={policyProfileId}

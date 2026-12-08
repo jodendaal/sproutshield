@@ -59,6 +59,9 @@ export default function WebSafetyEditor({
 
   return (
     <div>
+      <p style={{ margin: "0 0 0.45rem", fontSize: "0.83rem", color: "var(--muted)" }}>
+        Start from a ready-made setup:
+      </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "0.9rem" }}>
         {webPresets.map((preset) => (
           <button
