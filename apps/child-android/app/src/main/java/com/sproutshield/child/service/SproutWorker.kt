@@ -80,10 +80,13 @@ class SproutWorker(
         // 2. Post location (best-effort)
         try {
             if (locationTracker.hasPermission()) {
-                locationTracker.getLastLocation()?.let { (lat, lon) ->
-                    repository.postLocation(lat, lon).onFailure { error ->
+                val coords = locationTracker.getCurrentOrLastLocation(preferFresh = true)
+                if (coords != null) {
+                    repository.postLocation(coords.first, coords.second).onFailure { error ->
                         Log.e(TAG, "Location upload failed", error)
                     }
+                } else {
+                    Log.w(TAG, "Location permission granted but no GPS fix available")
                 }
             } else {
                 Log.w(TAG, "Location permission not granted")
@@ -202,7 +205,7 @@ class SproutWorker(
 
         try {
             if (locationTracker.hasPermission()) {
-                locationTracker.getLastLocation()?.let { (lat, lon) ->
+                locationTracker.getCurrentOrLastLocation(preferFresh = false)?.let { (lat, lon) ->
                     repository.postLocation(lat, lon).onSuccess {
                         prefs.edit().putLong(KEY_LAST_IDLE_LOCATION_AT, now).apply()
                     }.onFailure { error ->

@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { MapPin, Navigation, Clock, RefreshCw, Plus, Trash2 } from "lucide-react";
-import { api, Family, SavedPlace } from "@/lib/api";
+import { MapPin, Navigation, Clock, RefreshCw, Plus, Trash2, Search, X } from "lucide-react";
+import { api, Family, GeocodeResult, SavedPlace } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
-import type { LocationInfo } from "@/components/LocationMap";
+import type { DraftPlacePreview, LocationInfo, MapFocusTarget } from "@/components/LocationMap";
 
 const LocationMap = dynamic(() => import("@/components/LocationMap"), {
   ssr: false,
@@ -38,6 +38,17 @@ export default function LocationPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
+  const [resultsOpen, setResultsOpen] = useState(false);
+  const [selectedSearchLabel, setSelectedSearchLabel] = useState("");
+  const [focusPoint, setFocusPoint] = useState<MapFocusTarget | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -56,9 +67,11 @@ export default function LocationPage() {
       }
       const fam: Family = await api.getFamily(familyId);
       setFamily(fam);
+      const memberNameById = new Map(fam.members.map((m) => [m.user_id, m.name]));
       const locs: LocationInfo[] = fam.devices.map((device) => ({
         deviceId: device.id,
         name: device.name,
+        personName: device.child_user_id ? memberNameById.get(device.child_user_id) || null : null,
         latitude: device.last_location?.latitude || 0,
         longitude: device.last_location?.longitude || 0,
         updatedAt: device.last_location?.updated_at || null,
@@ -103,6 +116,131 @@ export default function LocationPage() {
     [locations, selectedDeviceId]
   );
 
+  const memberNameByUserId = useMemo(
+    () => new Map((family?.members || []).map((m) => [m.user_id, m.name])),
+    [family]
+  );
+
+  const draftPlace = useMemo<DraftPlacePreview | null>(() => {
+    if (placeLat.trim() === "" || placeLon.trim() === "") return null;
+    const lat = parseFloat(placeLat);
+    const lon = parseFloat(placeLon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return null;
+    }
+    const radius = Math.min(5000, Math.max(100, parseFloat(placeRadius) || 150));
+    return {
+      latitude: lat,
+      longitude: lon,
+      radiusMeters: radius,
+      name: placeName.trim() || undefined,
+    };
+  }, [placeLat, placeLon, placeRadius, placeName]);
+
+  const runLocationSearch = useCallback(async (queryText: string) => {
+    const trimmed = queryText.trim();
+    abortRef.current?.abort();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setHasSearched(false);
+      setSearchError("");
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSearching(true);
+    setSearchError("");
+
+    try {
+      const res = await api.searchLocations(trimmed, 5, controller.signal);
+      if (controller.signal.aborted) return;
+      setSearchResults(res.items);
+      setHasSearched(true);
+      setResultsOpen(true);
+    } catch (err: any) {
+      if (err?.name === "AbortError" || controller.signal.aborted) return;
+      setSearchError(err?.message || "Location search failed");
+      setSearchResults([]);
+      setHasSearched(true);
+      setResultsOpen(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        setSearching(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 3) {
+      if (trimmed.length === 0) {
+        abortRef.current?.abort();
+        setSearchResults([]);
+        setHasSearched(false);
+        setSearchError("");
+        setResultsOpen(false);
+        setSearching(false);
+      }
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      runLocationSearch(trimmed);
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, runLocationSearch]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setResultsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, []);
+
+  function handleSelectSearchResult(item: GeocodeResult) {
+    setPlaceLat(item.latitude.toFixed(5));
+    setPlaceLon(item.longitude.toFixed(5));
+    if (!placeName.trim()) {
+      setPlaceName(item.name);
+    }
+    setSelectedSearchLabel(item.display_name);
+    setResultsOpen(false);
+    setSearchError("");
+    setFocusPoint((prev) => ({
+      latitude: item.latitude,
+      longitude: item.longitude,
+      zoom: 16,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+  }
+
+  function handleClearSearch() {
+    abortRef.current?.abort();
+    setSearchQuery("");
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearchError("");
+    setResultsOpen(false);
+    setSearching(false);
+    setSelectedSearchLabel("");
+  }
+
   async function savePlacesForDevice(deviceId: string, nextPlaces: SavedPlace[], successMsg: string) {
     setSavingPlaces(true);
     setError("");
@@ -126,7 +264,7 @@ export default function LocationPage() {
     const lon = parseFloat(placeLon);
     const radius = Math.min(5000, Math.max(100, parseFloat(placeRadius) || 150));
     if (!name || Number.isNaN(lat) || Number.isNaN(lon)) {
-      setError("Enter a place name and valid latitude/longitude (or click the map).");
+      setError("Enter a place name and valid latitude/longitude (search above or click the map).");
       return;
     }
 
@@ -142,6 +280,9 @@ export default function LocationPage() {
 
     await savePlacesForDevice(selectedDeviceId, [...places, newPlace], `Added saved place "${name}".`);
     setPlaceName("");
+    setPlaceLat("");
+    setPlaceLon("");
+    handleClearSearch();
   }
 
   async function handleRemovePlace(placeId: string) {
@@ -206,9 +347,12 @@ export default function LocationPage() {
             <LocationMap
               locations={locations}
               places={places}
+              draftPlace={draftPlace}
+              focusPoint={focusPoint}
               onMapClick={(lat, lon) => {
                 setPlaceLat(lat.toFixed(5));
                 setPlaceLon(lon.toFixed(5));
+                setSelectedSearchLabel("");
               }}
             />
           </div>
@@ -220,7 +364,7 @@ export default function LocationPage() {
                 <div>
                   <strong>No GPS pings yet</strong>
                   <span style={{ color: "var(--muted)", fontSize: "0.88rem", marginLeft: "0.45rem" }}>
-                    You can still click anywhere on the map above to set up Saved Places in advance.
+                    You can still search for an address below or click anywhere on the map above to set up Saved Places in advance.
                   </span>
                 </div>
               </div>
@@ -233,7 +377,7 @@ export default function LocationPage() {
               <div>
                 <h2 style={{ margin: 0 }}>Saved Places &amp; Arrival/Departure Alerts</h2>
                 <p style={{ margin: "0.2rem 0 0", color: "var(--muted)", fontSize: "0.86rem" }}>
-                  Click anywhere on the map to fill coordinates, then save a place below.
+                  Search for an address or place, or click anywhere on the map to fill coordinates, then save below.
                 </p>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -243,11 +387,14 @@ export default function LocationPage() {
                   onChange={(e) => setSelectedDeviceId(e.target.value)}
                   style={{ width: "auto", minWidth: 170 }}
                 >
-                  {family.devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
+                  {family.devices.map((d) => {
+                    const personName = d.child_user_id ? memberNameByUserId.get(d.child_user_id) : undefined;
+                    return (
+                      <option key={d.id} value={d.id}>
+                        {personName ? `${d.name} (${personName})` : d.name}
+                      </option>
+                    );
+                  })}
                 </select>
                 {family.devices.length > 1 && places.length > 0 && (
                   <button
@@ -261,6 +408,165 @@ export default function LocationPage() {
                   </button>
                 )}
               </div>
+            </div>
+
+            <div ref={searchContainerRef} style={{ position: "relative", marginBottom: "0.75rem" }}>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "stretch", flexWrap: "wrap" }}>
+                <div style={{ position: "relative", flex: "1 1 260px", minWidth: 0 }}>
+                  <Search
+                    size={16}
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      left: "0.7rem",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      color: "var(--muted)",
+                      pointerEvents: "none",
+                    }}
+                  />
+                  <input
+                    type="text"
+                    aria-label="Search for a location"
+                    placeholder="Search address, postcode, or place (e.g. school, High Street, postcode)…"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      if (e.target.value.trim().length < 2) {
+                        setResultsOpen(false);
+                      }
+                    }}
+                    onFocus={() => {
+                      if (searchResults.length > 0 || searchError || hasSearched) {
+                        setResultsOpen(true);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        runLocationSearch(searchQuery);
+                      } else if (e.key === "Escape") {
+                        setResultsOpen(false);
+                      }
+                    }}
+                    style={{ paddingLeft: "2.2rem", paddingRight: searchQuery ? "2.1rem" : undefined }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear location search"
+                      onClick={handleClearSearch}
+                      style={{
+                        position: "absolute",
+                        right: "0.35rem",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        padding: "0.25rem",
+                        background: "transparent",
+                        color: "var(--muted)",
+                        border: 0,
+                      }}
+                    >
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={searching || searchQuery.trim().length < 2}
+                  onClick={() => runLocationSearch(searchQuery)}
+                  style={{ whiteSpace: "nowrap" }}
+                >
+                  <Search size={15} />
+                  {searching ? "Searching…" : "Search"}
+                </button>
+              </div>
+
+              {resultsOpen && (searching || searchError || hasSearched) && (
+                <div
+                  role="listbox"
+                  aria-label="Location search results"
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: "calc(100% + 0.3rem)",
+                    zIndex: 40,
+                    background: "var(--card)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.5rem",
+                    boxShadow: "0 12px 28px -6px rgba(15, 23, 42, 0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.08)",
+                    maxHeight: 280,
+                    overflowY: "auto",
+                  }}
+                >
+                  {searching ? (
+                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--muted)", fontSize: "0.88rem" }}>
+                      Searching locations…
+                    </div>
+                  ) : searchError ? (
+                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--danger)", fontSize: "0.88rem" }}>
+                      {searchError}
+                    </div>
+                  ) : searchResults.length === 0 ? (
+                    <div style={{ padding: "0.75rem 0.9rem", color: "var(--muted)", fontSize: "0.88rem" }}>
+                      No matching locations found. Try adding a town, street, or postcode.
+                    </div>
+                  ) : (
+                    <>
+                      {searchResults.map((item, idx) => (
+                        <button
+                          key={`${item.latitude}-${item.longitude}-${idx}`}
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          className="dropdown-item"
+                          onClick={() => handleSelectSearchResult(item)}
+                          style={{
+                            borderRadius: 0,
+                            borderBottom: "1px solid var(--border)",
+                            padding: "0.6rem 0.85rem",
+                            alignItems: "flex-start",
+                          }}
+                        >
+                          <MapPin size={16} style={{ color: "var(--primary)", flexShrink: 0, marginTop: "0.15rem" }} />
+                          <span style={{ minWidth: 0 }}>
+                            <span style={{ display: "block", fontWeight: 600, color: "var(--text)" }}>{item.name}</span>
+                            <span
+                              style={{
+                                display: "block",
+                                fontSize: "0.8rem",
+                                color: "var(--muted)",
+                                whiteSpace: "normal",
+                                wordBreak: "break-word",
+                              }}
+                            >
+                              {item.display_name}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                      <div
+                        style={{
+                          padding: "0.4rem 0.85rem",
+                          fontSize: "0.74rem",
+                          color: "var(--muted)",
+                          background: "var(--bg)",
+                        }}
+                      >
+                        Search data &copy; OpenStreetMap contributors
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {selectedSearchLabel && (
+                <div style={{ marginTop: "0.35rem", fontSize: "0.8rem", color: "var(--muted)" }}>
+                  Pinned: {selectedSearchLabel}
+                </div>
+              )}
             </div>
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", marginBottom: "0.65rem", alignItems: "center" }}>
@@ -284,9 +590,20 @@ export default function LocationPage() {
                   onClick={() => {
                     setPlaceLat(selectedLocation.latitude.toFixed(5));
                     setPlaceLon(selectedLocation.longitude.toFixed(5));
+                    setSelectedSearchLabel("");
+                    setFocusPoint((prev) => ({
+                      latitude: selectedLocation.latitude,
+                      longitude: selectedLocation.longitude,
+                      zoom: 16,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
                   }}
                 >
-                  Use {selectedLocation.name}&apos;s current coordinates
+                  Use{" "}
+                  {selectedLocation.personName
+                    ? `${selectedLocation.personName} (${selectedLocation.name})`
+                    : selectedLocation.name}
+                  &apos;s current coordinates
                 </button>
               )}
             </div>
@@ -307,7 +624,10 @@ export default function LocationPage() {
                 step="any"
                 placeholder="Latitude"
                 value={placeLat}
-                onChange={(e) => setPlaceLat(e.target.value)}
+                onChange={(e) => {
+                  setPlaceLat(e.target.value);
+                  setSelectedSearchLabel("");
+                }}
                 required
               />
               <input
@@ -315,7 +635,10 @@ export default function LocationPage() {
                 step="any"
                 placeholder="Longitude"
                 value={placeLon}
-                onChange={(e) => setPlaceLon(e.target.value)}
+                onChange={(e) => {
+                  setPlaceLon(e.target.value);
+                  setSelectedSearchLabel("");
+                }}
                 required
               />
               <select value={placeRadius} onChange={(e) => setPlaceRadius(e.target.value)} aria-label="Radius in meters">
@@ -393,6 +716,7 @@ export default function LocationPage() {
                   <thead>
                     <tr>
                       <th>Device</th>
+                      <th>Person</th>
                       <th>Last updated</th>
                       <th>Coordinates</th>
                       <th style={{ textAlign: "right" }}>Actions</th>
@@ -402,6 +726,13 @@ export default function LocationPage() {
                     {locations.map((loc) => (
                       <tr key={loc.deviceId}>
                         <td><strong>{loc.name}</strong></td>
+                        <td>
+                          {loc.personName ? (
+                            <span>{loc.personName}</span>
+                          ) : (
+                            <span style={{ color: "var(--muted)" }}>Unassigned</span>
+                          )}
+                        </td>
                         <td>
                           {loc.updatedAt ? (
                             <span style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
@@ -441,7 +772,12 @@ export default function LocationPage() {
                 {locations.map((loc) => (
                   <li key={loc.deviceId} style={{ gap: "0.75rem" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600 }}>{loc.name}</div>
+                      <div style={{ fontWeight: 600 }}>
+                        {loc.name}
+                        {loc.personName && (
+                          <span style={{ color: "var(--muted)", fontWeight: 400 }}> · {loc.personName}</span>
+                        )}
+                      </div>
                       <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.2rem", display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
                         <Clock size={12} />
                         <span>{loc.updatedAt ? formatRelative(loc.updatedAt) : "No timestamp"}</span>

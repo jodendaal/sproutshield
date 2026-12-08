@@ -1,10 +1,13 @@
 package com.sproutshield.child.ui.home
 
+import android.Manifest
 import android.app.Activity
 import android.net.VpnService
+import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -165,6 +168,9 @@ fun HomeScreen(
     var hasAccessibility by remember { mutableStateOf(ProtectionMonitor.isAccessibilityEnabled(context)) }
     var hasDeviceAdmin by remember { mutableStateOf(ProtectionMonitor.isDeviceAdminEnabled(context)) }
     var hasNotificationAccess by remember { mutableStateOf(ProtectionMonitor.isNotificationListenerEnabled(context)) }
+    var hasLocationPerm by remember { mutableStateOf(locationTracker.hasPermission()) }
+    var hasFineLocationPerm by remember { mutableStateOf(locationTracker.hasFineLocationPermission()) }
+    var hasBackgroundLocationPerm by remember { mutableStateOf(locationTracker.hasBackgroundLocationPermission()) }
     var privateDnsInfo by remember { mutableStateOf(ProtectionMonitor.inspectPrivateDns(context)) }
     val activePolicy by PolicyCache.policy.collectAsState()
     val blockedSites by blockedSiteTracker.entries.collectAsState()
@@ -176,8 +182,59 @@ fun HomeScreen(
         hasAccessibility = ProtectionMonitor.isAccessibilityEnabled(context)
         hasDeviceAdmin = ProtectionMonitor.isDeviceAdminEnabled(context)
         hasNotificationAccess = ProtectionMonitor.isNotificationListenerEnabled(context)
+        hasLocationPerm = locationTracker.hasPermission()
+        hasFineLocationPerm = locationTracker.hasFineLocationPermission()
+        hasBackgroundLocationPerm = locationTracker.hasBackgroundLocationPermission()
         privateDnsInfo = ProtectionMonitor.inspectPrivateDns(context)
         hasParentPin = storage.hasParentPin
+    }
+
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        refreshProtectionState()
+    }
+
+    val foregroundLocationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshProtectionState()
+        val hasFg = locationTracker.hasPermission()
+        if (hasFg &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            !locationTracker.hasBackgroundLocationPermission()
+        ) {
+            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        } else if (!hasFg) {
+            val activity = context as? Activity
+            val canAskAgain = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            if (!canAskAgain) {
+                ProtectionIntents.openAppLocationSettings(context)
+            }
+        }
+    }
+
+    fun requestOrManageLocationPermission() {
+        when {
+            !locationTracker.hasPermission() || !locationTracker.hasFineLocationPermission() -> {
+                foregroundLocationLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !locationTracker.hasBackgroundLocationPermission() -> {
+                backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+            else -> {
+                ProtectionIntents.openAppLocationSettings(context)
+            }
+        }
     }
 
     val vpnPrepareLauncher = rememberLauncherForActivityResult(
@@ -349,14 +406,18 @@ fun HomeScreen(
             }
 
             if (locationTracker.hasPermission()) {
-                val loc = withContext(Dispatchers.IO) { locationTracker.getLastLocation() }
+                val loc = withContext(Dispatchers.IO) { locationTracker.getCurrentOrLastLocation(preferFresh = true) }
                 if (loc != null) {
                     repository.postLocation(loc.first, loc.second).onSuccess {
                         results.add("Location updated")
                     }.onFailure {
                         results.add("Location failed: ${it.localizedMessage}")
                     }
+                } else {
+                    results.add("GPS fix unavailable")
                 }
+            } else {
+                results.add("Location permission not granted")
             }
 
             repository.checkIn(ProtectionMonitor.collectStatus(context)).onSuccess {
@@ -376,7 +437,7 @@ fun HomeScreen(
         scope.launch {
             val loc = if (locationTracker.hasPermission()) {
                 withContext(Dispatchers.IO) {
-                    runCatching { locationTracker.getLastLocation() }.getOrNull()
+                    runCatching { locationTracker.getCurrentOrLastLocation(preferFresh = true) }.getOrNull()
                 }
             } else {
                 null
@@ -535,6 +596,9 @@ fun HomeScreen(
                 hasUsagePerm = hasUsagePerm,
                 hasDeviceAdmin = hasDeviceAdmin,
                 hasNotificationAccess = hasNotificationAccess,
+                hasLocationPerm = hasLocationPerm,
+                hasFineLocationPerm = hasFineLocationPerm,
+                hasBackgroundLocationPerm = hasBackgroundLocationPerm,
                 privateDnsInfo = privateDnsInfo,
                 isSyncing = isSyncing,
                 syncStatus = syncStatus,
@@ -555,6 +619,7 @@ fun HomeScreen(
                         refreshProtectionState()
                     }
                 },
+                onRequestLocationPermission = ::requestOrManageLocationPermission,
                 onManualSync = ::manualSync,
                 onCheckForUpdates = { scope.launch { checkForUpdates(manual = true) } },
                 onDownloadAndInstallUpdate = ::downloadAndInstallUpdate,

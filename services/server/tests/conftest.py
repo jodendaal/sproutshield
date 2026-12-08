@@ -41,8 +41,10 @@ def client(db_session):
     from app.core.geoip import geoip_service
     from app.core.notifications import notification_service
     from app.core.security import nonce_replay_cache, pair_rate_limiter
+    from app.services.geocoding import geocoding_service
 
     geoip_service.reset()
+    geocoding_service.reset()
     nonce_replay_cache.reset()
     pair_rate_limiter.reset()
     notification_service.reset()
@@ -60,6 +62,7 @@ def client(db_session):
         yield test_client
     app.dependency_overrides.clear()
     geoip_service.reset()
+    geocoding_service.reset()
     nonce_replay_cache.reset()
     pair_rate_limiter.reset()
     notification_service.reset()

@@ -75,6 +75,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, role }),
     }),
+  addParent: (familyId: string, data: { name: string; email: string; password: string }) =>
+    fetchJson(`/api/v1/families/${familyId}/parents`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  removeParent: (familyId: string, memberId: string) =>
+    fetchJson(`/api/v1/families/${familyId}/parents/${memberId}`, { method: "DELETE" }),
 
   // Shared Policy Profiles
   listFamilyProfiles: (familyId: string) =>
@@ -143,6 +150,12 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ places }),
     }) as Promise<SavedPlace[]>,
+  searchLocations: (q: string, limit = 5, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ q, limit: String(limit) });
+    return fetchJson(`/api/v1/geocode/search?${params.toString()}`, { signal }) as Promise<{
+      items: GeocodeResult[];
+    }>;
+  },
   revokeDevice: (id: string) =>
     fetchJson(`/api/v1/devices/${id}/revoke`, { method: "POST" }),
   deleteDevice: (id: string) => fetchJson(`/api/v1/devices/${id}`, { method: "DELETE" }),
@@ -440,6 +453,13 @@ export interface SavedPlace {
   radius_meters: number;
   notify_on_enter: boolean;
   notify_on_exit: boolean;
+}
+
+export interface GeocodeResult {
+  name: string;
+  display_name: string;
+  latitude: number;
+  longitude: number;
 }
 
 export interface ChildCheckInResponse {

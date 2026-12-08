@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     ip_geo_public_ip_echo_url: str = "https://api.ipify.org"
     ip_geo_trust_proxy_headers: bool = True
 
+    # Nominatim geocoding proxy for dashboard Saved Places search
+    geocode_enabled: bool = True
+    geocode_nominatim_url: str = "https://nominatim.openstreetmap.org/search"
+    geocode_user_agent: str = ""
+    geocode_cache_ttl_seconds: int = 3600
+    geocode_min_interval_seconds: float = 1.0
+
     # Optional generic outbound webhook + built-in VAPID Web Push notifications
     notify_enabled: bool = False
     notify_webhook_url: str = ""

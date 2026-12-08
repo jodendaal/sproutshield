@@ -75,6 +75,14 @@ internal object ProtectionIntents {
         context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
     }
 
+    fun openAppLocationSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+
     fun openAppDetailsSettings(context: Context) {
         // Android 13+ hides the "Allow restricted settings" overflow menu when App info
         // is opened directly from within the same app. Opening the Apps list and letting

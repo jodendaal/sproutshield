@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session
 
@@ -12,11 +12,12 @@ from app.crud import (
     add_family_member,
     create_child_user,
     create_family,
+    create_user,
     get_family,
     list_user_families,
     update_family,
 )
-from app.db.models import AppUsage, Device, PolicyProfile, User
+from app.db.models import AppUsage, Device, FamilyMember, PolicyProfile, PushSubscription, User
 from app.schemas import (
     FamilyCreate,
     FamilyOut,
@@ -362,6 +363,12 @@ class ChildCreate(BaseModel):
     role: Literal["child", "teen", "elder"] = "child"
 
 
+class FamilyParentCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 @router.put("/{family_id}", response_model=FamilyOut)
 def rename_family(
     family_id: str,
@@ -409,6 +416,97 @@ def _require_family_member(db: Session, family_id: str, user_id: str):
     if user_id not in {m.user_id for m in family.members}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     return family
+
+
+def _require_family_parent(db: Session, family_id: str, user_id: str):
+    family = get_family(db, family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    if not any(m.user_id == user_id and m.role == "parent" for m in family.members):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only family parents/admins can manage parent accounts",
+        )
+    return family
+
+
+@router.post("/{family_id}/parents", status_code=status.HTTP_201_CREATED)
+def add_parent(
+    family_id: str,
+    payload: FamilyParentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_parent(db, family_id, current_user.id)
+
+    clean_name = payload.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Name is required")
+
+    normalized_email = str(payload.email).strip().lower()
+    existing_user = db.query(User).filter(func.lower(User.email) == normalized_email).first()
+    if existing_user:
+        already_member = any(m.user_id == existing_user.id for m in family.members)
+        if already_member:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email is already a member of this family",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email already exists",
+        )
+
+    user = create_user(db, normalized_email, payload.password, clean_name)
+    member = add_family_member(db, family, user, "parent")
+    return {
+        "id": member.id,
+        "user_id": user.id,
+        "role": member.role,
+        "name": user.name,
+        "email": user.email,
+    }
+
+
+@router.delete("/{family_id}/parents/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_parent(
+    family_id: str,
+    member_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_parent(db, family_id, current_user.id)
+
+    member = next((m for m in family.members if m.id == member_id and m.role == "parent"), None)
+    if not member:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent member not found")
+    if member.user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot remove your own parent account",
+        )
+
+    parent_count = sum(1 for m in family.members if m.role == "parent")
+    if parent_count <= 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A family must have at least one parent/admin",
+        )
+
+    target_user_id = member.user_id
+    db.delete(member)
+    db.flush()
+
+    remaining_memberships = db.query(FamilyMember).filter(FamilyMember.user_id == target_user_id).count()
+    assigned_devices = db.query(Device).filter(Device.child_user_id == target_user_id).count()
+    if remaining_memberships == 0 and assigned_devices == 0:
+        db.query(PushSubscription).filter(PushSubscription.user_id == target_user_id).delete()
+        target_user = db.query(User).filter(User.id == target_user_id).first()
+        if target_user:
+            db.delete(target_user)
+
+    db.commit()
+    return None
 
 
 @router.get("/{family_id}/profiles", response_model=list[PolicyProfileOut])

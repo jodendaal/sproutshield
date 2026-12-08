@@ -107,6 +107,18 @@ export default function DashboardPage() {
     return map;
   }, [family]);
 
+  const devicePersonMap = useMemo(() => {
+    const memberByUserId = new Map((family?.members || []).map((m) => [m.user_id, m.name]));
+    const map: Record<string, string> = {};
+    family?.devices.forEach((d) => {
+      if (d.child_user_id) {
+        const person = memberByUserId.get(d.child_user_id);
+        if (person) map[d.id] = person;
+      }
+    });
+    return map;
+  }, [family]);
+
   if (loading) {
     return <div className="container">Loading…</div>;
   }
@@ -232,7 +244,11 @@ export default function DashboardPage() {
                         </span>
                         <strong>{formatCategory(alert.category)}</strong>
                         <span style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
-                          · {deviceNameMap[alert.device_id] || alert.device_id.slice(0, 8)} · {formatRelative(alert.created_at)}
+                          ·{" "}
+                          {devicePersonMap[alert.device_id]
+                            ? `${devicePersonMap[alert.device_id]} (${deviceNameMap[alert.device_id] || alert.device_id.slice(0, 8)})`
+                            : deviceNameMap[alert.device_id] || alert.device_id.slice(0, 8)}{" "}
+                          · {formatRelative(alert.created_at)}
                         </span>
                       </div>
                       <div style={{ fontSize: "0.9rem", marginTop: "0.2rem" }}>{alert.summary}</div>
@@ -265,12 +281,29 @@ export default function DashboardPage() {
               </p>
             ) : (
               <ul className="list">
-                {family.devices.map((device) => (
+                {family.devices.map((device) => {
+                  const personName = devicePersonMap[device.id];
+                  return (
                   <li key={device.id}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                       <Smartphone size={18} style={{ color: "var(--muted)" }} />
                       <div>
-                        <div style={{ fontWeight: 600 }}>{device.name}</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: 600 }}>{device.name}</span>
+                          {personName && (
+                            <span
+                              className="badge"
+                              style={{
+                                background: "#f1f5f9",
+                                color: "#334155",
+                                textTransform: "none",
+                                fontWeight: 500,
+                              }}
+                            >
+                              {personName}
+                            </span>
+                          )}
+                        </div>
                         <div style={{ fontSize: "0.8rem", color: "var(--muted)" }}>
                           <span
                             style={{
@@ -297,7 +330,8 @@ export default function DashboardPage() {
                       </Link>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>

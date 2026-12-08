@@ -150,6 +150,24 @@ export default function AlertsPage() {
     return map;
   }, [family]);
 
+  const devicePersonMap = useMemo(() => {
+    const memberByUserId = new Map((family?.members || []).map((m) => [m.user_id, m.name]));
+    const map: Record<string, string> = {};
+    family?.devices.forEach((d) => {
+      if (d.child_user_id) {
+        const person = memberByUserId.get(d.child_user_id);
+        if (person) map[d.id] = person;
+      }
+    });
+    return map;
+  }, [family]);
+
+  function formatDeviceWithPerson(deviceId: string): string {
+    const deviceName = deviceNameMap[deviceId] || deviceId.slice(0, 8);
+    const person = devicePersonMap[deviceId];
+    return person ? `${person} (${deviceName})` : deviceName;
+  }
+
   const hasFilters = q || severity !== "all" || deviceFilter !== "all" || confidenceMin || confidenceMax || fromDate || toDate;
 
   useEffect(() => {
@@ -343,6 +361,14 @@ export default function AlertsPage() {
         valueFormatter: (p: any) => (p.value ? getAppDisplayName(String(p.value)) : "—"),
       },
       {
+        headerName: "Person",
+        colId: "person",
+        flex: 0.85,
+        minWidth: 90,
+        sortable: false,
+        valueGetter: (p: any) => (p.data ? devicePersonMap[p.data.deviceId] || "—" : "—"),
+      },
+      {
         headerName: "Device",
         field: "deviceId",
         flex: 0.95,
@@ -381,7 +407,7 @@ export default function AlertsPage() {
         valueFormatter: (p: any) => (p.value > 1 ? `${p.value}×` : "1×"),
       },
     ],
-    [deviceNameMap]
+    [deviceNameMap, devicePersonMap]
   );
 
   const handleSortChanged = (event: SortChangedEvent<AlertGroup>) => {
@@ -494,7 +520,9 @@ export default function AlertsPage() {
           >
             <option value="all">All devices</option>
             {family?.devices.map((d) => (
-              <option key={d.id} value={d.id}>{d.name}</option>
+              <option key={d.id} value={d.id}>
+                {devicePersonMap[d.id] ? `${d.name} (${devicePersonMap[d.id]})` : d.name}
+              </option>
             ))}
           </select>
 
@@ -742,7 +770,7 @@ export default function AlertsPage() {
                       <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
                       <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>
                         {group.appName ? `${getAppDisplayName(group.appName)} · ` : ""}
-                        {deviceNameMap[group.deviceId] || group.deviceId.slice(0, 8)} · {formatGroupTime(group)}
+                        {formatDeviceWithPerson(group.deviceId)} · {formatGroupTime(group)}
                         {group.count > 1 ? ` · ${group.count}×` : ""}
                       </div>
                     </div>
@@ -873,6 +901,9 @@ export default function AlertsPage() {
               </div>
               {selectedGroup.appName && (
                 <div>App: <strong>{getAppDisplayName(selectedGroup.appName)}</strong></div>
+              )}
+              {devicePersonMap[selectedGroup.deviceId] && (
+                <div>Person: <strong>{devicePersonMap[selectedGroup.deviceId]}</strong></div>
               )}
               <div>Device: {deviceNameMap[selectedGroup.deviceId] || selectedGroup.deviceId.slice(0, 8)}</div>
               <div>Confidence: {formatConfidence(selectedGroup.confidence)}</div>

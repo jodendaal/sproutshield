@@ -16,7 +16,15 @@ export default function FamilyPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
+  const [showAddParent, setShowAddParent] = useState(false);
+  const [parentName, setParentName] = useState("");
+  const [parentEmail, setParentEmail] = useState("");
+  const [parentPassword, setParentPassword] = useState("");
+  const [addingParent, setAddingParent] = useState(false);
+  const [removingParentId, setRemovingParentId] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [editedName, setEditedName] = useState("");
   const [profileModalState, setProfileModalState] = useState<{
@@ -35,6 +43,17 @@ export default function FamilyPage() {
   }
 
   useEffect(() => {
+    try {
+      const token = localStorage.getItem("sproutshield_token");
+      if (token && token.includes(".")) {
+        const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        if (typeof payload?.sub === "string") {
+          setCurrentUserId(payload.sub);
+        }
+      }
+    } catch {
+      /* ignore malformed token */
+    }
     async function load() {
       try {
         const families: Family[] = await api.listFamilies();
@@ -88,6 +107,7 @@ export default function FamilyPage() {
     e.preventDefault();
     if (!family) return;
     setError("");
+    setNotice("");
     setAddingChild(true);
     try {
       await api.addChild(family.id, childName, memberRole);
@@ -98,6 +118,52 @@ export default function FamilyPage() {
       setError(err.message);
     } finally {
       setAddingChild(false);
+    }
+  }
+
+  async function addParent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!family) return;
+    const cleanName = parentName.trim();
+    const cleanEmail = parentEmail.trim();
+    setError("");
+    setNotice("");
+    setAddingParent(true);
+    try {
+      await api.addParent(family.id, {
+        name: cleanName,
+        email: cleanEmail,
+        password: parentPassword,
+      });
+      await refreshFamilyAndProfiles(family.id);
+      setParentName("");
+      setParentEmail("");
+      setParentPassword("");
+      setShowAddParent(false);
+      setNotice(`Added parent login for ${cleanName} (${cleanEmail}). They can now sign in with their email and password.`);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setAddingParent(false);
+    }
+  }
+
+  async function removeParent(memberId: string, memberName: string) {
+    if (!family) return;
+    if (!confirm(`Remove parent login for "${memberName}"? They will no longer be able to sign in to this family.`)) {
+      return;
+    }
+    setError("");
+    setNotice("");
+    setRemovingParentId(memberId);
+    try {
+      await api.removeParent(family.id, memberId);
+      await refreshFamilyAndProfiles(family.id);
+      setNotice(`Removed parent login for ${memberName}.`);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setRemovingParentId(null);
     }
   }
 
@@ -159,6 +225,7 @@ export default function FamilyPage() {
       <h1>Family</h1>
 
       {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
+      {notice && <div className="success" style={{ marginBottom: "1rem" }}>{notice}</div>}
 
       {family ? (
         <>
@@ -196,18 +263,108 @@ export default function FamilyPage() {
             style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginBottom: "1rem" }}
           >
             <div className="card">
-              <h3 style={{ marginTop: 0 }}><Users size={18} style={{ verticalAlign: "text-bottom" }} /> Admins &amp; Carers</h3>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.25rem" }}>
+                <h3 style={{ margin: 0 }}><Users size={18} style={{ verticalAlign: "text-bottom" }} /> Admins &amp; Carers</h3>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setShowAddParent((v) => !v)}
+                  style={{ padding: "0.35rem 0.65rem", fontSize: "0.84rem" }}
+                >
+                  <Plus size={14} />
+                  {showAddParent ? "Close" : "Add parent"}
+                </button>
+              </div>
+              <p style={{ color: "var(--muted)", fontSize: "0.84rem", margin: "0 0 0.75rem" }}>
+                Parents and carers can sign in to this dashboard with their own email and password.
+              </p>
+
               {parents.length === 0 ? (
                 <p style={{ color: "var(--muted)" }}>No admins listed.</p>
               ) : (
                 <ul className="list">
                   {parents.map((m) => (
-                    <li key={m.id}>
-                      <span><strong>{m.name}</strong> <span className="badge badge-amber">Admin</span></span>
-                      <span style={{ color: "var(--muted)" }}>{m.email}</span>
+                    <li key={m.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                      <div>
+                        <span>
+                          <strong>{m.name}</strong>{" "}
+                          <span className="badge badge-amber">Admin</span>
+                          {m.user_id === currentUserId && (
+                            <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.35rem" }}>(You)</span>
+                          )}
+                        </span>
+                        <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>{m.email}</div>
+                      </div>
+                      {parents.length > 1 && m.user_id !== currentUserId && (
+                        <button
+                          type="button"
+                          className="ghost-danger"
+                          disabled={removingParentId === m.id}
+                          onClick={() => removeParent(m.id, m.name)}
+                          style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
+                        >
+                          <Trash2 size={14} />
+                          {removingParentId === m.id ? "Removing…" : "Remove"}
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
+              )}
+
+              {showAddParent && (
+                <form
+                  onSubmit={addParent}
+                  style={{
+                    marginTop: "0.85rem",
+                    paddingTop: "0.85rem",
+                    borderTop: "1px solid var(--border)",
+                    display: "grid",
+                    gap: "0.55rem",
+                  }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Name (e.g. Sarah)"
+                    value={parentName}
+                    onChange={(e) => setParentName(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="email"
+                    placeholder="Email address"
+                    value={parentEmail}
+                    onChange={(e) => setParentEmail(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password (min 8 characters)"
+                    minLength={8}
+                    value={parentPassword}
+                    onChange={(e) => setParentPassword(e.target.value)}
+                    required
+                  />
+                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <button type="submit" disabled={addingParent} style={{ fontSize: "0.88rem" }}>
+                      <Plus size={15} />
+                      {addingParent ? "Adding…" : "Add parent login"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setShowAddParent(false);
+                        setParentName("");
+                        setParentEmail("");
+                        setParentPassword("");
+                      }}
+                      style={{ fontSize: "0.88rem" }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
               )}
             </div>
 

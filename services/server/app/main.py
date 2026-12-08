@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.api.v1 import alerts, auth, devices, families, llm, notifications, updates
+from app.api.v1 import alerts, auth, devices, families, geocode, llm, notifications, updates
 from app.core.config import settings
 from app.db.base import check_database_connection
 from app.db.migrations import run_migrations
@@ -116,3 +116,4 @@ app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(llm.router, prefix="/api/v1")
 app.include_router(updates.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
+app.include_router(geocode.router, prefix="/api/v1")

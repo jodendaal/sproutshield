@@ -86,6 +86,9 @@ internal fun ParentSettingsScreen(
     hasUsagePerm: Boolean,
     hasDeviceAdmin: Boolean,
     hasNotificationAccess: Boolean,
+    hasLocationPerm: Boolean,
+    hasFineLocationPerm: Boolean,
+    hasBackgroundLocationPerm: Boolean,
     privateDnsInfo: PrivateDnsInfo,
     isSyncing: Boolean,
     syncStatus: String?,
@@ -99,6 +102,7 @@ internal fun ParentSettingsScreen(
     riskStatus: String?,
     onTestMessageChange: (String) -> Unit,
     onToggleWebShield: (Boolean) -> Unit,
+    onRequestLocationPermission: () -> Unit,
     onManualSync: () -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadAndInstallUpdate: (UpdateManifestDto) -> Unit,
@@ -304,6 +308,29 @@ internal fun ParentSettingsScreen(
                         statusText = if (hasNotificationAccess) "Active" else "Optional",
                         statusTone = if (hasNotificationAccess) StatusTone.Success else StatusTone.Neutral,
                         onClick = { ProtectionIntents.openNotificationListenerSettings(context) }
+                    )
+                    SproutRowDivider()
+                    val locationSubtitle = when {
+                        !hasLocationPerm -> "Allow GPS so the dashboard uses real coordinates instead of IP"
+                        !hasFineLocationPerm -> "Approximate only — enable Precise location for GPS accuracy"
+                        !hasBackgroundLocationPerm -> "While in use only — choose 'Allow all the time' for background GPS"
+                        else -> "Precise GPS active (including background sync)"
+                    }
+                    val locationStatusText = when {
+                        !hasLocationPerm -> "Allow"
+                        !hasFineLocationPerm -> "Precise"
+                        !hasBackgroundLocationPerm -> "Always"
+                        else -> "Active"
+                    }
+                    val locationAllGranted = hasLocationPerm && hasFineLocationPerm && hasBackgroundLocationPerm
+                    SproutSettingsRow(
+                        title = "Location & GPS",
+                        subtitle = locationSubtitle,
+                        iconRes = R.drawable.ic_map_pin,
+                        iconTone = if (locationAllGranted) StatusTone.Success else StatusTone.Warning,
+                        statusText = locationStatusText,
+                        statusTone = if (locationAllGranted) StatusTone.Success else StatusTone.Warning,
+                        onClick = onRequestLocationPermission
                     )
                     SproutRowDivider()
                     SproutSettingsRow(
