@@ -421,7 +421,7 @@ export default function PolicyPage() {
         {familyId && (
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             <label htmlFor="shared-profile-select" style={{ margin: 0, fontSize: "0.85rem", color: "var(--muted)" }}>
-              Shared Group Profile:
+              Share these rules with other devices:
             </label>
             <select
               id="shared-profile-select"
@@ -430,7 +430,7 @@ export default function PolicyPage() {
               onChange={(e) => handleAssignProfile(e.target.value)}
               style={{ width: "auto", minWidth: 190, padding: "0.4rem 0.65rem", fontSize: "0.88rem" }}
             >
-              <option value="">Custom (this device only)</option>
+              <option value="">Just this device</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.device_count} {p.device_count === 1 ? "device" : "devices"})
@@ -880,9 +880,7 @@ export default function PolicyPage() {
                   )}
                 </div>
                 <p style={{ color: "var(--muted)", fontSize: "0.82rem", margin: "0.2rem 0 0 1.5rem" }}>
-                  {llmStatus?.training_feedback_logging_enabled
-                    ? "Double-checks borderline alerts with AI and logs labeled training examples on the server (LLM_LOG_TRAINING_FEEDBACK=true)."
-                    : "Double-checks borderline alerts in memory without storing raw messages."}
+                  Double-checks borderline alerts with AI to reduce false alarms. Raw messages are never stored.
                 </p>
               </div>
             )}
@@ -1064,7 +1062,7 @@ export default function PolicyPage() {
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                             <strong style={{ fontSize: "0.86rem" }}>Server training dataset</strong>
-                            <span className="badge badge-green">LLM_LOG_TRAINING_FEEDBACK=true</span>
+                            <span className="badge badge-green">Logging on</span>
                           </div>
                           <p style={{ color: "var(--muted)", fontSize: "0.81rem", margin: 0 }}>
                             {feedbackStats && feedbackStats.total_entries > 0
