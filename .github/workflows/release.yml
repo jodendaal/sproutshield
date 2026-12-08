@@ -18,15 +18,6 @@ on:
   push:
     tags:
       - 'v*.*.*'
-    branches:
-      - main
-    paths:
-      - 'VERSION'
-      - 'apps/child-android/**'
-      - 'apps/child-windows/**'
-      - '.github/workflows/android.yml'
-      - '.github/workflows/windows.yml'
-      - '.github/workflows/release.yml'
 
 permissions:
   contents: write
