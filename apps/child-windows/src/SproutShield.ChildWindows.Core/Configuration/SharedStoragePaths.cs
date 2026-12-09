@@ -1,5 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text.Json.Nodes;
 
 namespace SproutShield.ChildWindows.Core.Configuration;
 
@@ -33,6 +34,35 @@ public static class SharedStoragePaths
     public static string SettingsFilePath => Path.Combine(BaseDirectory, "settings.json");
     public static string BlockedSitesFilePath => Path.Combine(BaseDirectory, "blocked-sites.json");
     public static string DailyUsageFilePath => Path.Combine(BaseDirectory, "daily-usage.json");
+
+    /// <summary>
+    /// Reads the configured <c>ServerUrl</c> from the shared <c>settings.json</c>
+    /// file in ProgramData, returning <see langword="null"/> if the file is missing,
+    /// unreadable, malformed, or still set to the default <c>http://localhost:8000</c>.
+    /// </summary>
+    public static string? TryReadSharedServerUrl(string? settingsFilePath = null)
+    {
+        try
+        {
+            var path = settingsFilePath ?? SettingsFilePath;
+            if (!File.Exists(path))
+                return null;
+
+            var node = JsonNode.Parse(File.ReadAllText(path));
+            var url = node?["ServerUrl"]?.GetValue<string>()?.Trim();
+            if (string.IsNullOrWhiteSpace(url))
+                return null;
+
+            if (string.Equals(url.TrimEnd('/'), "http://localhost:8000", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return url;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// Migrates a file from the legacy per-user LocalApplicationData location to

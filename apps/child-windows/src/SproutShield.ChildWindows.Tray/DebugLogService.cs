@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using SproutShield.ChildWindows.Core.Configuration;
 using SproutShield.ChildWindows.Core.ML;
 
 namespace SproutShield.ChildWindows.Tray;
@@ -31,7 +32,15 @@ public sealed class DebugLogService
 
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var directory = logDirectory ?? Path.Combine(localAppData, "SproutShield", "child-windows");
-        Directory.CreateDirectory(directory);
+        try
+        {
+            Directory.CreateDirectory(directory);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            directory = SharedStoragePaths.BaseDirectory;
+            Directory.CreateDirectory(directory);
+        }
         _logFilePath = Path.Combine(directory, "debug.log");
         _feedbackFilePath = Path.Combine(directory, "feedback.jsonl");
     }

@@ -105,15 +105,22 @@ public partial class UsageWindow : Window
         _apiClient = apiClient;
         _credentialStore = credentialStore;
         InitializeComponent();
-        var webViewDataDir = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SproutShield",
-            "WebView2");
-        Directory.CreateDirectory(webViewDataDir);
-        LocationWebView.CreationProperties = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties
+        var webViewDataDir = SproutShield.ChildWindows.Core.Configuration.WebViewDataDirectoryResolver
+            .ResolveForCurrentProcess(App.IsElevated);
+        if (webViewDataDir is not null)
         {
-            UserDataFolder = webViewDataDir,
-        };
+            LocationWebView.CreationProperties = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties
+            {
+                UserDataFolder = webViewDataDir,
+            };
+        }
+        else
+        {
+            _webViewUnavailable = true;
+            LocationWebView.Visibility = Visibility.Collapsed;
+            WebViewFallbackText.Text = "Interactive map unavailable (no writable WebView2 data directory). Your stops timeline is shown below.";
+            WebViewFallbackBanner.Visibility = Visibility.Visible;
+        }
         VersionRun.Text = SproutShieldApiClient.ClientVersion;
         UpdateRangeButtonStyles();
         UpdatePrimaryTabStyles();
@@ -434,7 +441,7 @@ public partial class UsageWindow : Window
 
             _apiClient.SetAccessToken(credentials.AccessToken);
             var (fromUtc, toUtc) = ComputeLocationWindow();
-            var precision = (LocPrecisionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "all";
+            var precision = (LocPrecisionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "precise";
             var targetDevId = (LocDeviceCombo.SelectedItem as LocDeviceOption)?.DeviceId;
 
             var res = await _apiClient.GetLocationHistoryAsync(
@@ -537,7 +544,7 @@ public partial class UsageWindow : Window
     private void PostMapRender(LocationHistoryResponse res, double? focusLat = null, double? focusLon = null)
     {
         if (!_webViewInitialized || _webViewUnavailable || LocationWebView.CoreWebView2 is null) return;
-        var viewMode = (LocViewModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "route";
+        var viewMode = (LocViewModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "heatmap";
         var payload = new
         {
             type = "render",

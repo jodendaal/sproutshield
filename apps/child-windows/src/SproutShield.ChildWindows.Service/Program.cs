@@ -30,6 +30,17 @@ public static class Program
         var builder = Host.CreateApplicationBuilder(args);
 
         builder.Services.Configure<AgentSettings>(builder.Configuration.GetSection("SproutShield"));
+        builder.Services.PostConfigure<AgentSettings>(settings =>
+        {
+            var current = settings.BaseUrl?.Trim().TrimEnd('/');
+            if (string.IsNullOrWhiteSpace(current) ||
+                string.Equals(current, "http://localhost:8000", StringComparison.OrdinalIgnoreCase))
+            {
+                var sharedUrl = SharedStoragePaths.TryReadSharedServerUrl();
+                if (!string.IsNullOrWhiteSpace(sharedUrl))
+                    settings.BaseUrl = sharedUrl;
+            }
+        });
         builder.Services.Configure<AgentWorkerOptions>(builder.Configuration.GetSection("SproutShield:Worker"));
 
         builder.Services.AddSingleton<ICredentialStore>(sp =>

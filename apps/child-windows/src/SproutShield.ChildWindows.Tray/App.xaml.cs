@@ -178,23 +178,6 @@ public partial class App : Application
         var existingCredentials = credentialStore.LoadAsync().GetAwaiter().GetResult();
         var isPaired = existingCredentials is not null;
 
-        // Migrate any existing user-scoped DPAPI credentials to machine scope so the
-        // Windows service (LocalSystem) can decrypt them after updates/reinstalls.
-        if (existingCredentials is not null)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await credentialStore.SaveAsync(existingCredentials);
-                }
-                catch
-                {
-                    // ignore migration errors; pairing flow will handle missing credentials
-                }
-            });
-        }
-
         var screenWorker = Services.GetRequiredService<TrayScreenTextWorker>();
         screenWorker.Start();
 

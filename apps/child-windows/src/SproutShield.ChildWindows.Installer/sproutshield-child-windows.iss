@@ -5,7 +5,7 @@
 
 #define MyAppName "SproutShield Agent"
 #define MyAppShortName "SproutShieldChild"
-#define MyAppVersion "0.2.15"
+#define MyAppVersion "0.2.16"
 #define MyAppPublisher "SproutShield"
 #define MyAppURL "https://github.com/sproutshield/sproutshield"
 #define ServiceName "SproutShieldChild"
@@ -60,17 +60,20 @@ Root: HKLM; Subkey: "Software\Classes\sproutshield\shell\open\command"; ValueTyp
 
 [Run]
 ; Create the shared data directory and grant the logged-in user (and service) write access
-Filename: "{sys}\cmd.exe"; Parameters: "/c mkdir ""C:\ProgramData\SproutShield\child-windows"" 2>nul & icacls ""C:\ProgramData\SproutShield\child-windows"" /grant Users:(OI)(CI)M /T"; Flags: runhidden; StatusMsg: "Creating shared data directory..."
-; Install and start the Windows service with automatic crash recovery
+Filename: "{sys}\cmd.exe"; Parameters: "/c mkdir ""{commonappdata}\SproutShield\child-windows"" 2>nul & icacls ""{commonappdata}\SproutShield\child-windows"" /grant *S-1-5-32-545:(OI)(CI)M /T"; Flags: runhidden; StatusMsg: "Creating shared data directory..."
+; Install, update path if already installed elsewhere, and start the Windows service with automatic crash recovery
 Filename: "{sys}\sc.exe"; Parameters: "create {#ServiceName} binPath= ""{app}\SproutShield.ChildWindows.Service.exe"" start= auto displayname= ""{#ServiceDisplayName}"""; Flags: runhidden; StatusMsg: "Installing Windows service..."
+Filename: "{sys}\sc.exe"; Parameters: "config {#ServiceName} binPath= ""{app}\SproutShield.ChildWindows.Service.exe"" start= auto displayname= ""{#ServiceDisplayName}"""; Flags: runhidden; StatusMsg: "Updating Windows service path..."
 Filename: "{sys}\sc.exe"; Parameters: "failure {#ServiceName} reset= 86400 actions= restart/5000/restart/10000/restart/30000"; Flags: runhidden; StatusMsg: "Configuring service recovery..."
 Filename: "{sys}\sc.exe"; Parameters: "start {#ServiceName}"; Flags: runhidden; StatusMsg: "Starting Windows service..."
 ; Register a Scheduled Task watchdog that restarts the tray app if closed or killed
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ""$a = New-ScheduledTaskAction -Execute '{app}\SproutShield.ChildWindows.Tray.exe'; $t1 = New-ScheduledTaskTrigger -AtLogOn; $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1); $p = New-ScheduledTaskPrincipal -GroupId 'BUILTIN\Users' -RunLevel Limited; $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable; Register-ScheduledTask -TaskName 'SproutShieldChildTrayWatchdog' -Action $a -Trigger @($t1, $t2) -Principal $p -Settings $s -Force"""; Flags: runhidden; Tasks: startuptray; StatusMsg: "Registering tray watchdog task..."
 ; Grant Users permission to edit appsettings.json from the tray app
-Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}\appsettings.json"" /grant Users:M"; Flags: runhidden; StatusMsg: "Configuring permissions..."
-; Optionally launch setup window
-Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"; Description: "Open SproutShield setup"; Flags: nowait postinstall skipifsilent unchecked; StatusMsg: "Opening SproutShield setup..."
+Filename: "{sys}\cmd.exe"; Parameters: "/c icacls ""{app}\appsettings.json"" /grant *S-1-5-32-545:M"; Flags: runhidden; StatusMsg: "Configuring permissions..."
+; Launch tray app as the logged-in user on interactive installs (silent auto-updates let the watchdog restart it)
+Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Flags: nowait skipifsilent runasoriginaluser; Tasks: launchtray; StatusMsg: "Starting SproutShield tray app..."
+; Optionally launch setup window as the logged-in user
+Filename: "{app}\SproutShield.ChildWindows.Tray.exe"; Parameters: "--setup"; Description: "Open SproutShield setup"; Flags: nowait postinstall skipifsilent unchecked runasoriginaluser; StatusMsg: "Opening SproutShield setup..."
 
 [UninstallRun]
 ; Belt-and-suspenders post-uninstall cleanup (64-bit registry view via /reg:64)
