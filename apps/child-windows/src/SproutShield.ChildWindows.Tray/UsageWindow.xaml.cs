@@ -347,15 +347,22 @@ public partial class UsageWindow : Window
         {
             await LocationWebView.EnsureCoreWebView2Async();
 
-            var htmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "location-map.html");
+            var assetsDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets");
+            var htmlPath = System.IO.Path.Combine(assetsDir, "location-map.html");
             if (File.Exists(htmlPath))
             {
+                LocationWebView.CoreWebView2.Settings.UserAgent =
+                    $"SproutShield/{SproutShieldApiClient.ClientVersion} (Windows; https://sproutshield.org)";
+                LocationWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    "appassets.sproutshield.local",
+                    assetsDir,
+                    Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
                 LocationWebView.NavigationCompleted += (_, _) =>
                 {
                     if (_lastLocationHistory is not null)
                         PostMapRender(_lastLocationHistory);
                 };
-                LocationWebView.CoreWebView2.Navigate(new Uri(htmlPath).AbsoluteUri);
+                LocationWebView.CoreWebView2.Navigate("https://appassets.sproutshield.local/location-map.html");
                 _webViewInitialized = true;
             }
             else

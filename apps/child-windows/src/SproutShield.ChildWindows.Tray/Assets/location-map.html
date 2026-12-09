@@ -20,8 +20,10 @@
     } else {
       const COLORS = ['#0f766e', '#4f46e5', '#d97706', '#e11d48', '#059669', '#7c3aed'];
       const map = L.map('map').setView([51.505, -0.09], 4);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors'
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 20,
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
       }).addTo(map);
 
       const placesLayer = L.layerGroup().addTo(map);
