@@ -96,6 +96,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     private int _maxTextLength = 2000;
     private volatile IReadOnlyCollection<string> _extraBackgroundSources = Array.Empty<string>();
     private volatile Func<string, bool>? _sourceFilter;
+    private volatile string? _excludedHost;
 
     public int MaxTextLength
     {
@@ -115,6 +116,16 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         set => _sourceFilter = value;
     }
 
+    /// <summary>
+    /// Optional host name (e.g. the paired SproutShield server host) whose browser tabs
+    /// should never be scanned to avoid recursive alerts when viewing the parent portal.
+    /// </summary>
+    public string? ExcludedHost
+    {
+        get => _excludedHost;
+        set => _excludedHost = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
     public Task<TextSnapshot?> CaptureAsync(CancellationToken cancellationToken = default)
     {
         if (!OperatingSystem.IsWindows())
@@ -122,8 +133,9 @@ public sealed class UiAutomationTextSource : IScreenTextSource
 
         var maxLength = _maxTextLength;
         var sourceFilter = _sourceFilter;
+        var excludedHost = _excludedHost;
 
-        return Task.Run(() => CaptureForegroundInternal(maxLength, sourceFilter, cancellationToken), cancellationToken);
+        return Task.Run(() => CaptureForegroundInternal(maxLength, sourceFilter, excludedHost, cancellationToken), cancellationToken);
     }
 
     public Task<IReadOnlyList<TextSnapshot>> CaptureVisibleAsync(CancellationToken cancellationToken = default)
@@ -134,13 +146,14 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         var maxLength = _maxTextLength;
         var extraSources = _extraBackgroundSources;
         var sourceFilter = _sourceFilter;
+        var excludedHost = _excludedHost;
 
         return Task.Run<IReadOnlyList<TextSnapshot>>(() =>
         {
             var results = new List<TextSnapshot>();
             var foregroundHwnd = GetForegroundWindow();
 
-            var fgSnapshot = CaptureForegroundInternal(maxLength, sourceFilter, cancellationToken);
+            var fgSnapshot = CaptureForegroundInternal(maxLength, sourceFilter, excludedHost, cancellationToken);
             if (fgSnapshot is not null)
                 results.Add(fgSnapshot);
 
@@ -150,13 +163,52 @@ public sealed class UiAutomationTextSource : IScreenTextSource
                 if (cancellationToken.IsCancellationRequested)
                     break;
 
-                var snapshot = CaptureWindowByHandle(hwnd, processName, maxLength, cancellationToken);
+                var snapshot = CaptureWindowByHandle(hwnd, processName, maxLength, excludedHost, cancellationToken);
                 if (snapshot is not null)
                     results.Add(snapshot);
             }
 
             return results;
         }, cancellationToken);
+    }
+
+    internal static bool IsSproutShieldPortalWindow(
+        string processName,
+        string? windowTitle,
+        string? domain = null,
+        string? excludedHost = null)
+    {
+        if (!BrowserProcesses.Contains(processName))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(domain) &&
+            !string.IsNullOrWhiteSpace(excludedHost) &&
+            string.Equals(domain.Trim(), excludedHost.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(windowTitle))
+            return false;
+
+        var title = windowTitle.Trim();
+        return string.Equals(title, "SproutShield", StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith("SproutShield - ", StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith("SproutShield — ", StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith("SproutShield | ", StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith("SproutShield · ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? TryGetWindowTitle(AutomationElement root)
+    {
+        try
+        {
+            return root.Current.Name;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     internal static bool ShouldScanBackgroundProcess(string processName, IReadOnlyCollection<string>? extraSources = null)
@@ -179,6 +231,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
     private static TextSnapshot? CaptureForegroundInternal(
         int maxLength,
         Func<string, bool>? sourceFilter,
+        string? excludedHost,
         CancellationToken cancellationToken)
     {
         try
@@ -210,6 +263,15 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             {
                 return null;
             }
+
+            var windowTitle = TryGetWindowTitle(root);
+            if (IsSproutShieldPortalWindow(processName, windowTitle, excludedHost: excludedHost))
+                return null;
+
+            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
+            if (IsSproutShieldPortalWindow(processName, windowTitle, domain, excludedHost))
+                return null;
+
             var sb = new StringBuilder();
             var seenLines = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var visited = 0;
@@ -236,8 +298,6 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             if (string.IsNullOrWhiteSpace(text))
                 return null;
 
-            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
-
             return new TextSnapshot
             {
                 Source = processName,
@@ -259,6 +319,7 @@ public sealed class UiAutomationTextSource : IScreenTextSource
         IntPtr hwnd,
         string processName,
         int maxLength,
+        string? excludedHost,
         CancellationToken cancellationToken)
     {
         try
@@ -266,6 +327,14 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             cancellationToken.ThrowIfCancellationRequested();
             var root = AutomationElement.FromHandle(hwnd);
             if (root is null)
+                return null;
+
+            var windowTitle = TryGetWindowTitle(root);
+            if (IsSproutShieldPortalWindow(processName, windowTitle, excludedHost: excludedHost))
+                return null;
+
+            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
+            if (IsSproutShieldPortalWindow(processName, windowTitle, domain, excludedHost))
                 return null;
 
             var sb = new StringBuilder();
@@ -277,8 +346,6 @@ public sealed class UiAutomationTextSource : IScreenTextSource
             var text = sb.ToString().Trim();
             if (string.IsNullOrWhiteSpace(text))
                 return null;
-
-            var domain = BrowserProcesses.Contains(processName) ? ExtractBrowserDomain(root) : null;
 
             return new TextSnapshot
             {
