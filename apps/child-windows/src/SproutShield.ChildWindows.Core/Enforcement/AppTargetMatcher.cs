@@ -116,4 +116,54 @@ public static class AppTargetMatcher
 
         return false;
     }
+
+    private static readonly Dictionary<string, string> FriendlyDisplayNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["discord"] = "Discord",
+        ["youtube"] = "YouTube",
+        ["tiktok"] = "TikTok",
+        ["roblox"] = "Roblox",
+        ["robloxplayerbeta"] = "Roblox",
+        ["robloxplayerlauncher"] = "Roblox",
+        ["robloxstudiobeta"] = "Roblox Studio",
+        ["minecraft"] = "Minecraft",
+        ["minecraft.windows"] = "Minecraft",
+        ["minecraftlauncher"] = "Minecraft",
+        ["fortnite"] = "Fortnite",
+        ["fortniteclient-win64-shipping"] = "Fortnite",
+        ["fortniteclient-win64-shipping_eac_eos"] = "Fortnite",
+        ["fortnitelauncher"] = "Fortnite",
+        ["epicgameslauncher"] = "Epic Games Launcher",
+        ["steam"] = "Steam",
+        ["steamwebhelper"] = "Steam",
+        ["instagram"] = "Instagram",
+        ["snapchat"] = "Snapchat",
+        ["whatsapp"] = "WhatsApp",
+        ["telegram"] = "Telegram",
+        ["netflix"] = "Netflix",
+        ["twitch"] = "Twitch",
+        ["chrome"] = "Google Chrome",
+        ["msedge"] = "Microsoft Edge",
+        ["firefox"] = "Firefox",
+        ["spotify"] = "Spotify",
+    };
+
+    /// <summary>
+    /// Formats a Windows process name into a human-friendly app label for user-facing notices.
+    /// </summary>
+    public static string FormatDisplayName(string? processName)
+    {
+        var normalized = NormalizeProcessName(processName);
+        if (string.IsNullOrEmpty(normalized))
+            return "This app";
+
+        if (FriendlyDisplayNames.TryGetValue(normalized, out var friendly))
+            return friendly;
+
+        // Capitalize first letter if all-lowercase (e.g., "notepad" -> "Notepad").
+        if (normalized.Length > 1 && char.IsLower(normalized[0]) && normalized.All(c => !char.IsUpper(c)))
+            return char.ToUpperInvariant(normalized[0]) + normalized[1..];
+
+        return normalized;
+    }
 }

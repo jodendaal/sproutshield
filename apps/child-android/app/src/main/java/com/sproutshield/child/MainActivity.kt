@@ -26,6 +26,7 @@ import com.sproutshield.child.service.SproutAccessibilityService
 import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
 import com.sproutshield.child.service.dns.BlockedSiteTracker
+import com.sproutshield.child.ui.home.AppBlockedScreen
 import com.sproutshield.child.ui.home.HomeScreen
 import com.sproutshield.child.ui.pairing.PairingScreen
 import com.sproutshield.child.ui.pairing.PairingViewModel
@@ -38,15 +39,39 @@ class MainActivity : ComponentActivity() {
     private var feedbackId by mutableStateOf<String?>(null)
     private var pairingUri by mutableStateOf<String?>(null)
     private var blockedPackage by mutableStateOf<String?>(null)
+    private var blockedAppLabel by mutableStateOf<String?>(null)
     private var blockedReason by mutableStateOf<String?>(null)
+    private var blockedReasonCode by mutableStateOf<String?>(null)
+    private var blockedIsWeb by mutableStateOf(false)
+
+    private fun readBlockedExtras(sourceIntent: Intent?) {
+        val pkg = sourceIntent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
+        if (!pkg.isNullOrBlank()) {
+            blockedPackage = pkg
+            blockedAppLabel = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_APP_LABEL) ?: pkg
+            blockedReason = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
+            blockedReasonCode = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON_CODE)
+            blockedIsWeb = sourceIntent.getBooleanExtra(SproutAccessibilityService.EXTRA_BLOCKED_IS_WEB, false)
+        }
+    }
+
+    private fun clearBlockedNotice() {
+        blockedPackage = null
+        blockedAppLabel = null
+        blockedReason = null
+        blockedReasonCode = null
+        blockedIsWeb = false
+        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
+        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_APP_LABEL)
+        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
+        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON_CODE)
+        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_IS_WEB)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)?.let { pkg ->
-            blockedPackage = pkg
-            blockedReason = intent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
-        }
+        readBlockedExtras(intent)
         if (intent.action == InteractiveFeedback.ACTION) {
             feedbackId = intent.data?.schemeSpecificPart
         } else if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
@@ -96,8 +121,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        blockedPackage = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
-        blockedReason = intent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
+        readBlockedExtras(intent)
         if (intent.action == InteractiveFeedback.ACTION) feedbackId = intent.data?.schemeSpecificPart
         if (intent.action == Intent.ACTION_VIEW && intent.data != null) pairingUri = intent.dataString
         if (secureStorage.isPaired) {
@@ -114,7 +138,19 @@ class MainActivity : ComponentActivity() {
                 ) {
                     SproutShieldApp(
                         blockedPackage = blockedPackage,
+                        blockedAppLabel = blockedAppLabel,
                         blockedReason = blockedReason,
+                        blockedReasonCode = blockedReasonCode,
+                        blockedIsWeb = blockedIsWeb,
+                        onGoHomeFromBlock = {
+                            clearBlockedNotice()
+                            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                addCategory(Intent.CATEGORY_HOME)
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            runCatching { startActivity(homeIntent) }
+                        },
+                        onDismissBlock = { clearBlockedNotice() },
                         feedbackId = feedbackId,
                         pendingPairUri = pairingUri,
                         onPairingUriConsumed = { pairingUri = null },
@@ -174,7 +210,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SproutShieldApp(
     blockedPackage: String?,
+    blockedAppLabel: String?,
     blockedReason: String?,
+    blockedReasonCode: String?,
+    blockedIsWeb: Boolean,
+    onGoHomeFromBlock: () -> Unit,
+    onDismissBlock: () -> Unit,
     feedbackId: String?,
     pendingPairUri: String?,
     onPairingUriConsumed: () -> Unit,
@@ -188,19 +229,30 @@ private fun SproutShieldApp(
     var justPaired by remember { mutableStateOf(false) }
 
     if (showHome) {
-        HomeScreen(
-            blockedPackage = blockedPackage,
-            blockedReason = blockedReason,
-            feedbackId = feedbackId,
-            justPaired = justPaired,
-            onSetupAcknowledge = { justPaired = false },
-            onFeedbackOpened = onFeedbackOpened,
-            onSignOut = {
-                justPaired = false
-                onSignOut()
-                showHome = false
-            }
-        )
+        if (blockedPackage != null) {
+            AppBlockedScreen(
+                appName = blockedAppLabel ?: blockedPackage,
+                reasonCode = blockedReasonCode,
+                reasonMessage = blockedReason,
+                isWeb = blockedIsWeb,
+                onGoHome = onGoHomeFromBlock,
+                onOpenDashboard = onDismissBlock
+            )
+        } else {
+            HomeScreen(
+                blockedPackage = null,
+                blockedReason = null,
+                feedbackId = feedbackId,
+                justPaired = justPaired,
+                onSetupAcknowledge = { justPaired = false },
+                onFeedbackOpened = onFeedbackOpened,
+                onSignOut = {
+                    justPaired = false
+                    onSignOut()
+                    showHome = false
+                }
+            )
+        }
     } else {
         PairingScreen(
             viewModel = pairingViewModel,

@@ -1,0 +1,98 @@
+<Window x:Class="SproutShield.ChildWindows.Tray.AppBlockedWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SproutShield — App Blocked"
+        Width="440" SizeToContent="Height"
+        ResizeMode="NoResize"
+        Topmost="True"
+        ShowInTaskbar="True"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/sproutshield.ico"
+        Background="#F8FAFC"
+        FontFamily="Segoe UI">
+    <Border BorderBrush="#CBD5E1" BorderThickness="1">
+        <StackPanel>
+            <!-- Branded SproutShield Header -->
+            <Border Background="#0F766E" Padding="20,14">
+                <DockPanel LastChildFill="True">
+                    <Image Source="pack://application:,,,/Assets/sproutshield.ico"
+                           Width="32" Height="32" Margin="0,0,12,0" DockPanel.Dock="Left"
+                           VerticalAlignment="Center"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderTitleText"
+                                   Text="SproutShield · App Blocked"
+                                   FontSize="16" FontWeight="Bold" Foreground="White"/>
+                        <TextBlock Text="Protected by your family's SproutShield safety agent"
+                                   FontSize="12" Foreground="#CCFBF1" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Main Message Body -->
+            <StackPanel Margin="22,18,22,18">
+                <!-- Reason Badge -->
+                <Border x:Name="ReasonBadge"
+                        HorizontalAlignment="Left"
+                        CornerRadius="12"
+                        Padding="10,4"
+                        Margin="0,0,0,12"
+                        Background="#FEE2E2"
+                        BorderBrush="#FECACA"
+                        BorderThickness="1">
+                    <TextBlock x:Name="ReasonBadgeText"
+                               Text="Family Policy"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="#991B1B"/>
+                </Border>
+
+                <!-- App Headline -->
+                <TextBlock x:Name="HeadlineText"
+                           Text="App was closed"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           Foreground="#0F172A"
+                           TextWrapping="Wrap"/>
+
+                <!-- Primary Policy Explanation -->
+                <TextBlock x:Name="ReasonMessageText"
+                           Margin="0,8,0,0"
+                           FontSize="13.5"
+                           Foreground="#334155"
+                           TextWrapping="Wrap"
+                           LineHeight="20"/>
+
+                <!-- Calm Guidance Box -->
+                <Border Margin="0,14,0,0"
+                        Background="#F1F5F9"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,10">
+                    <TextBlock Text="If you think this is a mistake or need more time, ask a parent or guardian to update your family policy."
+                               FontSize="12.5"
+                               Foreground="#475569"
+                               TextWrapping="Wrap"
+                               LineHeight="18"/>
+                </Border>
+            </StackPanel>
+
+            <!-- Footer & Dismiss -->
+            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+                <DockPanel LastChildFill="False">
+                    <TextBlock Text="Enforced by SproutShield"
+                               FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"
+                               DockPanel.Dock="Left"/>
+                    <Button Content="Got it"
+                            DockPanel.Dock="Right"
+                            Padding="20,7"
+                            Background="#0F766E" Foreground="White"
+                            BorderBrush="#0F766E" BorderThickness="1"
+                            FontWeight="SemiBold" Cursor="Hand"
+                            IsDefault="True" IsCancel="True"
+                            Click="DismissButton_Click"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </Border>
+</Window>

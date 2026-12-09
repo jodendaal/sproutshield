@@ -30,6 +30,7 @@ import {
   WebFilteringSettings,
 } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import AppCombobox from "@/components/AppCombobox";
 import CategoryRiskEditor from "@/components/CategoryRiskEditor";
 import ScreenTimeEditor, { defaultScreenTime } from "@/components/ScreenTimeEditor";
 import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
@@ -360,14 +361,15 @@ export default function PolicyPage() {
   const availableKnownApps = knownAppEntries.filter(
     (app) => !rules.some((r) => r.type === "app" && (r.target || "").toLowerCase() === app.process_name.toLowerCase())
   );
-  const trimmedAppQuery = packageName.trim().toLowerCase();
-  const filteredKnownApps = trimmedAppQuery
-    ? availableKnownApps.filter(
-        (app) =>
-          app.label.toLowerCase().includes(trimmedAppQuery) ||
-          app.process_name.toLowerCase().includes(trimmedAppQuery)
-      )
-    : availableKnownApps;
+  const availableKnownAppOptions = useMemo(
+    () =>
+      availableKnownApps.map((app) => ({
+        value: app.process_name,
+        label: app.label,
+        subtitle: app.process_name,
+      })),
+    [availableKnownApps]
+  );
   const appRulesList = rules.filter((r) => r.type === "app");
   const deviceWebRules: SharedWebRule[] = useMemo(
     () =>
@@ -761,66 +763,22 @@ export default function PolicyPage() {
               e.preventDefault();
               addAppBlock(packageName);
             }}
-            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.45rem", flexWrap: "wrap" }}
+            style={{ display: "flex", gap: "0.5rem", marginBottom: "0.55rem", flexWrap: "wrap", alignItems: "center" }}
           >
-            <input
-              type="text"
-              placeholder="Search apps seen on this device or type e.g. Discord, com.roblox.client"
+            <AppCombobox
               value={packageName}
-              onChange={(e) => setPackageName(e.target.value)}
-              style={{ flex: 1, minWidth: 220 }}
+              onChange={setPackageName}
+              onSelectOption={(opt) => addAppBlock(opt.value)}
+              options={availableKnownAppOptions}
+              actionLabel="Block"
+              placeholder="Pick a recent app or type e.g. Discord, Roblox"
+              style={{ minWidth: 220 }}
             />
             <button type="submit">
               <Shield size={16} />
               Block app
             </button>
           </form>
-
-          {filteredKnownApps.length > 0 && (
-            <div
-              className="card"
-              style={{
-                maxHeight: 220,
-                overflowY: "auto",
-                padding: "0.5rem",
-                marginBottom: "0.75rem",
-                background: "var(--bg)",
-              }}
-            >
-              {filteredKnownApps.slice(0, 30).map((app) => (
-                <button
-                  key={app.process_name}
-                  type="button"
-                  onClick={() => addAppBlock(app.process_name)}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    width: "100%",
-                    textAlign: "left",
-                    padding: "0.4rem 0.55rem",
-                    marginBottom: "0.25rem",
-                    borderRadius: "0.375rem",
-                    border: "1px solid var(--border)",
-                    background: "transparent",
-                    cursor: "pointer",
-                  }}
-                >
-                  <span>
-                    <strong>{app.label}</strong>
-                    {app.process_name.toLowerCase() !== app.label.toLowerCase() && (
-                      <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.35rem" }}>
-                        ({app.process_name})
-                      </span>
-                    )}
-                  </span>
-                  <span className="badge" style={{ fontSize: "0.75rem" }}>
-                    Block
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
 
           <p style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 0, marginBottom: "0.9rem" }}>
             {knownApps.length > 0

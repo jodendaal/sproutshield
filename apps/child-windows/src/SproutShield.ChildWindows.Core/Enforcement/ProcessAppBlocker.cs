@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Reporting;
 
@@ -16,12 +18,23 @@ namespace SproutShield.ChildWindows.Core.Enforcement;
 /// </summary>
 public sealed class ProcessAppBlocker : IAppBlocker
 {
-    private readonly ILogger<ProcessAppBlocker> _logger;
-    private readonly HashSet<string> _blockedProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan NoticeCooldown = TimeSpan.FromSeconds(5);
 
-    public ProcessAppBlocker(ILogger<ProcessAppBlocker> logger)
+    private readonly ILogger<ProcessAppBlocker> _logger;
+    private readonly Action<string, string?> _onAppBlocked;
+    private readonly Func<DateTimeOffset> _utcNow;
+    private readonly HashSet<string> _blockedProcesses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastNoticeByApp = new(StringComparer.OrdinalIgnoreCase);
+
+    public ProcessAppBlocker(
+        ILogger<ProcessAppBlocker> logger,
+        Action<string, string?>? onAppBlocked = null,
+        Func<DateTimeOffset>? utcNow = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _onAppBlocked = onAppBlocked ?? ((appName, reason) =>
+            _ = LocalTrayPipe.TrySendAppBlockNoticeAsync(appName, reason, _logger));
+        _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
     }
 
     public bool IsAvailable => OperatingSystem.IsWindows();
@@ -65,6 +78,7 @@ public sealed class ProcessAppBlocker : IAppBlocker
                 process.Kill(entireProcessTree: true);
                 result.ActionsTaken++;
                 result.Messages.Add($"Terminated {name}");
+                NotifyAppBlocked(name, "blocked_app");
             }
             catch (Exception ex)
             {
@@ -140,6 +154,7 @@ public sealed class ProcessAppBlocker : IAppBlocker
                 process.Kill(entireProcessTree: true);
                 result.ActionsTaken++;
                 result.Messages.Add($"Terminated {procName} ({decision.Reason})");
+                NotifyAppBlocked(procName, decision.Reason ?? "blocked_app");
             }
             catch (Exception ex)
             {
@@ -205,5 +220,26 @@ public sealed class ProcessAppBlocker : IAppBlocker
         return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             ? trimmed[..^4]
             : trimmed;
+    }
+
+    internal bool NotifyAppBlocked(string processName, string? reason)
+    {
+        var displayName = AppTargetMatcher.FormatDisplayName(processName);
+        var now = _utcNow();
+
+        if (_lastNoticeByApp.TryGetValue(displayName, out var lastSent) && (now - lastSent) < NoticeCooldown)
+            return false;
+
+        _lastNoticeByApp[displayName] = now;
+        try
+        {
+            _onAppBlocked(displayName, reason);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "App block notification callback failed for {AppName}", displayName);
+            return false;
+        }
     }
 }

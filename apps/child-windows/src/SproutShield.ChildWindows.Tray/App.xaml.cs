@@ -247,6 +247,21 @@ public partial class App : Application
             }
         }, ct), ct);
 
+        _ = Task.Run(() => RunPipeListenerAsync(LocalTrayPipe.AppBlockNoticePipeName, line =>
+        {
+            try
+            {
+                var msg = JsonSerializer.Deserialize<AppBlockNoticeMessage>(line);
+                if (msg is null || string.IsNullOrWhiteSpace(msg.AppName))
+                    return;
+                AppBlockedWindow.ShowNotice(msg.AppName, msg.Reason);
+            }
+            catch
+            {
+                // Ignore malformed app block notice message
+            }
+        }, ct), ct);
+
         _ = Task.Run(() => RunPipeListenerAsync(LocalTrayPipe.UriActivationPipeName, line =>
         {
             Dispatcher.InvokeAsync(() =>

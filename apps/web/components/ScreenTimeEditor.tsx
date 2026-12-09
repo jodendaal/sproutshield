@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { AppDailyLimit, ScheduleRoutine, ScreenTimeSettings } from "@/lib/api";
+import AppCombobox from "@/components/AppCombobox";
 import {
   formatFriendlyAppTarget,
   normalizeDomainHost,
@@ -366,6 +367,18 @@ export default function ScreenTimeEditor({
   };
 
   const staticPresetTargets = new Set(APP_PRESETS.slice(0, 6).map((p) => p.target.toLowerCase()));
+  const recentAppOptions = useMemo(
+    () =>
+      recentApps.map((app) => {
+        const display = formatFriendlyAppTarget(app);
+        return {
+          value: app,
+          label: display.label,
+          subtitle: display.technical || undefined,
+        };
+      }),
+    [recentApps]
+  );
   const unusedRecentApps = recentApps
     .filter(
       (app) =>
@@ -732,20 +745,17 @@ export default function ScreenTimeEditor({
                             </summary>
 
                             <div style={{ marginTop: "0.55rem" }}>
-                              <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginBottom: "0.4rem" }}>
-                                <input
-                                  type="text"
-                                  list="recent-apps-screentime"
-                                  placeholder="e.g. minecraft, roblox, steam"
+                              <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginBottom: "0.4rem", alignItems: "center" }}>
+                                <AppCombobox
                                   value={appDraft}
-                                  onChange={(e) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: e.target.value }))}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      addScheduleApp(schedule, "blocked_apps", appDraft);
-                                    }
-                                  }}
-                                  style={{ flex: 1, minWidth: 190, background: "white" }}
+                                  onChange={(next) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: next }))}
+                                  onSelectOption={(opt) => addScheduleApp(schedule, "blocked_apps", opt.value)}
+                                  onSubmitValue={(val) => addScheduleApp(schedule, "blocked_apps", val)}
+                                  options={recentAppOptions}
+                                  actionLabel="Add"
+                                  placeholder="e.g. minecraft, roblox, steam"
+                                  style={{ minWidth: 190 }}
+                                  inputStyle={{ background: "white" }}
                                 />
                                 <button
                                   type="button"
@@ -837,20 +847,16 @@ export default function ScreenTimeEditor({
                             <div style={{ fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.35rem" }}>
                               Apps to block
                             </div>
-                            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginBottom: "0.4rem" }}>
-                              <input
-                                type="text"
-                                list="recent-apps-screentime"
-                                placeholder="Type app name (e.g. youtube, roblox, discord)"
+                            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", marginBottom: "0.4rem", alignItems: "center" }}>
+                              <AppCombobox
                                 value={appDraft}
-                                onChange={(e) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: e.target.value }))}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    addScheduleApp(schedule, "blocked_apps", appDraft);
-                                  }
-                                }}
-                                style={{ flex: 1, minWidth: 190 }}
+                                onChange={(next) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: next }))}
+                                onSelectOption={(opt) => addScheduleApp(schedule, "blocked_apps", opt.value)}
+                                onSubmitValue={(val) => addScheduleApp(schedule, "blocked_apps", val)}
+                                options={recentAppOptions}
+                                actionLabel="Add"
+                                placeholder="Type app name (e.g. youtube, roblox, discord)"
+                                style={{ minWidth: 190 }}
                               />
                               <button
                                 type="button"
@@ -987,20 +993,16 @@ export default function ScreenTimeEditor({
                           <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
                             <strong>Allowed apps (optional):</strong> Phone calls, OS system tools, and SproutShield always stay allowed. Leave empty to block all other apps, or add approved study apps below.
                           </div>
-                          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-                            <input
-                              type="text"
-                              list="recent-apps-screentime"
-                              placeholder="e.g. com.google.android.apps.classroom or winword"
+                          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", alignItems: "center" }}>
+                            <AppCombobox
                               value={appDraft}
-                              onChange={(e) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: e.target.value }))}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  addScheduleApp(schedule, appField, appDraft);
-                                }
-                              }}
-                              style={{ flex: 1, minWidth: 190 }}
+                              onChange={(next) => setAppDrafts((prev) => ({ ...prev, [schedule.id]: next }))}
+                              onSelectOption={(opt) => addScheduleApp(schedule, appField, opt.value)}
+                              onSubmitValue={(val) => addScheduleApp(schedule, appField, val)}
+                              options={recentAppOptions}
+                              actionLabel="Allow"
+                              placeholder="e.g. com.google.android.apps.classroom or winword"
+                              style={{ minWidth: 190 }}
                             />
                             <button
                               type="button"
@@ -1132,13 +1134,12 @@ export default function ScreenTimeEditor({
             }}
             style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.55rem" }}
           >
-            <input
-              type="text"
-              list="recent-apps-screentime"
-              placeholder="Pick or type app name (e.g. youtube, roblox)"
+            <AppCombobox
               value={limitTarget}
-              onChange={(e) => setLimitTarget(e.target.value)}
-              style={{ flex: 1, minWidth: 200 }}
+              onChange={setLimitTarget}
+              options={recentAppOptions}
+              placeholder="Pick or type app name (e.g. youtube, roblox)"
+              style={{ minWidth: 200 }}
             />
             <div style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
               {APP_LIMIT_QUICK_MINUTES.map((q) => (
@@ -1229,12 +1230,6 @@ export default function ScreenTimeEditor({
             </ul>
           )}
         </div>
-
-        <datalist id="recent-apps-screentime">
-          {recentApps.map((app) => (
-            <option key={app} value={app} />
-          ))}
-        </datalist>
       </div>
     </div>
   );

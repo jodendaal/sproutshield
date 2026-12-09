@@ -248,6 +248,10 @@ class SproutAccessibilityService : AccessibilityService() {
         val launcherIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_BLOCKED_PACKAGE, domain)
+            putExtra(EXTRA_BLOCKED_APP_LABEL, domain)
+            putExtra(EXTRA_BLOCKED_REASON_CODE, "web_blocked")
+            putExtra(EXTRA_BLOCKED_REASON, "$domain is blocked by your family policy.")
+            putExtra(EXTRA_BLOCKED_IS_WEB, true)
         }
         try {
             startActivity(launcherIntent)
@@ -268,6 +272,13 @@ class SproutAccessibilityService : AccessibilityService() {
         lastBlockedPackage = packageName
         lastBlockedAt = now
 
+        val appLabel = resolveAppLabel(packageName)
+        val friendlyMessage = when {
+            userMessage == null -> "$appLabel is blocked by your family's SproutShield policy."
+            userMessage.startsWith(packageName) -> appLabel + userMessage.removePrefix(packageName)
+            else -> userMessage
+        }
+
         val category = if (reasonCode?.startsWith("schedule:") == true || reasonCode?.startsWith("daily_") == true) {
             "screen_time"
         } else {
@@ -276,15 +287,21 @@ class SproutAccessibilityService : AccessibilityService() {
         AlertReporter.getInstance(this).report(
             category = category,
             severity = "medium",
-            summary = userMessage ?: "Blocked app launch: $packageName",
+            summary = friendlyMessage,
             details = "Reason: ${reasonCode ?: "policy"} (SproutShield accessibility service)"
         )
 
-        // Return the user to the SproutShield launcher so the blocked app cannot be used.
+        // Best-effort attempt to exit the blocked activity before showing the SproutShield block screen.
+        performGlobalAction(GLOBAL_ACTION_BACK)
+
+        // Show the SproutShield block screen so the user clearly sees why the app was closed.
         val launcherIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_BLOCKED_PACKAGE, packageName)
-            if (userMessage != null) putExtra(EXTRA_BLOCKED_REASON, userMessage)
+            putExtra(EXTRA_BLOCKED_APP_LABEL, appLabel)
+            if (reasonCode != null) putExtra(EXTRA_BLOCKED_REASON_CODE, reasonCode)
+            putExtra(EXTRA_BLOCKED_REASON, friendlyMessage)
+            putExtra(EXTRA_BLOCKED_IS_WEB, false)
         }
         try {
             startActivity(launcherIntent)
@@ -296,10 +313,13 @@ class SproutAccessibilityService : AccessibilityService() {
             }
             startActivity(homeIntent)
         }
-
-        // Best-effort attempt to close the blocked activity via the global back action.
-        performGlobalAction(GLOBAL_ACTION_BACK)
     }
+
+    private fun resolveAppLabel(packageName: String): String =
+        runCatching {
+            val appInfo = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(appInfo).toString().takeIf { it.isNotBlank() } ?: packageName
+        }.getOrDefault(packageName)
 
     private val selfPackageName: String
         get() = packageName
@@ -311,7 +331,10 @@ class SproutAccessibilityService : AccessibilityService() {
         private const val EXEMPT_REFRESH_INTERVAL_MS = 60_000L
         private const val BROWSER_URL_CHECK_INTERVAL_MS = 750L
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
+        const val EXTRA_BLOCKED_APP_LABEL = "blocked_app_label"
         const val EXTRA_BLOCKED_REASON = "blocked_reason"
+        const val EXTRA_BLOCKED_REASON_CODE = "blocked_reason_code"
+        const val EXTRA_BLOCKED_IS_WEB = "blocked_is_web"
         const val TAMPER_PREFS = "sproutshield_tamper_prefs"
         const val KEY_ACCESSIBILITY_WAS_ENABLED = "accessibility_was_enabled"
         const val KEY_ACCESSIBILITY_DISABLED_ALERTED = "accessibility_disabled_alerted"

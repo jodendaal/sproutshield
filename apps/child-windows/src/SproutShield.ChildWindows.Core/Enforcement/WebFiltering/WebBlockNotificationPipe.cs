@@ -10,6 +10,8 @@ namespace SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 
 public sealed record WebBlockToastMessage(string Domain, string Reason);
 
+public sealed record AppBlockNoticeMessage(string AppName, string? Reason);
+
 /// <summary>
 /// Lightweight local Named Pipe channel used by the Windows Service (LocalSystem) to
 /// ask the interactive Tray process to display a friendly block notification, plus a
@@ -18,6 +20,7 @@ public sealed record WebBlockToastMessage(string Domain, string Reason);
 public static class LocalTrayPipe
 {
     public const string BlockToastPipeName = "SproutShield.WebBlockToast";
+    public const string AppBlockNoticePipeName = "SproutShield.AppBlockNotice";
     public const string UriActivationPipeName = "SproutShield.TrayUriActivation";
 
     /// <summary>
@@ -87,6 +90,37 @@ public static class LocalTrayPipe
         catch (Exception ex)
         {
             logger?.LogWarning(ex, "Failed to send block toast for {Domain} over local pipe.", domain);
+            return false;
+        }
+    }
+
+    public static Task TrySendAppBlockNoticeAsync(
+        string appName,
+        string? reason,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default) =>
+        TrySendAppBlockNoticeToPipeAsync(AppBlockNoticePipeName, appName, reason, logger, cancellationToken);
+
+    internal static async Task<bool> TrySendAppBlockNoticeToPipeAsync(
+        string pipeName,
+        string appName,
+        string? reason,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var payload = JsonSerializer.Serialize(new AppBlockNoticeMessage(appName, reason));
+            return await TryWriteLineAsync(pipeName, payload, timeoutMs: 1000, cancellationToken);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            logger?.LogDebug("Timed out sending app block notice for {AppName} (tray may not be signed in).", appName);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogWarning(ex, "Failed to send app block notice for {AppName} over local pipe.", appName);
             return false;
         }
     }
