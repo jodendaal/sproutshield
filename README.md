@@ -7,7 +7,7 @@
 
 > **Stay safe online. Together.**
 
-SproutShield is a **free, open-source family safety, parental control, and scam protection platform** for Android and Windows. It helps protect **children, teens, elderly relatives, and anyone who wants a privacy-first safety net online** — with app/web blocking, screen-time insights, Scam Shield warnings, location awareness, and on-device risk detection — without spying on private messages.
+SproutShield is a **free, source-available family safety, parental control, and scam protection platform** for Android and Windows. It helps protect **children, teens, elderly relatives, and anyone who wants a privacy-first safety net online** — with app/web blocking, screen-time insights, Scam Shield warnings, location awareness, and on-device risk detection — without spying on private messages.
 
 This project started as a self-hostable, auditable alternative to apps like [Bark](https://www.bark.us), and has grown to also protect elderly family members and adults from online scams (gift-card urgency, "Hi mum" impersonation, fake tax/safe-account threats, and remote-access traps like AnyDesk/TeamViewer). Rules and ML models run **on the device** first, with optional ephemeral server-side LLM triage that analyses suspicious text in memory only and **never stores or displays raw messages**.
 
@@ -96,7 +96,7 @@ Good first issues will be tagged `good first issue`.
 
 ## 📝 License
 
-[MIT](./LICENSE) — open source, free to use, modify, and self-host.
+[Elastic License 2.0 (ELv2)](./LICENSE) — source-available, free to use, modify, and self-host. Providing SproutShield to third parties as a hosted or managed service is not permitted without a separate commercial agreement.
 
 ---
 

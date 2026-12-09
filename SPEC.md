@@ -9,13 +9,13 @@
 
 ## 1. Executive Summary
 
-SproutShield is a **free, open-source parental control platform** for Android. It gives families the core protections they need — screen-time limits, app blocking, web filtering, location awareness, and on-device risk alerts — without the surveillance-heavy approach or mandatory subscription of incumbent apps like Bark.
+SproutShield is a **free, source-available parental control platform** for Android. It gives families the core protections they need — screen-time limits, app blocking, web filtering, location awareness, and on-device risk alerts — without the surveillance-heavy approach or mandatory subscription of incumbent apps like Bark.
 
 The project is designed to be:
 - **Free forever** for self-hosters. No paywalls for core safety features.
 - **Easy to run** — one `docker compose up` gets the backend, dashboard, and optional LLM stack running.
 - **Self-hostable** by technical parents (default data stays under their control).
-- **Transparent** (open source, on-device ML where possible).
+- **Transparent** (source-available, on-device ML where possible).
 - **Contributor-friendly** — clear setup docs, modular architecture, and `good first issue` labels.
 - **Realistic to build as an MVP** using modern Android APIs and a familiar web stack.
 
@@ -59,7 +59,7 @@ The project is designed to be:
 
 **Principles:**
 1. **Privacy by design** — on-device enforcement; minimal cloud upload.
-2. **Transparency** — open source, clear permission disclosures.
+2. **Transparency** — source-available, clear permission disclosures.
 3. **Empowerment, not surveillance** — alert parents to risks, don’t store full chat logs.
 4. **Resilience** — hard for a child to uninstall or bypass without parent consent.
 5. **Accessibility** — simple enough for non-technical parents to set up in <10 minutes.
@@ -316,13 +316,13 @@ WebSocket channel: `/ws/families/:id` for live location and command push.
 ## 9. Go-to-Market & Monetization
 
 ### 9.1 Distribution
-- Open-source GitHub releases with signed APKs.
+- Public GitHub releases with signed APKs.
 - Google Play submission for broader reach (requires policy compliance narrative).
 - F-Droid alternative build without proprietary FCM.
 
 ### 9.2 Funding model (non-exclusive)
 
-Core safety features are **free and open source forever**.
+Core safety features are **free to self-host and source-available forever**.
 
 | Offering | Price | Purpose |
 |---|---|---|

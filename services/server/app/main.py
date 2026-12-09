@@ -80,7 +80,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="SproutShield API",
-    description="Free, open-source parental control platform backend",
+    description="Free, self-hosted family safety and parental control platform backend",
     version="0.1.0",
     lifespan=lifespan,
 )

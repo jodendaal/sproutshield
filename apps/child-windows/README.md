@@ -189,4 +189,4 @@ Tests that depend on Windows-specific APIs are skipped on non-Windows platforms.
 
 ## License
 
-This project is part of SproutShield and follows the repository's open-source license.
+This project is part of SproutShield and follows the repository's [Elastic License 2.0 (ELv2)](../../LICENSE).

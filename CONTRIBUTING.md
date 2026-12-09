@@ -1,6 +1,6 @@
 # Contributing to SproutShield
 
-Thanks for taking the time to contribute! SproutShield is a free, open-source parental control platform, and every contribution — code, docs, design, bug reports, or ideas — helps keep kids safer online.
+Thanks for taking the time to contribute! SproutShield is a free, source-available family safety and parental control platform, and every contribution — code, docs, design, bug reports, or ideas — helps keep families safer online.
 
 ## Code of conduct
 

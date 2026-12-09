@@ -1,6 +1,6 @@
 # Community & Outreach Plan
 
-SproutShield is a free, open-source project. We want contributors, testers, and like-minded projects to know about it. This document tracks where to find them and how to approach them.
+SproutShield is a free, source-available project. We want contributors, testers, and like-minded projects to know about it. This document tracks where to find them and how to approach them.
 
 ## Projects we can learn from / collaborate with
 
@@ -38,7 +38,7 @@ These are active open-source projects in the same space. They are not competitor
 
 ## Suggested outreach message (for GitHub issues / discussions)
 
-> Hi! I'm building SproutShield — a free, open-source parental control app for Android (https://github.com/sproutshield/sproutshield). We're taking a privacy-first, self-hosted approach with Docker and optional local LLMs. I really admire the work you've done on [project name], especially [specific feature]. Would you be open to a quick chat about lessons learned or potential collaboration? No pressure — happy to just say thanks for the great work either way.
+> Hi! I'm building SproutShield — a free, source-available parental control app for Android (https://github.com/sproutshield/sproutshield). We're taking a privacy-first, self-hosted approach with Docker and optional local LLMs. I really admire the work you've done on [project name], especially [specific feature]. Would you be open to a quick chat about lessons learned or potential collaboration? No pressure — happy to just say thanks for the great work either way.
 
 ## Good first issues to create
 
