@@ -91,9 +91,9 @@ export default function LocationPage() {
   const [customFrom, setCustomFrom] = useState(() => new Date().toISOString().slice(0, 10));
   const [customTo, setCustomTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [historyDeviceIds, setHistoryDeviceIds] = useState<string[]>([]);
-  const [precisionFilter, setPrecisionFilter] = useState<"all" | "precise" | "approximate" | "check_in">("all");
+  const [precisionFilter, setPrecisionFilter] = useState<"all" | "precise" | "approximate" | "check_in">("precise");
   const [includeGeoip, setIncludeGeoip] = useState(false);
-  const [historyViewMode, setHistoryViewMode] = useState<HistoryViewMode>("route");
+  const [historyViewMode, setHistoryViewMode] = useState<HistoryViewMode>("heatmap");
   const [historyDevices, setHistoryDevices] = useState<DeviceLocationHistory[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [retentionDays, setRetentionDays] = useState<number | null>(null);

@@ -509,15 +509,15 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                         <ComboBox x:Name="LocDeviceCombo" Style="{StaticResource ModernComboBoxStyle}" Width="145" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
                         <ComboBox x:Name="LocPrecisionCombo" Style="{StaticResource ModernComboBoxStyle}" Width="140" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed">
-                            <ComboBoxItem Content="All fixes" Tag="all" IsSelected="True" />
-                            <ComboBoxItem Content="Precise GPS only" Tag="precise" />
+                            <ComboBoxItem Content="All fixes" Tag="all" />
+                            <ComboBoxItem Content="Precise GPS only" Tag="precise" IsSelected="True" />
                             <ComboBoxItem Content="Approximate only" Tag="approximate" />
                             <ComboBoxItem Content="Check-ins only" Tag="check_in" />
                         </ComboBox>
                         <ComboBox x:Name="LocViewModeCombo" Style="{StaticResource ModernComboBoxStyle}" Width="108" Margin="0,2,0,2" SelectionChanged="LocViewMode_Changed">
-                            <ComboBoxItem Content="Route" Tag="route" IsSelected="True" />
+                            <ComboBoxItem Content="Route" Tag="route" />
                             <ComboBoxItem Content="All Points" Tag="points" />
-                            <ComboBoxItem Content="Heatmap" Tag="heatmap" />
+                            <ComboBoxItem Content="Heatmap" Tag="heatmap" IsSelected="True" />
                         </ComboBox>
                     </StackPanel>
                 </Grid>

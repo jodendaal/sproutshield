@@ -134,8 +134,8 @@ fun LocationHistorySection(
     var showDatePicker by remember { mutableStateOf(false) }
     var showFiltersSheet by remember { mutableStateOf(false) }
 
-    var precisionOption by remember { mutableStateOf(HistoryPrecisionOption.ALL) }
-    var viewMode by remember { mutableStateOf(HistoryMapViewMode.ROUTE) }
+    var precisionOption by remember { mutableStateOf(HistoryPrecisionOption.PRECISE) }
+    var viewMode by remember { mutableStateOf(HistoryMapViewMode.HEATMAP) }
     var selectedDeviceId by remember { mutableStateOf<String?>(null) }
 
     var devices by remember { mutableStateOf<List<DeviceLocationHistoryDto>>(emptyList()) }
@@ -151,7 +151,7 @@ fun LocationHistorySection(
     var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
 
     val activeFilterCount = (if (selectedDeviceId != null) 1 else 0) +
-        (if (precisionOption != HistoryPrecisionOption.ALL) 1 else 0)
+        (if (precisionOption != HistoryPrecisionOption.PRECISE) 1 else 0)
 
     fun computeUtcWindow(): Pair<String, String> {
         val zone = ZoneId.systemDefault()
@@ -668,7 +668,7 @@ fun LocationHistorySection(
                     if (activeFilterCount > 0) {
                         TextButton(onClick = {
                             selectedDeviceId = null
-                            precisionOption = HistoryPrecisionOption.ALL
+                            precisionOption = HistoryPrecisionOption.PRECISE
                         }) { Text("Reset") }
                         Spacer(modifier = Modifier.width(8.dp))
                     }
