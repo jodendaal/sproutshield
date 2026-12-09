@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
-import { api, Alert, Family } from "@/lib/api";
+import { api, Alert, Family, PolicyRule } from "@/lib/api";
 import ParentGuidanceCard from "@/components/ParentGuidanceCard";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
 import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
@@ -308,8 +308,34 @@ export default function AlertsPage() {
   }
 
 
+  const [blockingApp, setBlockingApp] = useState<string | null>(null);
+
   function blockAppFromAlert(group: AlertGroup) {
     router.push(`/dashboard/devices/${group.deviceId}/policy`);
+  }
+
+  async function blockAppAndSave(group: AlertGroup) {
+    if (!group.appName) return;
+    setBlockingApp(group.appName);
+    setError("");
+    try {
+      const policy = await api.getDevicePolicy(group.deviceId);
+      const target = group.appName;
+      const existing = (policy.rules || []).some(
+        (r: PolicyRule) => r.type === "app" && r.action === "block" && r.target === target
+      );
+      if (!existing) {
+        await api.updateDevicePolicy(group.deviceId, {
+          ...policy,
+          rules: [...(policy.rules || []), { type: "app", action: "block", target, details: {} }],
+        });
+      }
+      router.push(`/dashboard/devices/${group.deviceId}/policy`);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setBlockingApp(null);
+    }
   }
 
 
@@ -808,9 +834,13 @@ export default function AlertsPage() {
                 {selectedGroup.reviewed ? "Reviewed" : acknowledging ? "Saving…" : "Mark as reviewed"}
               </button>
               {selectedGroup.appName && (
-                <button className="secondary" onClick={() => blockAppFromAlert(selectedGroup)}>
+                <button
+                  className="secondary"
+                  onClick={() => blockAppAndSave(selectedGroup)}
+                  disabled={blockingApp === selectedGroup.appName}
+                >
                   <Ban size={16} />
-                  Block app
+                  {blockingApp === selectedGroup.appName ? "Blocking…" : "Block app"}
                 </button>
               )}
             </div>

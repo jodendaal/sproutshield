@@ -2,6 +2,8 @@ package com.sproutshield.child.data.remote.api
 
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppInventoryPayloadDto
+import com.sproutshield.child.data.remote.model.AppInventoryResponseDto
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
@@ -94,6 +96,13 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: AppUsagePayloadDto
     ): Response<UsageIngestResponse>
+
+    @POST("devices/{device_id}/app-inventory")
+    suspend fun postAppInventory(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Body request: AppInventoryPayloadDto
+    ): Response<AppInventoryResponseDto>
 
     @GET("updates/latest")
     suspend fun getLatestUpdate(

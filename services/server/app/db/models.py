@@ -100,6 +100,7 @@ class Device(Base):
     alerts = relationship("Alert", back_populates="device", cascade="all, delete-orphan")
     locations = relationship("Location", back_populates="device", cascade="all, delete-orphan")
     app_usage = relationship("AppUsage", back_populates="device", cascade="all, delete-orphan")
+    app_inventory = relationship("AppInventoryItem", back_populates="device", cascade="all, delete-orphan")
 
 
 class Policy(Base):
@@ -184,6 +185,35 @@ class AppUsage(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     device = relationship("Device", back_populates="app_usage")
+
+
+class AppInventoryItem(Base):
+    """Discovered application on a child device, reported by the agent.
+
+    This lets parents pick apps to block from a friendly list instead of
+    guessing package names or executable names.
+    """
+
+    __tablename__ = "app_inventory"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id = Column(String, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    identifier = Column(String, nullable=False)
+    display_name = Column(String, nullable=False)
+    platform = Column(String, nullable=False, default="android")
+    source = Column(String, nullable=False, default="usage")
+    category = Column(String, nullable=True)
+    first_seen_at = Column(DateTime, default=utc_now, nullable=False)
+    last_seen_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+    report_count = Column(Integer, nullable=False, default=1)
+
+    device = relationship("Device", back_populates="app_inventory")
+
+    __table_args__ = (
+        # A device should only have one inventory row per app identifier.
+        # UniqueConstraint is kept simple; the upsert logic handles conflicts.
+        {},
+    )
 
 
 class SystemSetting(Base):

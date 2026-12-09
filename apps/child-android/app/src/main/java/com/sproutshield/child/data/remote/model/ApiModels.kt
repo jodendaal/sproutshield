@@ -204,6 +204,24 @@ data class UsageIngestResponse(
     val count: Int = 0
 )
 
+data class AppInventoryItemDto(
+    val identifier: String,
+    @SerializedName("display_name") val displayName: String,
+    val platform: String = "android",
+    val source: String = "installed",
+    val category: String? = null
+)
+
+data class AppInventoryPayloadDto(
+    val items: List<AppInventoryItemDto>,
+    @SerializedName("replace_all") val replaceAll: Boolean = true
+)
+
+data class AppInventoryResponseDto(
+    val received: Boolean,
+    val count: Int
+)
+
 data class UpdateManifestDto(
     val platform: String,
     @SerializedName("latest_version") val latestVersion: String,

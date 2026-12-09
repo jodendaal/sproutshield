@@ -10,6 +10,9 @@ import com.sproutshield.child.data.remote.api.MockSproutApi
 import com.sproutshield.child.data.remote.api.SproutApi
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppInventoryItemDto
+import com.sproutshield.child.data.remote.model.AppInventoryPayloadDto
+import com.sproutshield.child.data.remote.model.AppInventoryResponseDto
 import com.sproutshield.child.data.remote.model.AppUsageEntryDto
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInRequest
@@ -288,6 +291,23 @@ class ChildRepository private constructor(context: Context) {
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
                 Log.e(TAG, "postUsage failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Upload the app inventory list so parents can block apps from the dashboard. */
+    suspend fun postAppInventory(items: List<AppInventoryItemDto>): Result<AppInventoryResponseDto> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            if (items.isEmpty()) return@withContext Result.success(AppInventoryResponseDto(received = true, count = 0))
+            try {
+                val response = executeWithRefresh {
+                    api.postAppInventory(deviceId, authHeader(), AppInventoryPayloadDto(items, replaceAll = true))
+                }
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "postAppInventory failed", e)
                 Result.failure(e)
             }
         }

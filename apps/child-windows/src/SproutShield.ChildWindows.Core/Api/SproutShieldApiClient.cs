@@ -196,6 +196,23 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return true;
     }
 
+    public async Task<bool> PostAppInventoryAsync(string deviceId, IReadOnlyList<AppInventoryItem> items, CancellationToken cancellationToken = default)
+    {
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/app-inventory",
+            new AppInventoryPayload { Items = items.ToList(), ReplaceAll = true },
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("App inventory upload failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+            return false;
+        }
+
+        return true;
+    }
+
     public async Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(
         string deviceId,
         DateTime? fromDate = null,

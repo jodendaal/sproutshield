@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  AppInventoryItem,
   Family,
   LlmStatus,
   LlmTestResult,
@@ -115,6 +116,9 @@ export default function PolicyPage() {
   const [packageName, setPackageName] = useState("");
   const [overrideHost, setOverrideHost] = useState("");
   const [recentApps, setRecentApps] = useState<string[]>([]);
+  const [appInventory, setAppInventory] = useState<AppInventoryItem[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -194,15 +198,20 @@ export default function PolicyPage() {
             const today = new Date();
             const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
             const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-            const usage = await api.listUsageApps(fId, {
-              device_id: deviceId,
-              from_date: start.toISOString(),
-              to_date: end.toISOString(),
-              limit: 50,
-            });
+            const [usage, inventory] = await Promise.all([
+              api.listUsageApps(fId, {
+                device_id: deviceId,
+                from_date: start.toISOString(),
+                to_date: end.toISOString(),
+                limit: 50,
+              }),
+              api.getDeviceAppInventory(deviceId),
+            ]);
             setRecentApps(usage.items.map((u) => u.process_name));
+            setAppInventory(inventory);
           } catch {
             setRecentApps([]);
+            setAppInventory([]);
           }
         }
       } catch (err: any) {
@@ -356,6 +365,14 @@ export default function PolicyPage() {
   }
 
   const suggestionApps = recentApps.filter((app) => !rules.some((r) => r.target === app)).slice(0, 5);
+  const availableInventory = appInventory.filter((app) => !rules.some((r) => r.target === app.identifier));
+  const filteredInventory = packageName.trim()
+    ? availableInventory.filter(
+        (app) =>
+          app.display_name.toLowerCase().includes(packageName.toLowerCase()) ||
+          app.identifier.toLowerCase().includes(packageName.toLowerCase())
+      )
+    : availableInventory;
   const appRulesList = rules.filter((r) => r.type === "app");
   const deviceWebRules: SharedWebRule[] = useMemo(
     () =>
@@ -753,24 +770,69 @@ export default function PolicyPage() {
           >
             <input
               type="text"
-              list="recent-apps"
-              placeholder="Pick a recent app or type e.g. Discord, Roblox"
+              placeholder="Search apps on this device or type a name"
               value={packageName}
               onChange={(e) => setPackageName(e.target.value)}
               style={{ flex: 1, minWidth: 220 }}
             />
-            <datalist id="recent-apps">
-              {suggestionApps.map((app) => (
-                <option key={app} value={app} />
-              ))}
-            </datalist>
             <button type="submit">
               <Shield size={16} />
               Block app
             </button>
           </form>
+
+          {filteredInventory.length > 0 && (
+            <div
+              className="card"
+              style={{
+                maxHeight: 220,
+                overflowY: "auto",
+                padding: "0.5rem",
+                marginBottom: "0.9rem",
+                background: "var(--bg)",
+              }}
+            >
+              {filteredInventory.slice(0, 20).map((app) => (
+                <button
+                  key={app.identifier}
+                  type="button"
+                  onClick={() => {
+                    addAppBlock(app.identifier);
+                  }}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "0.4rem 0.55rem",
+                    marginBottom: "0.25rem",
+                    borderRadius: "0.375rem",
+                    border: "1px solid var(--border)",
+                    background: "transparent",
+                    cursor: "pointer",
+                  }}
+                >
+                  <span>
+                    <strong>{app.display_name}</strong>
+                    {app.identifier !== app.display_name && (
+                      <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.35rem" }}>
+                        ({app.identifier})
+                      </span>
+                    )}
+                  </span>
+                  <span className="badge" style={{ fontSize: "0.75rem" }}>
+                    Block
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <p style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 0, marginBottom: "0.9rem" }}>
-            Tip: Recently used apps from this device appear as suggestions while typing.
+            {appInventory.length > 0
+              ? "Tip: Pick from the apps discovered on this device, or type any package/executable name and press Block app."
+              : "Tip: Recently used apps from this device appear as suggestions while typing."}
           </p>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "1rem", alignItems: "center" }}>
@@ -794,7 +856,10 @@ export default function PolicyPage() {
           ) : (
             <ul className="list">
               {appRulesList.map((rule, idx) => {
-                const display = formatFriendlyAppTarget(rule.target);
+                const inventoryItem = appInventory.find((a) => a.identifier === rule.target);
+                const display = inventoryItem
+                  ? { label: inventoryItem.display_name, technical: inventoryItem.identifier }
+                  : formatFriendlyAppTarget(rule.target);
                 return (
                   <li key={`app-${rule.target}-${idx}`}>
                     <span>

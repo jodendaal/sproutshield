@@ -599,7 +599,8 @@ public class LocalDnsFilteringTests
         ILocationProvider locationProvider,
         IAppBlocker appBlocker,
         IWebBlocker webBlocker,
-        IAlertReporter alertReporter) =>
+        IAlertReporter alertReporter,
+        IAppInventoryCollector? appInventoryCollector = null) =>
         new(
             Options.Create(new AgentSettings { BaseUrl = "http://localhost:8000" }),
             Options.Create(new AgentWorkerOptions { EnforcementEnabled = true, DeviceName = "TEST-PC" }),
@@ -610,6 +611,7 @@ public class LocalDnsFilteringTests
             webBlocker,
             alertReporter,
             new CurrentPolicyProvider(),
+            appInventoryCollector ?? new EmptyAppInventoryCollector(),
             null,
             NullLogger<AgentWorker>.Instance);
 
@@ -649,6 +651,12 @@ public class LocalDnsFilteringTests
             Task.FromResult(new LocationUpdate { Latitude = 0, Longitude = 0 });
     }
 
+    private sealed class EmptyAppInventoryCollector : IAppInventoryCollector
+    {
+        public Task<IReadOnlyList<AppInventoryItem>> CollectAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<AppInventoryItem>>(Array.Empty<AppInventoryItem>());
+    }
+
     private sealed class StubApiClient : ISproutShieldApiClient
     {
         private readonly Func<Task<Policy>> _getPolicy;
@@ -665,6 +673,7 @@ public class LocalDnsFilteringTests
         public Task<DeviceTriageResponse?> PostTriageAsync(string deviceId, DeviceTriageRequest request, CancellationToken cancellationToken = default) =>
             Task.FromResult<DeviceTriageResponse?>(null);
         public Task<bool> PostUsageAsync(string deviceId, IReadOnlyList<AppUsageEntry> entries, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task<bool> PostAppInventoryAsync(string deviceId, IReadOnlyList<AppInventoryItem> items, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AppUsageAggregate>>(Array.Empty<AppUsageAggregate>());
         public Task<IReadOnlyList<AppUsageDaily>> GetUsageDailyAsync(string deviceId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default) =>

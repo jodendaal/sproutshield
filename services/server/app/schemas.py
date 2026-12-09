@@ -438,6 +438,35 @@ class AppUsageDailyApp(BaseModel):
     sessions: int
 
 
+class AppInventoryItem(BaseModel):
+    identifier: str = Field(..., min_length=1, max_length=255)
+    display_name: str = Field(..., min_length=1, max_length=255)
+    platform: str = Field(default="android", max_length=32)
+    source: str = Field(default="usage", max_length=32)
+    category: str | None = Field(None, max_length=64)
+
+
+class AppInventoryPayload(BaseModel):
+    items: list[AppInventoryItem] = []
+    replace_all: bool = False
+
+
+class AppInventoryOut(BaseModel):
+    id: str
+    device_id: str
+    identifier: str
+    display_name: str
+    platform: str
+    source: str
+    category: str | None = None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    report_count: int
+
+    class Config:
+        from_attributes = True
+
+
 class AppUsageDaily(BaseModel):
     date: str
     total_seconds: int

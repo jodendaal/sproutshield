@@ -19,6 +19,7 @@ import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.repository.ApiException
 import com.sproutshield.child.data.repository.ChildRepository
+import com.sproutshield.child.service.AppInventoryCollector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -136,10 +137,17 @@ class SproutWorker(
             Log.e(TAG, "Usage read failed", e)
         }
 
-        // 5. Check if accessibility protection was turned off since last run
+        // 5. Upload app inventory once per day (best-effort)
+        try {
+            uploadAppInventoryIfDue()
+        } catch (e: Exception) {
+            Log.e(TAG, "App inventory upload failed", e)
+        }
+
+        // 6. Check if accessibility protection was turned off since last run
         checkAccessibilityTamper()
 
-        // 6. Flush any queued alerts that could not be sent while offline.
+        // 7. Flush any queued alerts that could not be sent while offline.
         AlertReporter.getInstance(applicationContext).flush()
 
         // We return success even on partial failures so WorkManager does not
@@ -266,6 +274,29 @@ class SproutWorker(
         }
     }
 
+    private suspend fun uploadAppInventoryIfDue() {
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastUpload = prefs.getLong(KEY_LAST_APP_INVENTORY_UPLOAD_AT, 0L)
+        if (now - lastUpload < APP_INVENTORY_UPLOAD_INTERVAL_MS) {
+            Log.d(TAG, "App inventory uploaded recently; skipping")
+            return
+        }
+
+        val inventory = AppInventoryCollector(applicationContext).collect()
+        if (inventory.isEmpty()) {
+            Log.d(TAG, "App inventory empty; skipping upload")
+            return
+        }
+
+        repository.postAppInventory(inventory).onSuccess { response ->
+            prefs.edit().putLong(KEY_LAST_APP_INVENTORY_UPLOAD_AT, now).apply()
+            Log.i(TAG, "Uploaded ${response.count} app inventory items")
+        }.onFailure { error ->
+            Log.e(TAG, "App inventory upload failed", error)
+        }
+    }
+
     companion object {
         private const val TAG = "SproutWorker"
         private const val WORK_NAME = "sproutshield_periodic_sync"
@@ -277,8 +308,10 @@ class SproutWorker(
         private const val KEY_LAST_LOC_LAT = "last_loc_lat"
         private const val KEY_LAST_LOC_LON = "last_loc_lon"
         private const val KEY_LAST_LOC_SENT_AT = "last_loc_sent_at"
+        private const val KEY_LAST_APP_INVENTORY_UPLOAD_AT = "last_app_inventory_upload_at"
         private const val IDLE_SYNC_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
         private const val LOCATION_HEARTBEAT_MS = 60L * 60L * 1000L // 1 hour
+        private const val APP_INVENTORY_UPLOAD_INTERVAL_MS = 24L * 60L * 60L * 1000L // 24 hours
         private const val MIN_LOCATION_DISPLACEMENT_METERS = 30.0
 
         internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

@@ -181,6 +181,13 @@ export const api = {
     if (toDate) params.set("to_date", toDate);
     return fetchJson(`/api/v1/devices/${id}/usage/parent?${params.toString()}`);
   },
+  getDeviceAppInventory: (id: string, q?: string) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    return fetchJson(`/api/v1/devices/${id}/app-inventory/parent?${params.toString()}`) as Promise<
+      AppInventoryItem[]
+    >;
+  },
   assignDeviceChild: (id: string, childUserId: string | null) =>
     fetchJson(`/api/v1/devices/${id}/child`, {
       method: "PUT",
@@ -645,6 +652,19 @@ export interface UsageAppAggregate {
   process_name: string;
   total_seconds: number;
   sessions: number;
+}
+
+export interface AppInventoryItem {
+  id: string;
+  device_id: string;
+  identifier: string;
+  display_name: string;
+  platform: string;
+  source: string;
+  category: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  report_count: number;
 }
 
 export interface UsageSummary {

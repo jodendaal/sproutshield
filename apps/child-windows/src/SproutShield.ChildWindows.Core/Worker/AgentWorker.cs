@@ -31,6 +31,7 @@ public sealed class AgentWorker : BackgroundService
     private readonly IAlertReporter _alertReporter;
     private readonly ScreenTextAnalyzer? _screenTextAnalyzer;
     private readonly ICurrentPolicyProvider _policyProvider;
+    private readonly IAppInventoryCollector _appInventoryCollector;
     private readonly ILogger<AgentWorker> _logger;
 
     private Policy _cachedPolicy = new();
@@ -45,6 +46,7 @@ public sealed class AgentWorker : BackgroundService
         IWebBlocker webBlocker,
         IAlertReporter alertReporter,
         ICurrentPolicyProvider policyProvider,
+        IAppInventoryCollector appInventoryCollector,
         ScreenTextAnalyzer? screenTextAnalyzer,
         ILogger<AgentWorker> logger)
     {
@@ -57,6 +59,7 @@ public sealed class AgentWorker : BackgroundService
         _webBlocker = webBlocker ?? throw new ArgumentNullException(nameof(webBlocker));
         _alertReporter = alertReporter ?? throw new ArgumentNullException(nameof(alertReporter));
         _policyProvider = policyProvider ?? throw new ArgumentNullException(nameof(policyProvider));
+        _appInventoryCollector = appInventoryCollector ?? throw new ArgumentNullException(nameof(appInventoryCollector));
         _screenTextAnalyzer = screenTextAnalyzer;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -117,6 +120,7 @@ public sealed class AgentWorker : BackgroundService
         var lastPolicySync = DateTime.MinValue;
         var lastLocationUpdate = DateTime.MinValue;
         var lastCheckIn = DateTime.MinValue;
+        var lastAppInventoryUpload = DateTime.MinValue;
         var lastTrayCheck = DateTime.MinValue;
         var lastUpdateCheck = DateTime.UtcNow.AddHours(-6).AddMinutes(2); // first check ~2 min after boot, then every 6h
         var unpairedCleanupDone = false;
@@ -146,6 +150,9 @@ public sealed class AgentWorker : BackgroundService
 
                         if (ShouldRun(ref lastCheckIn, _settings.CheckInInterval))
                             await CheckInAsync(credentials.DeviceId, stoppingToken);
+
+                        if (ShouldRun(ref lastAppInventoryUpload, TimeSpan.FromDays(1)))
+                            await UploadAppInventoryAsync(credentials.DeviceId, stoppingToken);
 
                         if (_workerOptions.EnforcementEnabled && ShouldRun(ref lastUpdateCheck, TimeSpan.FromHours(6)))
                             await WindowsAutoUpdater.CheckAndApplyAsync(_apiClient, _cachedPolicy.MlSettings.AutoUpdateMode, _logger, stoppingToken);
@@ -241,6 +248,33 @@ public sealed class AgentWorker : BackgroundService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Check-in failed.");
+        }
+    }
+
+    private async Task UploadAppInventoryAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var items = await _appInventoryCollector.CollectAsync(cancellationToken);
+            if (items.Count == 0)
+            {
+                _logger.LogDebug("No app inventory items to upload.");
+                return;
+            }
+
+            var success = await _apiClient.PostAppInventoryAsync(deviceId, items, cancellationToken);
+            if (success)
+                _logger.LogInformation("Uploaded app inventory with {Count} items for {DeviceId}", items.Count, deviceId);
+            else
+                _logger.LogWarning("App inventory upload was rejected for {DeviceId}", deviceId);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "App inventory upload failed for {DeviceId}", deviceId);
         }
     }
 

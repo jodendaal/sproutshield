@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_device, get_current_user, get_db
@@ -25,6 +26,9 @@ from app.db.models import Device, FamilyMember, PolicyProfile, User, utc_now
 from app.db.models import Policy as PolicyModel
 from app.schemas import (
     AlertPayload,
+    AppInventoryItem,
+    AppInventoryOut,
+    AppInventoryPayload,
     AppUsageAggregate,
     AppUsageDaily,
     AppUsageDailyApp,
@@ -1236,6 +1240,96 @@ def ingest_app_usage(
 
     db.commit()
     return {"received": True, "count": len(payload.entries)}
+
+
+@router.post("/{device_id}/app-inventory")
+def ingest_app_inventory(
+    device_id: str,
+    payload: AppInventoryPayload,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    from app.db.models import AppInventoryItem
+
+    if payload.replace_all:
+        db.query(AppInventoryItem).filter(AppInventoryItem.device_id == device.id).delete()
+
+    now = utc_now()
+    for item in payload.items:
+        identifier = item.identifier.strip()
+        display_name = item.display_name.strip() or identifier
+        if not identifier:
+            continue
+
+        existing = (
+            db.query(AppInventoryItem)
+            .filter(AppInventoryItem.device_id == device.id, AppInventoryItem.identifier == identifier)
+            .first()
+        )
+        if existing:
+            existing.display_name = display_name
+            existing.platform = item.platform.strip() or device.platform or "android"
+            existing.source = item.source.strip() or "usage"
+            existing.category = item.category.strip() if item.category else None
+            existing.last_seen_at = now
+            existing.report_count += 1
+        else:
+            db.add(
+                AppInventoryItem(
+                    device_id=device.id,
+                    identifier=identifier,
+                    display_name=display_name,
+                    platform=item.platform.strip() or device.platform or "android",
+                    source=item.source.strip() or "usage",
+                    category=item.category.strip() if item.category else None,
+                    first_seen_at=now,
+                    last_seen_at=now,
+                    report_count=1,
+                )
+            )
+
+    db.commit()
+    return {"received": True, "count": len(payload.items)}
+
+
+@router.get("/{device_id}/app-inventory/parent", response_model=list[AppInventoryOut])
+def get_app_inventory_as_parent(
+    device_id: str,
+    q: str | None = None,
+    source: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    from app.db.models import AppInventoryItem
+
+    query = db.query(AppInventoryItem).filter(AppInventoryItem.device_id == device.id)
+    if q:
+        like = f"%{q}%"
+        query = query.filter(
+            or_(
+                AppInventoryItem.identifier.ilike(like),
+                AppInventoryItem.display_name.ilike(like),
+            )
+        )
+    if source:
+        query = query.filter(AppInventoryItem.source.ilike(f"%{source}%"))
+
+    items = query.order_by(AppInventoryItem.display_name.asc()).all()
+    return [AppInventoryOut.model_validate(i) for i in items]
 
 
 @router.get("/{device_id}/usage", response_model=list[AppUsageAggregate])

@@ -2,6 +2,8 @@ package com.sproutshield.child.data.remote.api
 
 import com.sproutshield.child.data.remote.model.AlertRequest
 import com.sproutshield.child.data.remote.model.AlertResponse
+import com.sproutshield.child.data.remote.model.AppInventoryPayloadDto
+import com.sproutshield.child.data.remote.model.AppInventoryResponseDto
 import com.sproutshield.child.data.remote.model.AppUsagePayloadDto
 import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
@@ -168,6 +170,14 @@ class MockSproutApi : SproutApi {
         request: AppUsagePayloadDto
     ): Response<UsageIngestResponse> {
         return Response.success(UsageIngestResponse(received = true, count = request.entries.size))
+    }
+
+    override suspend fun postAppInventory(
+        deviceId: String,
+        authHeader: String,
+        request: AppInventoryPayloadDto
+    ): Response<AppInventoryResponseDto> {
+        return Response.success(AppInventoryResponseDto(received = true, count = request.items.size))
     }
 
     override suspend fun getLatestUpdate(

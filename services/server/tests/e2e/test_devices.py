@@ -199,3 +199,75 @@ def test_get_device_usage_daily_parent_returns_same_data(client):
     assert device_daily == parent_daily
     assert len(device_daily) == 1
     assert device_daily[0]["total_seconds"] == 1200
+
+
+def test_app_inventory_ingest_and_list(client):
+    parent_headers = _auth_header(client)
+    family_id = _create_family(client, parent_headers)
+    pair, key = _pair_device(client, parent_headers, family_id, "Kid phone", platform="android")
+    device_id = pair["device_id"]
+    inventory_path = f"/api/v1/devices/{device_id}/app-inventory"
+    parent_inventory_path = f"/api/v1/devices/{device_id}/app-inventory/parent"
+
+    # Device uploads inventory
+    res = client.post(
+        inventory_path,
+        json={
+            "items": [
+                {
+                    "identifier": "com.example.game",
+                    "display_name": "Example Game",
+                    "platform": "android",
+                    "source": "installed",
+                    "category": "Games",
+                },
+                {
+                    "identifier": "com.example.chat",
+                    "display_name": "Example Chat",
+                    "platform": "android",
+                    "source": "usage",
+                },
+            ]
+        },
+        headers=key.auth_headers("POST", inventory_path, pair["access_token"]),
+    )
+    assert res.status_code == 200
+    assert res.json()["count"] == 2
+
+    # Parent lists inventory
+    res = client.get(parent_inventory_path, headers=parent_headers)
+    assert res.status_code == 200
+    items = res.json()
+    assert len(items) == 2
+    identifiers = {i["identifier"] for i in items}
+    assert identifiers == {"com.example.game", "com.example.chat"}
+
+    # Re-reporting bumps report_count and updates metadata
+    res = client.post(
+        inventory_path,
+        json={
+            "items": [
+                {
+                    "identifier": "com.example.game",
+                    "display_name": "Example Game Pro",
+                    "platform": "android",
+                    "source": "installed",
+                    "category": "Games",
+                }
+            ]
+        },
+        headers=key.auth_headers("POST", inventory_path, pair["access_token"]),
+    )
+    assert res.status_code == 200
+
+    res = client.get(parent_inventory_path, headers=parent_headers)
+    game = next(i for i in res.json() if i["identifier"] == "com.example.game")
+    assert game["display_name"] == "Example Game Pro"
+    assert game["report_count"] == 2
+
+    # Search filter
+    res = client.get(f"{parent_inventory_path}?q=Chat", headers=parent_headers)
+    assert res.status_code == 200
+    assert len(res.json()) == 1
+    assert res.json()[0]["identifier"] == "com.example.chat"
+

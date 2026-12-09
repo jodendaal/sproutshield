@@ -109,6 +109,12 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         return Task.FromResult(true);
     }
 
+    public Task<bool> PostAppInventoryAsync(string deviceId, IReadOnlyList<AppInventoryItem> items, CancellationToken cancellationToken = default)
+    {
+        _logger.LogInformation("Mock app inventory: {Count} items for {DeviceId}", items.Count, deviceId);
+        return Task.FromResult(true);
+    }
+
     public Task<IReadOnlyList<AppUsageAggregate>> GetUsageAsync(
         string deviceId,
         DateTime? fromDate = null,

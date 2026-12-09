@@ -71,6 +71,7 @@ public static class Program
         });
         builder.Services.AddSingleton<ICurrentPolicyProvider, CurrentPolicyProvider>();
         builder.Services.AddSingleton<IAlertReporter, AlertReporter>();
+        builder.Services.AddSingleton<IAppInventoryCollector, WindowsAppInventoryCollector>();
         builder.Services.AddSingleton<ILocationProvider>(sp =>
         {
             var providers = new List<ILocationProvider>();
@@ -103,6 +104,7 @@ public static class Program
             sp.GetRequiredService<IWebBlocker>(),
             sp.GetRequiredService<IAlertReporter>(),
             sp.GetRequiredService<ICurrentPolicyProvider>(),
+            sp.GetRequiredService<IAppInventoryCollector>(),
             null,
             sp.GetRequiredService<ILogger<AgentWorker>>()));
 
