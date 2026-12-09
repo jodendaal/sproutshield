@@ -296,7 +296,7 @@ public partial class UsageWindow : Window
         _playbackTimer.Stop();
         UpdatePrimaryTabStyles();
         ScreenTimeScrollViewer.Visibility = Visibility.Visible;
-        LocationScrollViewer.Visibility = Visibility.Collapsed;
+        LocationPanel.Visibility = Visibility.Collapsed;
         await RefreshUsageAsync();
     }
 
@@ -305,7 +305,7 @@ public partial class UsageWindow : Window
         _isLocationTab = true;
         UpdatePrimaryTabStyles();
         ScreenTimeScrollViewer.Visibility = Visibility.Collapsed;
-        LocationScrollViewer.Visibility = Visibility.Visible;
+        LocationPanel.Visibility = Visibility.Visible;
         await EnsureWebViewInitializedAsync();
         await RefreshLocationHistoryAsync();
     }

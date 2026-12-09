@@ -4,8 +4,8 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="SproutShield — My Activity"
         Icon="pack://application:,,,/Assets/sproutshield.ico"
-        Height="680" Width="680"
-        MinHeight="540" MinWidth="560"
+        Height="700" Width="960"
+        MinHeight="560" MinWidth="720"
         WindowStartupLocation="CenterScreen"
         Background="#F6F8FA"
         FontFamily="Segoe UI">
@@ -232,36 +232,43 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Android-style white top app bar -->
-        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="18,12">
+        <!-- White top app bar with centered Screen Time / My Location switcher -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="18,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="38" Height="38" CornerRadius="11" Background="#DCFCE7" Margin="0,0,12,0">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="36" Height="36" CornerRadius="10" Background="#DCFCE7" Margin="0,0,11,0">
                         <Path Data="M12,2 L20,5.5 V11.2 C20,16.4 16.6,20.9 12,22.5 C7.4,20.9 4,16.4 4,11.2 V5.5 Z"
                               Stroke="#14532D"
                               StrokeThickness="1.8"
                               Fill="#BBF7D0"
                               Stretch="Uniform"
-                              Width="20" Height="20"
+                              Width="19" Height="19"
                               HorizontalAlignment="Center"
                               VerticalAlignment="Center" />
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="SproutShield" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
-                        <TextBlock Text="My activity" FontSize="12" Foreground="#64748B" />
+                        <TextBlock Text="SproutShield" FontSize="16.5" FontWeight="Bold" Foreground="#0F172A" />
+                        <TextBlock Text="My activity" FontSize="11.5" Foreground="#64748B" />
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ScreenTimeTabButton" Content="Screen Time" Style="{StaticResource SegmentPillStyle}" Margin="0,0,2,0" Click="ScreenTimeTabButton_Click" />
+                        <Button x:Name="LocationTabButton" Content="My Location" Style="{StaticResource SegmentPillStyle}" Click="LocationTabButton_Click" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <Button Style="{StaticResource TopIconButtonStyle}" Click="RefreshButton_Click" ToolTip="Refresh activity and sync policy" Margin="0,0,6,0">
                         <TextBlock Text="↻ Refresh" FontSize="12.5" FontWeight="SemiBold" />
                     </Button>
@@ -275,17 +282,7 @@
             </Grid>
         </Border>
 
-        <!-- Primary tab switcher: Screen Time | My Location -->
-        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="18,8">
-            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="3" HorizontalAlignment="Left">
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="ScreenTimeTabButton" Content="Screen Time" Style="{StaticResource SegmentPillStyle}" Margin="0,0,2,0" Click="ScreenTimeTabButton_Click" />
-                    <Button x:Name="LocationTabButton" Content="My Location" Style="{StaticResource SegmentPillStyle}" Click="LocationTabButton_Click" />
-                </StackPanel>
-            </Border>
-        </Border>
-
-        <ScrollViewer x:Name="ScreenTimeScrollViewer" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="ScreenTimeScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="18,16,18,18">
                 <!-- Screen Time header + segmented range selector -->
                 <Grid Margin="0,0,0,12">
@@ -462,167 +459,205 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- My Location History View -->
-        <ScrollViewer x:Name="LocationScrollViewer" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="18,14,18,18">
-                <!-- Date Range & Filters -->
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12" Margin="0,0,0,12">
-                    <StackPanel>
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
-                            <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,0,8,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <Button x:Name="LocTodayBtn" Content="Today" Style="{StaticResource SegmentPillStyle}" Click="LocTodayBtn_Click" />
-                                    <Button x:Name="LocYesterdayBtn" Content="Yesterday" Style="{StaticResource SegmentPillStyle}" Click="LocYesterdayBtn_Click" />
-                                    <Button x:Name="Loc7dBtn" Content="7d" Style="{StaticResource SegmentPillStyle}" Click="Loc7dBtn_Click" />
-                                    <Button x:Name="Loc30dBtn" Content="30d" Style="{StaticResource SegmentPillStyle}" Click="Loc30dBtn_Click" />
-                                    <Button x:Name="LocCustomBtn" Content="Custom" Style="{StaticResource SegmentPillStyle}" Click="LocCustomBtn_Click" />
-                                </StackPanel>
-                            </Border>
+        <!-- My Location History 2-Column Workspace -->
+        <Grid x:Name="LocationPanel" Grid.Row="1" Visibility="Collapsed" Margin="16,12,16,14">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-                            <StackPanel x:Name="LocDayStepperPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,4">
-                                <Button Style="{StaticResource StepIconButtonStyle}" ToolTip="Previous day" Click="LocPrevDay_Click" Margin="0,0,5,0">
-                                    <Path Data="M9.5,3 L4.5,8 L9.5,13" Stroke="#334155" StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          Width="14" Height="16" Stretch="None" />
-                                </Button>
-                                <Button x:Name="LocNextDayBtn" Style="{StaticResource StepIconButtonStyle}" ToolTip="Next day" Click="LocNextDay_Click">
-                                    <Path Data="M6.5,3 L11.5,8 L6.5,13" Stroke="#334155" StrokeThickness="1.8"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                          Width="14" Height="16" Stretch="None" />
-                                </Button>
-                            </StackPanel>
-
-                            <StackPanel x:Name="LocCustomDatesPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,8,4">
-                                <DatePicker x:Name="LocFromPicker" SelectedDateChanged="LocDatePicker_Changed" Width="118" Margin="0,0,4,0" />
-                                <TextBlock Text="to" VerticalAlignment="Center" Foreground="#64748B" Margin="0,0,4,0" />
-                                <DatePicker x:Name="LocToPicker" SelectedDateChanged="LocDatePicker_Changed" Width="118" />
-                            </StackPanel>
-                        </WrapPanel>
-
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ComboBox x:Name="LocDeviceCombo" Style="{StaticResource ModernComboBoxStyle}" Width="165" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
-                            <ComboBox x:Name="LocPrecisionCombo" Style="{StaticResource ModernComboBoxStyle}" Width="150" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed">
-                                <ComboBoxItem Content="All fixes" Tag="all" IsSelected="True" />
-                                <ComboBoxItem Content="Precise GPS only" Tag="precise" />
-                                <ComboBoxItem Content="Approximate only" Tag="approximate" />
-                                <ComboBoxItem Content="Check-ins only" Tag="check_in" />
-                            </ComboBox>
-                            <ComboBox x:Name="LocViewModeCombo" Style="{StaticResource ModernComboBoxStyle}" Width="120" SelectionChanged="LocViewMode_Changed">
-                                <ComboBoxItem Content="Route" Tag="route" IsSelected="True" />
-                                <ComboBoxItem Content="All Points" Tag="points" />
-                                <ComboBoxItem Content="Heatmap" Tag="heatmap" />
-                            </ComboBox>
-                        </WrapPanel>
-                    </StackPanel>
-                </Border>
-
-                <!-- Retention Off Banner -->
-                <Border x:Name="LocOffBanner" Background="#FEF3C7" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,12" Visibility="Collapsed">
-                    <TextBlock Text="Location history is turned off by your family settings. Only your latest location is stored." FontSize="12.5" Foreground="#92400E" TextWrapping="Wrap" />
-                </Border>
-
-                <!-- Map Card -->
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" ClipToBounds="True" Height="320" Margin="0,0,0,12">
-                    <Grid>
-                        <wv2:WebView2 x:Name="LocationWebView" />
-                        <Border x:Name="WebViewFallbackBanner" Background="#F8FAFC" Visibility="Collapsed" Padding="20">
-                            <TextBlock x:Name="WebViewFallbackText" Text="Interactive map requires Microsoft Edge WebView2 Runtime. Your stops timeline is shown below."
-                                       Foreground="#64748B" FontSize="13" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <!-- Playback Bar -->
-                <Border x:Name="LocPlaybackCard" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12" Margin="0,0,0,12" Visibility="Collapsed">
-                    <StackPanel>
-                        <Grid Margin="0,0,0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="13,6" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
-                            <Button x:Name="LocSpeedBtn" Grid.Column="1" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
-                            <TextBlock x:Name="LocPlaybackTimeText" Grid.Column="2" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center" HorizontalAlignment="Right" />
-                        </Grid>
-                        <Slider x:Name="LocPlaybackSlider" Minimum="0" Maximum="1000" ValueChanged="LocPlaybackSlider_ValueChanged" />
-                    </StackPanel>
-                </Border>
-
-                <!-- Summary Metrics -->
-                <Grid Margin="0,0,0,12">
+            <!-- Compact Unified Toolbar -->
+            <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="10,8" Margin="0,0,0,10">
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="10" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="Distance" FontSize="11.5" Foreground="#64748B" />
-                            <TextBlock x:Name="LocDistanceText" Text="—" FontSize="19" FontWeight="Bold" Foreground="#15803D" Margin="0,4,0,0" />
+
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,2,8,2">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="LocTodayBtn" Content="Today" Style="{StaticResource SegmentPillStyle}" Click="LocTodayBtn_Click" />
+                                <Button x:Name="LocYesterdayBtn" Content="Yesterday" Style="{StaticResource SegmentPillStyle}" Click="LocYesterdayBtn_Click" />
+                                <Button x:Name="Loc7dBtn" Content="7d" Style="{StaticResource SegmentPillStyle}" Click="Loc7dBtn_Click" />
+                                <Button x:Name="Loc30dBtn" Content="30d" Style="{StaticResource SegmentPillStyle}" Click="Loc30dBtn_Click" />
+                                <Button x:Name="LocCustomBtn" Content="Custom" Style="{StaticResource SegmentPillStyle}" Click="LocCustomBtn_Click" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel x:Name="LocDayStepperPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,8,2">
+                            <Button Style="{StaticResource StepIconButtonStyle}" ToolTip="Previous day" Click="LocPrevDay_Click" Margin="0,0,5,0">
+                                <Path Data="M9.5,3 L4.5,8 L9.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="16" Stretch="None" />
+                            </Button>
+                            <Button x:Name="LocNextDayBtn" Style="{StaticResource StepIconButtonStyle}" ToolTip="Next day" Click="LocNextDay_Click">
+                                <Path Data="M6.5,3 L11.5,8 L6.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Width="14" Height="16" Stretch="None" />
+                            </Button>
                         </StackPanel>
-                    </Border>
-                    <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12">
-                        <StackPanel>
-                            <TextBlock Text="Stops" FontSize="11.5" Foreground="#64748B" />
-                            <TextBlock x:Name="LocStopsCountText" Text="—" FontSize="19" FontWeight="Bold" Foreground="#0F172A" Margin="0,4,0,0" />
+
+                        <StackPanel x:Name="LocCustomDatesPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,2,8,2">
+                            <DatePicker x:Name="LocFromPicker" SelectedDateChanged="LocDatePicker_Changed" Width="118" Margin="0,0,4,0" />
+                            <TextBlock Text="to" VerticalAlignment="Center" Foreground="#64748B" Margin="0,0,4,0" />
+                            <DatePicker x:Name="LocToPicker" SelectedDateChanged="LocDatePicker_Changed" Width="118" />
                         </StackPanel>
+                    </WrapPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox x:Name="LocDeviceCombo" Style="{StaticResource ModernComboBoxStyle}" Width="145" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
+                        <ComboBox x:Name="LocPrecisionCombo" Style="{StaticResource ModernComboBoxStyle}" Width="140" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed">
+                            <ComboBoxItem Content="All fixes" Tag="all" IsSelected="True" />
+                            <ComboBoxItem Content="Precise GPS only" Tag="precise" />
+                            <ComboBoxItem Content="Approximate only" Tag="approximate" />
+                            <ComboBoxItem Content="Check-ins only" Tag="check_in" />
+                        </ComboBox>
+                        <ComboBox x:Name="LocViewModeCombo" Style="{StaticResource ModernComboBoxStyle}" Width="108" Margin="0,2,0,2" SelectionChanged="LocViewMode_Changed">
+                            <ComboBoxItem Content="Route" Tag="route" IsSelected="True" />
+                            <ComboBoxItem Content="All Points" Tag="points" />
+                            <ComboBoxItem Content="Heatmap" Tag="heatmap" />
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Retention Off Banner -->
+            <Border x:Name="LocOffBanner" Grid.Row="1" Background="#FEF3C7" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+                <TextBlock Text="Location history is turned off by your family settings. Only your latest location is stored." FontSize="12.5" Foreground="#92400E" TextWrapping="Wrap" />
+            </Border>
+
+            <!-- Split Workspace: Map + Playback (Left) | Summary + Timeline (Right) -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="320" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Map + Docked Playback -->
+                <Grid Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" ClipToBounds="True">
+                        <Grid>
+                            <wv2:WebView2 x:Name="LocationWebView" />
+                            <Border x:Name="WebViewFallbackBanner" Background="#F8FAFC" Visibility="Collapsed" Padding="20">
+                                <TextBlock x:Name="WebViewFallbackText" Text="Interactive map requires Microsoft Edge WebView2 Runtime. Your stops timeline is shown on the right."
+                                           Foreground="#64748B" FontSize="13" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+                            </Border>
+                        </Grid>
                     </Border>
-                    <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12">
+
+                    <Border x:Name="LocPlaybackCard" Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,10,0,0" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Text="Points" FontSize="11.5" Foreground="#64748B" />
-                            <TextBlock x:Name="LocPointsCountText" Text="—" FontSize="19" FontWeight="Bold" Foreground="#0F172A" Margin="0,4,0,0" />
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="13,6" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <Button x:Name="LocSpeedBtn" Grid.Column="1" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                                <TextBlock x:Name="LocPlaybackTimeText" Grid.Column="2" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Slider x:Name="LocPlaybackSlider" Minimum="0" Maximum="1000" ValueChanged="LocPlaybackSlider_ValueChanged" />
                         </StackPanel>
                     </Border>
                 </Grid>
 
-                <!-- Stops & Check-ins Timeline -->
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" Padding="16">
-                    <StackPanel>
-                        <TextBlock Text="Stops &amp; Check-ins" FontSize="15" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10" />
-                        <TextBlock x:Name="LocStopsEmptyText" Text="Select My Location to load your history." Foreground="#64748B" FontSize="13" TextWrapping="Wrap" />
-                        <ItemsControl x:Name="LocationStopsItemsControl">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Click="LocStopRow_Click" Tag="{Binding}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch" Cursor="Hand" Margin="0,0,0,8">
-                                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="11,9">
-                                            <StackPanel>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding DurationLabel}" FontSize="12" FontWeight="SemiBold" Foreground="#15803D" />
-                                                </Grid>
-                                                <TextBlock Text="{Binding Subtitle}" FontSize="12" Foreground="#64748B" Margin="0,2,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
+                <!-- Right: Summary Metrics + Scrollable Stops Timeline -->
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="10,8">
+                            <StackPanel>
+                                <TextBlock Text="Distance" FontSize="11" Foreground="#64748B" />
+                                <TextBlock x:Name="LocDistanceText" Text="—" FontSize="15.5" FontWeight="Bold" Foreground="#15803D" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="10,8">
+                            <StackPanel>
+                                <TextBlock Text="Stops" FontSize="11" Foreground="#64748B" />
+                                <TextBlock x:Name="LocStopsCountText" Text="—" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="10,8">
+                            <StackPanel>
+                                <TextBlock Text="Points" FontSize="11" Foreground="#64748B" />
+                                <TextBlock x:Name="LocPointsCountText" Text="—" FontSize="15.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="16" Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Stops &amp; Check-ins" FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10" />
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel>
+                                    <TextBlock x:Name="LocStopsEmptyText" Text="Select My Location to load your history." Foreground="#64748B" FontSize="12.5" TextWrapping="Wrap" />
+                                    <ItemsControl x:Name="LocationStopsItemsControl">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Click="LocStopRow_Click" Tag="{Binding}" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch" Cursor="Hand" Margin="0,0,0,8">
+                                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="10,8">
+                                                        <StackPanel>
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" TextTrimming="CharacterEllipsis" />
+                                                                <TextBlock Grid.Column="1" Text="{Binding DurationLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="#15803D" Margin="6,0,0,0" />
+                                                            </Grid>
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>
