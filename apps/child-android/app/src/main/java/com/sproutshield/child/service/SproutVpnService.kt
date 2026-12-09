@@ -318,8 +318,12 @@ class SproutVpnService : VpnService() {
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-            .setSilent(true)
+            .setOnlyAlertOnce(false)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setTimeoutAfter(8_000L)
             .setContentIntent(openIntent)
             .build()
         try {
@@ -373,15 +377,16 @@ class SproutVpnService : VpnService() {
                 description = "Alerts if Web Shield protection needs attention or was turned off."
             }
         )
+        // Remove the legacy silent channel so existing installs pick up heads-up peeking.
+        nm.deleteNotificationChannel(LEGACY_CHANNEL_SITE_BLOCKED)
         nm.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_SITE_BLOCKED,
                 "Blocked Websites",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Silent heads-up notice when a website is blocked by your family policy."
-                setSound(null, null)
-                enableVibration(false)
+                description = "Heads-up banner when a website is blocked by your family policy."
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setShowBadge(false)
             }
         )
@@ -402,7 +407,8 @@ class SproutVpnService : VpnService() {
         private const val TAG = "SproutVpnService"
         private const val CHANNEL_VPN_STATUS = "sproutshield_vpn_status"
         private const val CHANNEL_WEB_ALERTS = "sproutshield_web_alerts"
-        private const val CHANNEL_SITE_BLOCKED = "sproutshield_site_blocked"
+        private const val LEGACY_CHANNEL_SITE_BLOCKED = "sproutshield_site_blocked"
+        private const val CHANNEL_SITE_BLOCKED = "sproutshield_site_blocked_v2"
         private const val NOTIFICATION_ID_FOREGROUND = 1001
         private const val NOTIFICATION_ID_TAMPER = 1002
         private const val NOTIFICATION_ID_SITE_BLOCKED = 1003
