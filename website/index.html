@@ -59,11 +59,12 @@
         <h2 id="promo-title">See SproutShield in action</h2>
         <p>What protection looks like in a real family: scam warnings caught on-device, geofence check-ins, and a dashboard that keeps your data yours.</p>
         <figure class="promo-figure">
-          <video controls preload="metadata" poster="dashboard-preview.png">
+          <video controls preload="metadata" poster="docs/img/dashboard.png">
             <source src="video/promo.mp4" type="video/mp4">
+            <track kind="captions" src="video/promo.vtt" srclang="en" label="English" default>
             Your browser cannot play the video. <a href="video/promo.mp4">Download the promo</a> instead.
           </video>
-          <figcaption>SproutShield promo — free, open-source family safety &amp; scam protection.</figcaption>
+          <figcaption>SproutShield overview — narrated walkthrough with on-screen callouts and captions.</figcaption>
         </figure>
       </div>
     </section>
@@ -74,35 +75,35 @@
         <p>Explore six screens from the real dashboard using the fictional Maple family. Choose a page to preview it, or open its screenshot at full size.</p>
         <fieldset class="tour-picker">
           <legend>Choose a dashboard page</legend>
-          <input type="radio" name="tour" id="tour-overview" checked><label for="tour-overview">Overview</label>
+          <input type="radio" name="tour" id="tour-overview" checked><label for="tour-overview">Home</label>
           <figure>
-            <figcaption><strong>What needs your attention today?</strong> Two devices are online, but one possible impersonation scam needs a closer look.</figcaption>
-            <a href="dashboard-preview.png"><img src="dashboard-preview.png" width="1200" height="975" loading="lazy" alt="Dashboard overview with screen time, a recent alert, both devices and the family summary."><span>View full-size overview</span></a>
+            <figcaption><strong>What needs your attention today?</strong> Both devices are online, today&rsquo;s screen time is summarised, and high-severity alerts sit right at the top.</figcaption>
+            <a href="dashboard-preview.png"><img src="dashboard-preview.png" width="1200" height="1132" loading="lazy" alt="Maple family Home dashboard showing high-severity alerts needing attention, today's screen time, online devices, and recent alerts."><span>View full-size home page</span></a>
           </figure>
           <input type="radio" name="tour" id="tour-family"><label for="tour-family">Family</label>
           <figure>
-            <figcaption><strong>Who belongs to this family?</strong> See admins and protected members, and which devices are assigned to each person.</figcaption>
-            <a href="dashboard-family.png"><img src="dashboard-family.png" width="1200" height="737" loading="lazy" alt="Maple family with Rowan listed as an admin and two devices assigned to Ash."><span>View full-size family page</span></a>
+            <figcaption><strong>Who belongs to this family?</strong> Manage Admins &amp; Carers, Protected members (Child, Teen, or Older Adult), and reusable Shared Web Profiles.</figcaption>
+            <a href="dashboard-family.png"><img src="dashboard-family.png" width="1200" height="1121" loading="lazy" alt="Family page showing Admins & Carers, Protected members Ash Maple and Evelyn Maple, and Shared Web Profiles."><span>View full-size family page</span></a>
           </figure>
           <input type="radio" name="tour" id="tour-devices"><label for="tour-devices">Devices</label>
           <figure>
-            <figcaption><strong>When did each device last check in?</strong> Check the phone and laptop separately, then choose Usage for activity or Policy to manage rules.</figcaption>
-            <a href="dashboard-devices.png"><img src="dashboard-devices.png" width="1200" height="487" loading="lazy" alt="Paired Android phone and Windows laptop with last contact, assignment and device actions."><span>View full-size devices page</span></a>
+            <figcaption><strong>Is every device protected?</strong> Check live protection status, app version, and last seen time — or use the actions menu for rules, usage, and instant pause.</figcaption>
+            <a href="dashboard-devices.png"><img src="dashboard-devices.png" width="1200" height="752" loading="lazy" alt="Connected devices table showing Family phone and Study laptop with Protected badges, versions, and actions menu."><span>View full-size devices page</span></a>
           </figure>
-          <input type="radio" name="tour" id="tour-usage"><label for="tour-usage">Usage</label>
+          <input type="radio" name="tour" id="tour-usage"><label for="tour-usage">Screen Time</label>
           <figure>
-            <figcaption><strong>How was screen time spent?</strong> Compare time by app, category and device rather than relying on a single daily total.</figcaption>
-            <a href="dashboard-usage.png"><img src="dashboard-usage.png" width="1200" height="1099" loading="lazy" alt="Usage summary showing 2 hours 8 minutes, with browsing and productivity broken down in charts."><span>View full-size usage page</span></a>
+            <figcaption><strong>How was screen time spent?</strong> Compare time by app, category, and device rather than relying on a single daily total.</figcaption>
+            <a href="dashboard-usage.png"><img src="dashboard-usage.png" width="1200" height="1131" loading="lazy" alt="Screen time & usage summary showing today's total, top app, top category, and Donut breakdown chart."><span>View full-size screen time page</span></a>
           </figure>
           <input type="radio" name="tour" id="tour-alerts"><label for="tour-alerts">Alerts</label>
           <figure>
-            <figcaption><strong>Which warnings still need review?</strong> Filter by severity or device, then open an alert for context. A warning is a reason to check in, not a verdict.</figcaption>
-            <a href="dashboard-alerts.png"><img src="dashboard-alerts.png" width="1200" height="651" loading="lazy" alt="Alerts queue filtered to warnings needing review, with one high-severity scam warning."><span>View full-size alerts page</span></a>
+            <figcaption><strong>Which warnings still need review?</strong> Enable instant push alerts, filter by severity or device, and click any grouped alert for parent guidance and context.</figcaption>
+            <a href="dashboard-alerts.png"><img src="dashboard-alerts.png" width="1200" height="1325" loading="lazy" alt="Alerts page with Instant Push Alerts card, Needs review filters, and grouped high- and medium-severity alerts."><span>View full-size alerts page</span></a>
           </figure>
           <input type="radio" name="tour" id="tour-location"><label for="tour-location">Location</label>
           <figure>
-            <figcaption><strong>Where did a device last report from?</strong> Check the timestamp alongside each pin. A reported location is not necessarily the device&rsquo;s current position.</figcaption>
-            <a href="dashboard-location.png"><img src="dashboard-location.png" width="1200" height="819" loading="lazy" alt="Map of example device locations in London, with the last update for each device below."><span>View full-size location page</span></a>
+            <figcaption><strong>Where did a device last report from?</strong> View live device pins alongside Saved Places geofences for automatic arrival and departure alerts.</figcaption>
+            <a href="dashboard-location.png"><img src="dashboard-location.png" width="1200" height="831" loading="lazy" alt="Location & Saved Places page with map pins, geofence circles, and Saved Places list."><span>View full-size location page</span></a>
             <small>Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
           </figure>
         </fieldset>

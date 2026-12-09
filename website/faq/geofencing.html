@@ -29,32 +29,32 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Geofencing</nav>
         <h1>How do I set up geofence alerts and check-ins?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> open <strong>Location &amp; Saved Places</strong>, add a place (name, coordinates, radius), assign it to devices, and SproutShield alerts you when a device enters or leaves — plus optional check-ins confirming arrival.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open <strong>Location &amp; Saved Places</strong>, click <strong>+ Add Place</strong>, search an address or tap the map, pick a radius (100 m–5 km), and assign devices for automatic <strong>Arrival</strong> and <strong>Departure</strong> alerts.</p></div>
 
-        <h2>Creating a place</h2>
+        <h2>Creating a saved place</h2>
         <ol>
-          <li>Open <strong>Location</strong> from the portal navigation and switch to the <strong>Places</strong> tab.</li>
-          <li>Choose <strong>Add place</strong>. Give it a name ("Home", "School", "Grandma's").</li>
-          <li>Set the centre: type latitude/longitude, or pick the point on the map.</li>
-          <li>Set the <strong>radius</strong> with the slider — 100 to 5000 metres, default 150 m. Bigger radius = fewer false triggers near busy streets.</li>
+          <li>Open <strong>Location</strong> from the portal navigation and switch to <strong>Saved Places</strong> (or click <strong>+ Add Place</strong> at the top).</li>
+          <li>Search for an address, postcode, or school, tap the map directly, or enter coordinates under advanced options.</li>
+          <li>Name the place (or tap a preset like <em>Home</em>, <em>School</em>, <em>Practice</em>, or <em>Grandparents</em>) and pick a <strong>radius</strong> (100 m to 5 km, default 150 m).</li>
+          <li>Choose whether to trigger <strong>Arrival</strong> alerts, <strong>Departure</strong> alerts, or both, and click <strong>Save place</strong>.</li>
         </ol>
 
-        <h2>Assigning devices</h2>
-        <p>Each place can be assigned to specific devices, or applied to <strong>all mobile devices</strong> in the family. Assigned devices report their position while the app is running; the server evaluates enter/leave against the place.</p>
-
-        <h2>What you get</h2>
+        <h2>Assigning devices &amp; check-ins</h2>
         <ul>
-          <li><strong>Enter / leave alerts</strong> — "School entered 08:12", "Home left 15:40" — on the <a href="alerts.html">Alerts</a> page and via push.</li>
-          <li><strong>Check-ins</strong> — a place can require a check-in when entered; the child confirms with one tap, and a missed check-in raises an alert.</li>
-          <li><strong>Live map</strong> — the Location page shows every device's last known position with update times.</li>
+          <li><strong>All mobile devices or specific phones</strong> — assign each place to all mobile devices in the family or only selected ones. (Use <strong>Show desktops</strong> on the map to view approximate city-level IP locations for Windows PCs.)</li>
+          <li><strong>Arrival &amp; departure alerts</strong> — appear on the <a href="alerts.html">Alerts</a> page and via Instant Push Alerts when a device crosses the boundary.</li>
+          <li><strong>One-tap check-ins</strong> — the child or older relative can send a voluntary check-in with an optional note from their app at any time.</li>
         </ul>
         <figure>
-          <img src="../docs/img/geofence-setup.gif" width="1200" height="760" loading="lazy" alt="Screen recording of creating a saved place with a radius and assigning it to a device.">
-          <figcaption>Scenario: creating a geofence around the school and assigning it to a device.</figcaption>
+          <video controls autoplay loop muted playsinline preload="metadata" poster="../docs/img/location.png">
+            <source src="../video/scenario-geofence-setup.mp4" type="video/mp4">
+            Your browser cannot play the video. <a href="../video/scenario-geofence-setup.mp4">Download the clip</a> instead.
+          </video>
+          <figcaption>Scenario: creating a saved place with a radius and assigning it to mobile devices.</figcaption>
         </figure>
         <figure>
-          <img src="../docs/img/location.png" width="1200" height="819" loading="lazy" alt="The Location page with a map of device positions and the saved places tab.">
-          <figcaption>The Location page: live device positions and saved places.</figcaption>
+          <img src="../docs/img/location.png" width="2560" height="1600" loading="lazy" alt="The Location & Saved Places page showing the map with geofence circles and the Saved Places list.">
+          <figcaption>Location &amp; Saved Places: live device positions and configured geofences.</figcaption>
         </figure>
         <p class="note">Location reporting needs the child app's location permission ("Allow all the time" on Android) and battery-optimisation exemption, or Android may suspend background location to save power.</p>
 

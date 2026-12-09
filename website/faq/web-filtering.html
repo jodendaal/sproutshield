@@ -29,29 +29,27 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Web filtering</nav>
         <h1>How does website &amp; search protection work?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> each device's <strong>Safety rules</strong> page has a <strong>Website &amp; Search Protection</strong> section. Filter by content category, choose a shared profile or customise per device, and set how strict each category should be.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open a device's <strong>Safety Rules → Web Safety</strong> tab to enable <strong>Website &amp; Search Protection</strong>, pick a ready-made preset or content categories, add custom blocked/allowed domains, or link the device to a <strong>Shared Web Profile</strong>.</p></div>
 
         <h2>Turning filtering on</h2>
         <ol>
-          <li>Open the device's <strong>Safety rules</strong> page.</li>
-          <li>Find <strong>Website &amp; Search Protection</strong> and enable it.</li>
-          <li>Choose <strong>use a shared policy profile</strong> to apply the family's common rules, or <strong>customise for this device</strong> for one-off stricter (or looser) settings.</li>
+          <li>Open <strong>Devices</strong> and click a device to open its <strong>Safety Rules</strong> page (the <strong>Web Safety</strong> tab opens by default).</li>
+          <li>Start from a ready-made setup — <strong>Strict Child</strong>, <strong>Balanced Teen</strong>, <strong>Scam &amp; Phishing Shield</strong>, or <strong>Filter Off</strong> — or toggle <strong>Enable website protection</strong> manually.</li>
+          <li>Select <strong>Blocked categories</strong> (Adult, Malware &amp; Phishing, Gambling, Social Media, Gaming, Video Streaming, AI Companions) and add any specific websites under <strong>Blocked &amp; allowed websites</strong>.</li>
+          <li>To share rules across several devices, pick a profile from <strong>Share these rules with other devices</strong> at the top (or click <strong>+ New profile</strong>). You can still tick <em>Customize web filtering settings for this device only</em> for exceptions.</li>
         </ol>
-
-        <h2>Category risk sensitivity</h2>
-        <p>Content is grouped into risk categories (for example violence, gambling, adult content). For each category you set a sensitivity: <em>more warnings</em> flags borderline sites aggressively, <em>fewer false alarms</em> only blocks clear matches. The on-device classifier and the protective DNS layer both honour these settings.</p>
         <figure>
-          <img src="../docs/img/device-policy.png" width="1200" height="819" loading="lazy" alt="A device's Safety rules page showing website protection and category risk sensitivity controls.">
-          <figcaption>Website &amp; Search Protection with per-category risk sensitivity.</figcaption>
+          <img src="../docs/img/device-policy.png" width="2560" height="1600" loading="lazy" alt="A device's Safety Rules Web Safety tab showing ready-made presets, blocked categories, and custom website rules.">
+          <figcaption>Safety Rules → Web Safety: ready-made setups, blocked categories, and custom domain rules.</figcaption>
         </figure>
 
-        <h2>How blocking happens</h2>
+        <h2>How blocking &amp; SafeSearch work</h2>
         <ul>
-          <li><strong>Protective DNS:</strong> filtered categories are blocked at the DNS layer on the device, so the site never loads.</li>
-          <li><strong>Search protection:</strong> search engines are filtered so risky results are hidden or warned about.</li>
-          <li><strong>Alerts:</strong> blocked attempts are reported to the <a href="alerts.html">Alerts</a> page like any other safety event.</li>
+          <li><strong>Protective DNS:</strong> under <strong>Advanced Network &amp; SafeSearch Settings</strong>, choose Cloudflare Family, Cloudflare Security, or encrypted custom-only filtering, plus <strong>SafeSearch</strong>, <strong>YouTube Restricted Mode</strong>, and <strong>DoH bypass protection</strong>.</li>
+          <li><strong>On home Wi‑Fi and away:</strong> filtering runs on the device's own DNS path (VPN DNS on Android, local DNS proxy + NRPT on Windows), so protection stays active on mobile data and public Wi‑Fi too.</li>
+          <li><strong>Alerts:</strong> blocked attempts can be reported to the <a href="alerts.html">Alerts</a> page.</li>
         </ul>
-        <p class="note">DNS filtering works while the device is on the SproutShield agent's network path. If a child switches to another network, the agent re-applies its profile when it reconnects.</p>
+        <p class="note">On Android, if a device's system <em>Private DNS</em> setting overrides SproutShield's local filter, the <strong>Devices</strong> page flags a <strong>Private DNS conflict</strong> badge so you know to switch Private DNS to Automatic or Off.</p>
 
         <p class="related"><strong>Related:</strong> <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="app-blocking.html">App blocking</a> · <a href="privacy-data.html">Privacy &amp; data</a></p>
       </div>

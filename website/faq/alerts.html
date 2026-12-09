@@ -29,33 +29,36 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Alerts</nav>
         <h1>How do I review, dismiss or act on alerts?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> the <strong>Alerts</strong> page lists every safety event. Open one for full evidence, then <strong>acknowledge</strong> (I've seen it) or <strong>dismiss</strong> (false positive). Push notifications bring the important ones to your phone.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> the <strong>Alerts</strong> page lists every safety event, grouped to avoid noise. Open any alert for <strong>Parent guidance</strong> and technical details, then click <strong>Mark as reviewed</strong> or <strong>Block app</strong>. Enable <strong>Instant Push Alerts</strong> right at the top of the Alerts page.</p></div>
 
         <h2>Alert types</h2>
         <ul>
           <li><strong>Scam &amp; risk warnings</strong> — flagged screen text or notifications from <a href="scam-shield.html">Scam &amp; Risk Shield</a>.</li>
           <li><strong>Geofence events</strong> — a device entered or left a saved place.</li>
           <li><strong>Blocked content</strong> — a website or app blocked by filtering rules.</li>
-          <li><strong>Check-in misses</strong> — a scheduled check-in that never arrived.</li>
+          <li><strong>Check-ins</strong> — voluntary arrival notes sent from a child's device.</li>
         </ul>
 
         <h2>Reviewing an alert</h2>
         <ol>
-          <li>Open <strong>Alerts</strong> from the portal navigation. Use the filters to narrow by device, type or time.</li>
-          <li>Click an alert to open its detail: which device, which app, the category, the matched text (truncated for privacy), and the AI summary when a second opinion ran.</li>
-          <li><strong>Acknowledge</strong> marks it reviewed; <strong>dismiss</strong> tells SproutShield it was a false positive, which feeds sensitivity tuning.</li>
+          <li>Open <strong>Alerts</strong> from the portal navigation. Switch between <strong>Needs review</strong> and <strong>All alerts</strong>, or filter by severity, device, confidence, or date range.</li>
+          <li>Click an alert row to open the <strong>Alert details</strong> drawer: you'll see the device, person, app, occurrences, calm <strong>Parent guidance</strong> (on scam and content-risk alerts), and optional <strong>Technical details</strong>.</li>
+          <li>Click <strong>Mark as reviewed</strong> to clear it from the queue (or <strong>Block app</strong> to block that app right away). You can also use checkboxes with <strong>Mark selected reviewed</strong>, <strong>Mark all reviewed</strong>, or <strong>Delete</strong>.</li>
         </ol>
         <figure>
-          <img src="../docs/img/alerts-review.gif" width="1200" height="760" loading="lazy" alt="Screen recording of reviewing and dismissing an alert on the Alerts page.">
-          <figcaption>Scenario: reviewing an alert, opening its detail, and dismissing a false positive.</figcaption>
+          <video controls autoplay loop muted playsinline preload="metadata" poster="../docs/img/alerts.png">
+            <source src="../video/scenario-alerts-review.mp4" type="video/mp4">
+            Your browser cannot play the video. <a href="../video/scenario-alerts-review.mp4">Download the clip</a> instead.
+          </video>
+          <figcaption>Scenario: opening an alert, reading Parent guidance, and marking it as reviewed.</figcaption>
         </figure>
         <figure>
-          <img src="../docs/img/alert-detail.png" width="1200" height="819" loading="lazy" alt="An alert detail view showing device, app, category and matched text.">
-          <figcaption>Alert detail: the evidence behind every event.</figcaption>
+          <img src="../docs/img/alert-detail.png" width="2560" height="1600" loading="lazy" alt="The Alerts page with the Alert details drawer open showing severity, device, Mark as reviewed, Block app, and Parent guidance.">
+          <figcaption>Alert details drawer: calm parent guidance and one-click actions.</figcaption>
         </figure>
 
-        <h2>Push notifications</h2>
-        <p>Enable browser push (or install the portal as an app on your phone) to get notified the moment a high-severity alert arrives — geofence exits and scam warnings by default. Notification settings live in the portal's account area.</p>
+        <h2>Instant Push Alerts</h2>
+        <p>At the top of the <strong>Alerts</strong> page, use the <strong>Instant Push Alerts</strong> card to choose which events notify your browser or phone (e.g. <em>All alerts &amp; check-ins</em> or high-severity only) and click <strong>Enable Push Alerts</strong>.</p>
 
         <p class="related"><strong>Related:</strong> <a href="geofencing.html">Geofence alerts</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="web-filtering.html">Web filtering</a></p>
       </div>

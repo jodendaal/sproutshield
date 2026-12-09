@@ -29,32 +29,34 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Getting started</nav>
         <h1>How do I set up SproutShield from scratch?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> create an account, create a family, install the child app on each device, pair it with a quick-pair code, then run the setup wizard to turn on safety rules. About ten minutes for the first device.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> create an account, create a family, install the child app on each device, then use <strong>+ Add a device</strong> (or <strong>Quick pair code</strong>) in the portal to generate an 8-character code and enter it in the app. About ten minutes for the first device.</p></div>
 
         <h2>1. Create your account</h2>
         <p>Open your SproutShield instance (or <code>http://localhost:3000</code> for a local install) and choose <strong>Register</strong>. You need an email and a password; this account becomes the family admin.</p>
 
         <h2>2. Create your family</h2>
-        <p>After the first login you are asked to create a family and give it a name. Everything you add later — members, devices, places, alerts — belongs to this family.</p>
+        <p>After the first login you are asked to create a family and give it a name. Everything you add later — members, devices, saved places, alerts — belongs to this family.</p>
 
         <h2>3. Install the child app</h2>
         <ul>
           <li><strong>Android:</strong> install the release APK from the <a href="https://github.com/sproutshield/sproutshield/releases">latest release</a>, or the Play build if you published one.</li>
-          <li><strong>Windows:</strong> run the Windows agent installer on the child's PC.</li>
+          <li><strong>Windows:</strong> run the Windows agent installer (<code>-setup.exe</code>) as Administrator on the child's or older relative's PC.</li>
         </ul>
         <p class="note">On Android, the app asks for the <strong>accessibility service</strong> and notification access. These are what let it enforce app blocking and scan on-screen text for scams. Without them, only location and pairing work.</p>
 
-        <h2>4. Pair the device</h2>
-        <p>In the portal open <strong>Devices → Quick pair a device</strong>. The child app shows a pairing code (and QR); enter it in the portal. The device appears in your family's device list within seconds.</p>
-
-        <h2>5. Run the setup wizard</h2>
-        <p>The dashboard has a setup wizard button that walks you through the basics: which apps to block, web filtering, scam shield and screen-time rules. You can also configure each area yourself later from the device's <strong>Safety rules</strong> page.</p>
-
-        <h2>6. Check it works</h2>
-        <p>Open the <strong>Dashboard</strong>: you should see the device online, recent alerts (empty at first), and quick links to usage, location and family settings.</p>
+        <h2>4. Add a device with the setup wizard or quick pair</h2>
+        <p>In the portal, open <strong>Devices</strong> and choose <strong>+ Add a device</strong> for the 3-step setup wizard: pick who uses the device (Child, Teen, or Older Adult), choose their starting safety rules, and generate an 8-character pairing code and QR code. (Or click <strong>Quick pair code</strong> to skip straight to a code.)</p>
+        <p>Open the SproutShield app on the phone or Windows PC and enter that code (or scan the QR code). The device appears in <strong>Connected devices</strong> as <em>Protected</em> within seconds.</p>
         <figure>
-          <img src="../docs/img/dashboard.png" width="1200" height="819" loading="lazy" alt="The SproutShield family dashboard showing recent alerts, the device list and quick action buttons.">
-          <figcaption>The family dashboard after setup: recent alerts, devices, and quick actions.</figcaption>
+          <img src="../docs/img/pair-modal.png" width="2560" height="1600" loading="lazy" alt="The Quick pair a device dialog showing an 8-character pairing code and QR code.">
+          <figcaption>Generating a pairing code and QR code in the parent portal.</figcaption>
+        </figure>
+
+        <h2>5. Check it works</h2>
+        <p>Open <strong>Home</strong>: you should see the device online, today's screen time, recent alerts (empty at first), and quick actions for screen time and locations.</p>
+        <figure>
+          <img src="../docs/img/dashboard.png" width="2560" height="1600" loading="lazy" alt="The SproutShield family dashboard showing recent alerts, online devices, today's screen time, and quick action buttons.">
+          <figcaption>The family dashboard after setup: alerts, screen time, online devices, and quick actions.</figcaption>
         </figure>
 
         <p class="related"><strong>Related:</strong> <a href="devices.html">Devices &amp; pairing</a> · <a href="app-blocking.html">App blocking</a> · <a href="troubleshooting.html">Troubleshooting</a> · <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">Real-device test guide</a></p>

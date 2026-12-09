@@ -20,6 +20,7 @@ import secrets
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
@@ -62,6 +63,7 @@ def dev_request(
     path: str,
     what: str,
     json: dict | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> dict:
     """Call a device endpoint with a signed X-Device-Proof header."""
     ts = str(int(time.time()))
@@ -70,14 +72,22 @@ def dev_request(
     message = f"{method.upper()}\n/api/v1{path}\n{ts}\n{nonce}\n{token_hash}"
     sig = private_key.sign(message.encode("utf-8"), ec.ECDSA(hashes.SHA256()))
     sig_b64 = base64.urlsafe_b64encode(sig).decode("ascii").rstrip("=")
-    resp = dev_client.request(
-        method, path, json=json, headers={"X-Device-Proof": f"{ts}.{nonce}.{sig_b64}"}
-    )
+    headers = {"X-Device-Proof": f"{ts}.{nonce}.{sig_b64}"}
+    if extra_headers:
+        headers.update(extra_headers)
+    resp = dev_client.request(method, path, json=json, headers=headers)
     return check(resp, what)
 
 
 def iso(hours_ago: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
+
+
+def iso_today(minutes_ago: float) -> str:
+    local_now = datetime.now().astimezone()
+    local_midnight = local_now.replace(hour=0, minute=5, second=0, microsecond=0)
+    target = max(local_now - timedelta(minutes=minutes_ago), local_midnight)
+    return target.astimezone(timezone.utc).isoformat()
 
 
 def main() -> int:
@@ -117,6 +127,12 @@ def main() -> int:
         "add child",
     )
     step("added child Ash Maple")
+
+    check(
+        client.post(f"/families/{fid}/children", json={"name": "Evelyn Maple", "role": "elder"}),
+        "add older adult",
+    )
+    step("added older adult Evelyn Maple")
 
     # --- devices ----------------------------------------------------------
     devices: dict[str, str] = {}  # name -> device_id
@@ -180,9 +196,58 @@ def main() -> int:
         "Study laptop": (laptop_dev, keys["Study laptop"], tokens["Study laptop"]),
     }
 
-    def send(name: str, dev_id: str, method: str, path: str, what: str, json: dict | None = None) -> dict:
+    def send(
+        name: str,
+        dev_id: str,
+        method: str,
+        path: str,
+        what: str,
+        json: dict | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
         dev, key, token = dev_by_name[name]
-        return dev_request(dev, key, token, method, path, what, json=json)
+        return dev_request(dev, key, token, method, path, what, json=json, extra_headers=extra_headers)
+
+    version_file = Path(__file__).resolve().parents[1] / "VERSION"
+    app_version = version_file.read_text(encoding="utf-8").strip() if version_file.exists() else "0.2.3"
+
+    send(
+        "Family phone",
+        phone,
+        "POST",
+        f"/devices/{phone}/check-in",
+        "phone check-in",
+        json={
+            "protection_status": {
+                "web_shield": "active",
+                "accessibility": "active",
+                "notification_listener": "active",
+                "always_on_vpn": True,
+                "browser_doh_locked": True,
+                "parent_pin_set": True,
+            }
+        },
+        extra_headers={"X-SproutShield-Version": app_version},
+    )
+    send(
+        "Study laptop",
+        laptop,
+        "POST",
+        f"/devices/{laptop}/check-in",
+        "laptop check-in",
+        json={
+            "protection_status": {
+                "web_shield": "active",
+                "accessibility": "unknown",
+                "notification_listener": "unknown",
+                "browser_doh_locked": True,
+                "nrpt_active": True,
+                "parent_pin_set": True,
+            }
+        },
+        extra_headers={"X-SproutShield-Version": app_version},
+    )
+    step(f"sent device heartbeats (v{app_version}, Protected)")
 
     for lat, lng in (HOME, SCHOOL, HOME):
         send("Family phone", phone, "POST", f"/devices/{phone}/location", "phone location", json={"latitude": lat, "longitude": lng})
@@ -249,29 +314,29 @@ def main() -> int:
 
     # --- usage ---------------------------------------------------------------
     phone_usage = [
-        ("YouTube", "YouTube", 5, 5400),
-        ("Instagram", "Instagram", 8, 3600),
-        ("TikTok", "TikTok", 27, 2700),
-        ("Messages", "Messages", 30, 1800),
-        ("Chrome", "Chrome - New Tab", 52, 2400),
-        ("Minecraft", "Minecraft Launcher", 74, 4500),
+        ("YouTube", "YouTube", iso_today(15), 3900),
+        ("Instagram", "Instagram", iso_today(40), 2100),
+        ("Messages", "Messages", iso_today(75), 1200),
+        ("TikTok", "TikTok", iso(26), 2700),
+        ("Chrome", "Chrome - New Tab", iso(29), 2400),
+        ("Minecraft", "Minecraft Launcher", iso(50), 4500),
     ]
     laptop_usage = [
-        ("Chrome", "Chrome - Study resources", 6, 7200),
-        ("Microsoft Teams", "Teams - Class", 9, 3600),
-        ("Minecraft", "Minecraft", 30, 5400),
-        ("Roblox", "Roblox", 55, 3000),
-        ("VS Code", "Visual Studio Code", 76, 2700),
+        ("Chrome", "Chrome - Study resources", iso_today(20), 4800),
+        ("Microsoft Teams", "Teams - Class", iso_today(55), 3600),
+        ("Minecraft", "Minecraft", iso(28), 5400),
+        ("Roblox", "Roblox", iso(51), 3000),
+        ("VS Code", "Visual Studio Code", iso(54), 2700),
     ]
     for name, dev_id, entries in (("Family phone", phone, phone_usage), ("Study laptop", laptop, laptop_usage)):
         send(
             name, dev_id, "POST", f"/devices/{dev_id}/usage", "usage entries",
             json={"entries": [
-                {"process_name": p, "window_title": w, "started_at": iso(h), "duration_seconds": d}
-                for p, w, h, d in entries
+                {"process_name": p, "window_title": w, "started_at": started, "duration_seconds": d}
+                for p, w, started, d in entries
             ]},
         )
-    step("seeded app usage for the last 3 days")
+    step("seeded app usage for today and the last 3 days")
 
     # --- policies --------------------------------------------------------------
     ml_settings = {
@@ -296,25 +361,31 @@ def main() -> int:
             f"/devices/{phone}/policy",
             json={
                 "version": 1,
-                "rules": [], "app_rules": [], "web_rules": [], "time_rules": [], "location_rules": [],
+                "rules": [
+                    {"type": "app", "action": "block", "target": "roblox", "details": {}},
+                    {"type": "web", "action": "block", "target": "omegle.com", "details": {}},
+                    {"type": "web", "action": "allow", "target": "khanacademy.org", "details": {}},
+                ],
+                "app_rules": [], "web_rules": [], "time_rules": [], "location_rules": [],
                 "ml_settings": ml_settings,
                 "web_filtering": web_filtering,
                 "screen_time": {
                     "internet_paused": False,
                     "daily_limit_minutes": 120,
                     "app_limits": [
-                        {"target": "TikTok", "daily_minutes": 60},
-                        {"target": "YouTube", "daily_minutes": 90},
+                        {"target": "tiktok", "daily_minutes": 60},
+                        {"target": "youtube", "daily_minutes": 90},
                     ],
                     "schedules": [
                         {
                             "id": "school-nights",
                             "name": "School nights",
-                            "days_of_week": [1, 2, 3, 4, 5],
+                            "enabled": True,
+                            "days_of_week": [7, 1, 2, 3, 4],
                             "start_time": "21:00",
                             "end_time": "07:00",
                             "mode": "block_selected",
-                            "blocked_apps": ["TikTok", "Instagram", "YouTube", "Roblox"],
+                            "blocked_apps": ["tiktok", "instagram", "youtube", "roblox"],
                         }
                     ],
                 },
@@ -369,9 +440,16 @@ def main() -> int:
             "web_rules": [],
         },
     ]
+    created_profiles: dict[str, str] = {}
     for profile in profiles:
-        check(client.post(f"/families/{fid}/profiles", json=profile), f"profile {profile['name']}")
-    step("created shared policy profiles: School nights, Weekend chill")
+        res = check(client.post(f"/families/{fid}/profiles", json=profile), f"profile {profile['name']}")
+        created_profiles[profile["name"]] = res["id"]
+    if "School nights" in created_profiles:
+        check(
+            client.put(f"/devices/{laptop}/profile", json={"policy_profile_id": created_profiles["School nights"]}),
+            "assign School nights profile to Study laptop",
+        )
+    step("created shared policy profiles: School nights (assigned to Study laptop), Weekend chill")
 
     print()
     print("Demo data ready. Open the parent portal at http://localhost:3000 and sign in with:")

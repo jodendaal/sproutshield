@@ -29,31 +29,29 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Scam Shield</nav>
         <h1>What is Scam &amp; Risk Shield and how do I tune it?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> Scam &amp; Risk Shield watches on-screen text and notifications <em>on the device</em> for scams, fraud and risky content, shows popup warnings, and reports events as alerts. Tuning lives in the device's <strong>Safety rules</strong> page.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> Scam &amp; Risk Shield watches on-screen text and notifications <em>on the device</em> for scams, fraud, and risky messages without saving screenshots or raw text. Tuning lives on the device's <strong>Safety Rules → Scam &amp; Risk Shield</strong> tab.</p></div>
 
         <h2>How it works</h2>
         <ul>
-          <li><strong>On-device ML first.</strong> A small model on the device scans screen text and notifications. Nothing leaves the device for the first-pass decision.</li>
-          <li><strong>Optional AI second opinion.</strong> For borderline cases the text can be sent for triage to your configured LLM (local Ollama or a proxy). This is <em>ephemeral</em>: it is not stored after the decision.</li>
-          <li><strong>Popup warnings.</strong> The child sees a calm warning overlay instead of the risky content, and the event is reported to the parent portal.</li>
+          <li><strong>On-device ML first.</strong> A small model on the phone or PC scans screen text and notifications locally. Nothing leaves the device for the first-pass check.</li>
+          <li><strong>Scam Shield popup warning.</strong> When enabled, a calm on-screen warning appears before money is sent or remote access is granted — ideal for older relatives.</li>
+          <li><strong>Optional AI second opinion.</strong> If your server has Ollama or LiteLLM configured, borderline detections can be double-checked ephemerally in memory to reduce false alarms without storing raw messages.</li>
         </ul>
 
         <h2>Tuning controls</h2>
         <ol>
-          <li><strong>Sensitivity</strong> — a slider from <em>more warnings</em> (catches borderline scams) to <em>fewer false alarms</em> (only clear threats).</li>
-          <li><strong>Apps to watch</strong> — scan all apps, or only the ones you pick (messaging, browsers, games).</li>
-          <li><strong>Popup warnings</strong> — show or hide the on-device warning overlay.</li>
-          <li><strong>Pause conditions</strong> — pause scanning when the device is locked or the battery is low, so it never drains the battery or interrupts sleep.</li>
-          <li><strong>Hide harmless alerts</strong> — keep the alert feed focused on real events.</li>
-          <li><strong>Training dataset</strong> — optionally log flagged text to a server-side dataset for improving the model. Off by default; see <a href="privacy-data.html">Privacy &amp; data</a>.</li>
+          <li><strong>Enable on-device safety scanning</strong> &amp; <strong>Show Scam Shield popup warning</strong> — turn scanning and the calm user-facing overlay on or off.</li>
+          <li><strong>Sensitivity &amp; Battery Settings</strong> — slide <strong>Alert sensitivity</strong> between <em>More warnings</em> and <em>Fewer false alarms</em>, choose <em>All apps</em> or <em>Selected apps only</em>, and pause scanning when the screen is locked or battery is low.</li>
+          <li><strong>Fine-tune what gets flagged</strong> — set individual topics to <em>More alerts</em>, <em>Recommended</em>, <em>Fewer alerts</em>, or <em>Mute</em>.</li>
+          <li><strong>Server training dataset</strong> — if enabled on your server, download (<code>feedback.jsonl</code>) or clear logged AI triage examples from the same section. See <a href="privacy-data.html">Privacy &amp; data</a>.</li>
         </ol>
         <figure>
-          <img src="../docs/img/device-policy.png" width="1200" height="819" loading="lazy" alt="A device's Safety rules page showing Scam & Risk Shield controls: sensitivity slider, apps to watch, popup warnings, pause conditions.">
-          <figcaption>Scam &amp; Risk Shield controls on the device's Safety rules page.</figcaption>
+          <img src="../docs/img/device-policy-risk.png" width="2560" height="1600" loading="lazy" alt="Safety Rules Scam & Risk Shield tab showing on-device scanning toggle, popup warning option, sensitivity slider, and battery settings.">
+          <figcaption>Safety Rules → Scam &amp; Risk Shield: popup warnings, sensitivity slider, and battery settings.</figcaption>
         </figure>
 
         <h2>What lands in the portal</h2>
-        <p>Every flagged event becomes an <a href="alerts.html">alert</a> with the app, category and (when the AI second opinion ran) a short summary. You can dismiss false positives with one tap; dismissed patterns feed back into tuning.</p>
+        <p>Every flagged event becomes an <a href="alerts.html">alert</a> with the app, category, confidence, and practical parent guidance. Click <strong>Mark as reviewed</strong> once you've checked in.</p>
 
         <p class="related"><strong>Related:</strong> <a href="alerts.html">Reviewing alerts</a> · <a href="privacy-data.html">Privacy &amp; data</a> · <a href="web-filtering.html">Website &amp; search protection</a></p>
       </div>

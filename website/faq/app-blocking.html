@@ -29,32 +29,35 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › App blocking</nav>
         <h1>How do I block apps on my child's device?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> open the device's <strong>Safety rules</strong> page, find <strong>App blocking</strong>, and block apps from the list of installed apps. Changes reach the device within moments. App blocking applies to Android devices.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open the device's <strong>Safety Rules</strong> page, switch to the <strong>Apps</strong> tab, pick a <strong>Quick block</strong> preset or type any app name, then click <strong>Save changes</strong>. App blocking works on both Android and Windows.</p></div>
 
         <h2>Blocking an app, step by step</h2>
         <ol>
-          <li>Open <strong>Devices</strong> and select the device.</li>
-          <li>Go to its <strong>Safety rules</strong> page and scroll to <strong>App blocking</strong>.</li>
-          <li>The list shows the apps installed on the device. Block an app with its toggle; blocked apps are greyed and labelled.</li>
-          <li>Unblock the same way at any time — the change applies immediately.</li>
+          <li>Open <strong>Devices</strong> and click the device name (or <strong>⋯ → Rules &amp; policy</strong>).</li>
+          <li>Select the <strong>Apps</strong> tab under <strong>Safety Rules</strong>.</li>
+          <li>Click a <strong>Quick block</strong> button (such as Discord, YouTube, TikTok, or Roblox), or start typing to pick from recently used apps on that device, then click <strong>Block app</strong>.</li>
+          <li>Click <strong>Save changes</strong> at the bottom — or remove a rule anytime with <strong>Remove</strong> and save again.</li>
         </ol>
         <figure>
-          <img src="../docs/img/policy-appblock.gif" width="1200" height="760" loading="lazy" alt="Screen recording of blocking an app from a device's safety rules page.">
-          <figcaption>Scenario: blocking an app from the device's Safety rules page.</figcaption>
+          <video controls autoplay loop muted playsinline preload="metadata" poster="../docs/img/device-policy-apps.png">
+            <source src="../video/scenario-app-blocking.mp4" type="video/mp4">
+            Your browser cannot play the video. <a href="../video/scenario-app-blocking.mp4">Download the clip</a> instead.
+          </video>
+          <figcaption>Scenario: blocking TikTok from Safety Rules → Apps and saving changes.</figcaption>
         </figure>
 
-        <h2>What the child sees</h2>
-        <p>When a blocked app is opened, the Android agent intercepts it and shows a calm "blocked by your parent/guardian" screen instead of launching the app. The attempt is reported as an alert so you know what was tried.</p>
+        <h2>Quick blocking from Usage &amp; Alerts</h2>
+        <p>You can also block an app in one click from <strong>Screen Time → All apps</strong> (when filtered to a single device) or directly inside an <strong>Alert details</strong> drawer using the <strong>Block app</strong> button.</p>
 
-        <h2>Requirements and limits</h2>
+        <h2>What the child sees &amp; requirements</h2>
         <ul>
-          <li>The Android app needs the <strong>accessibility service</strong> enabled (Settings → Accessibility → SproutShield). Without it, blocking cannot intercept app launches.</li>
-          <li>Blocking is per device. To apply the same rules to several devices, see <a href="web-filtering.html">shared policy profiles</a>.</li>
-          <li>On Windows, the agent covers web filtering and scam scanning rather than per-app blocking.</li>
+          <li><strong>Android:</strong> when a blocked app is opened, the Android agent intercepts it and shows a calm "blocked" screen instead of launching the app (requires <strong>Accessibility</strong> permission in Settings → Accessibility → SproutShield).</li>
+          <li><strong>Windows:</strong> the background service closes blocked desktop apps and logs an alert.</li>
+          <li><strong>Schedules:</strong> if you only want to block an app during school or bedtime rather than all day, use <a href="screen-time.html">Screen Time routines</a>.</li>
         </ul>
         <figure>
-          <img src="../docs/img/device-policy.png" width="1200" height="819" loading="lazy" alt="A device's Safety rules page with the app blocking list open.">
-          <figcaption>The Safety rules page: app blocking list with per-app toggles.</figcaption>
+          <img src="../docs/img/device-policy-apps.png" width="2560" height="1600" loading="lazy" alt="A device's Safety Rules Apps tab showing quick-block presets and currently blocked apps.">
+          <figcaption>Safety Rules → Apps: quick-block presets, recent-app suggestions, and blocked apps.</figcaption>
         </figure>
 
         <p class="related"><strong>Related:</strong> <a href="web-filtering.html">Website &amp; search protection</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="devices.html">Devices &amp; pairing</a></p>

@@ -29,7 +29,7 @@
       <div class="container article">
         <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Troubleshooting</nav>
         <h1>My device isn't reporting — what should I check?</h1>
-        <div class="quick-answer"><p><strong>Short answer:</strong> work down the checklist below in order. Nine times out often it's the accessibility service, battery optimisation, or an expired pairing code.</p></div>
+        <div class="quick-answer"><p><strong>Short answer:</strong> work down the checklist below in order. Nine times out of ten it's the accessibility service, battery optimisation, Private DNS, or an expired pairing code.</p></div>
 
         <h2>Device shows offline</h2>
         <ol>
@@ -40,14 +40,15 @@
 
         <h2>Pairing failed</h2>
         <ul>
-          <li>Pairing codes are <strong>single-use and expire</strong> after a few minutes. Generate a fresh code in the app and try again.</li>
-          <li>Check the server URL and that the portal and app point at the same instance.</li>
+          <li>Pairing codes are <strong>single-use and expire</strong> after a few minutes. In the parent portal, open <strong>Devices → Quick pair code</strong> (or <strong>⋯ → Re-pair device</strong> for an existing device) to generate a fresh 8-character code, then enter it on the device.</li>
+          <li>Check the server URL in the app matches your SproutShield portal instance.</li>
         </ul>
 
-        <h2>Android: blocking or scanning not working</h2>
+        <h2>Android: blocking, web filtering, or scanning not working</h2>
         <ul>
-          <li><strong>Accessibility service:</strong> Settings → Accessibility → SproutShield → on. This is required for app blocking and screen-text scanning.</li>
-          <li><strong>Notification access:</strong> required for scanning notifications.</li>
+          <li><strong>Accessibility off badge:</strong> Settings → Accessibility → SproutShield → On. This is required for app blocking and screen-text scanning.</li>
+          <li><strong>Private DNS conflict badge:</strong> Android Settings → Network &amp; internet → Private DNS → set to <em>Automatic</em> or <em>Off</em> so SproutShield's local protective DNS is not bypassed.</li>
+          <li><strong>Notification access:</strong> required for scanning incoming message notifications.</li>
           <li><strong>Battery optimisation:</strong> set SproutShield to "Unrestricted" / "Don't optimise", or Android will kill background scanning to save power.</li>
           <li><strong>Location:</strong> "Allow all the time" + background location for geofencing.</li>
         </ul>
