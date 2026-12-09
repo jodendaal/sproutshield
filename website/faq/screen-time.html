@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I set screen-time schedules and pause a device? — SproutShield FAQ</title>
+  <meta name="description" content="Per-app usage reports, screen-time schedules, and the instant internet pause with a resume time.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Screen time</nav>
+        <h1>How do I set screen-time schedules and pause a device?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> the device's <strong>App usage</strong> page shows per-app time and lets you build schedules (bedtime, homework, weekend limits). For an immediate stop, use <strong>Pause internet</strong> on the device row — optionally until a time you pick.</p></div>
+
+        <h2>Usage reports</h2>
+        <p>Open <strong>Devices → a device → App usage</strong>. You see total screen time and a per-app breakdown (foreground time, launch counts) for today and recent days. This is the evidence base for every schedule you set.</p>
+        <figure>
+          <img src="../docs/img/usage.png" width="1200" height="819" loading="lazy" alt="The App usage page with per-app time bars and schedule controls.">
+          <figcaption>The App usage page: per-app time and schedule controls.</figcaption>
+        </figure>
+
+        <h2>Schedules</h2>
+        <ol>
+          <li>On the same page, open the <strong>schedules</strong> section.</li>
+          <li>Create a schedule: pick the days, the time window, and what happens inside it (block specific apps, limit total time, or notify only).</li>
+          <li>Typical uses: <em>Bedtime</em> (no social apps after 21:00), <em>Homework</em> (games blocked 16:00–18:00 on weekdays), <em>Weekend limits</em>.</li>
+          <li>Schedules sync to the device automatically; the agent enforces them even offline.</li>
+        </ol>
+
+        <h2>Instant pause</h2>
+        <p>Every device row on the <strong>Devices</strong> page has a pause button. Pausing cuts the device's internet immediately — a one-tap "off switch". You can pause indefinitely or set a resume time; the row then shows <em>Internet paused until …</em> and a play button brings it back.</p>
+        <p class="note">Pause is a network-level cut, so it also stops notifications and app traffic. Location check-ins still queue on the device and sync when the internet returns.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="devices.html">Devices &amp; pairing</a> · <a href="app-blocking.html">App blocking</a> · <a href="alerts.html">Alerts</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

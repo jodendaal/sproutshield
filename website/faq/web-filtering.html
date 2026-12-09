@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How does website &amp; search protection work? — SproutShield FAQ</title>
+  <meta name="description" content="Filter web content per device or with shared policy profiles, and tune per-category risk sensitivity.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Web filtering</nav>
+        <h1>How does website &amp; search protection work?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> each device's <strong>Safety rules</strong> page has a <strong>Website &amp; Search Protection</strong> section. Filter by content category, choose a shared profile or customise per device, and set how strict each category should be.</p></div>
+
+        <h2>Turning filtering on</h2>
+        <ol>
+          <li>Open the device's <strong>Safety rules</strong> page.</li>
+          <li>Find <strong>Website &amp; Search Protection</strong> and enable it.</li>
+          <li>Choose <strong>use a shared policy profile</strong> to apply the family's common rules, or <strong>customise for this device</strong> for one-off stricter (or looser) settings.</li>
+        </ol>
+
+        <h2>Category risk sensitivity</h2>
+        <p>Content is grouped into risk categories (for example violence, gambling, adult content). For each category you set a sensitivity: <em>more warnings</em> flags borderline sites aggressively, <em>fewer false alarms</em> only blocks clear matches. The on-device classifier and the protective DNS layer both honour these settings.</p>
+        <figure>
+          <img src="../docs/img/device-policy.png" width="1200" height="819" loading="lazy" alt="A device's Safety rules page showing website protection and category risk sensitivity controls.">
+          <figcaption>Website &amp; Search Protection with per-category risk sensitivity.</figcaption>
+        </figure>
+
+        <h2>How blocking happens</h2>
+        <ul>
+          <li><strong>Protective DNS:</strong> filtered categories are blocked at the DNS layer on the device, so the site never loads.</li>
+          <li><strong>Search protection:</strong> search engines are filtered so risky results are hidden or warned about.</li>
+          <li><strong>Alerts:</strong> blocked attempts are reported to the <a href="alerts.html">Alerts</a> page like any other safety event.</li>
+        </ul>
+        <p class="note">DNS filtering works while the device is on the SproutShield agent's network path. If a child switches to another network, the agent re-applies its profile when it reconnects.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="app-blocking.html">App blocking</a> · <a href="privacy-data.html">Privacy &amp; data</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

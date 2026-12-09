@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I set up SproutShield from scratch? — SproutShield FAQ</title>
+  <meta name="description" content="Create your SproutShield account, family and first paired device, then turn on safety rules — a ten-minute walkthrough.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Getting started</nav>
+        <h1>How do I set up SproutShield from scratch?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> create an account, create a family, install the child app on each device, pair it with a quick-pair code, then run the setup wizard to turn on safety rules. About ten minutes for the first device.</p></div>
+
+        <h2>1. Create your account</h2>
+        <p>Open your SproutShield instance (or <code>http://localhost:3000</code> for a local install) and choose <strong>Register</strong>. You need an email and a password; this account becomes the family admin.</p>
+
+        <h2>2. Create your family</h2>
+        <p>After the first login you are asked to create a family and give it a name. Everything you add later — members, devices, places, alerts — belongs to this family.</p>
+
+        <h2>3. Install the child app</h2>
+        <ul>
+          <li><strong>Android:</strong> install the release APK from the <a href="https://github.com/sproutshield/sproutshield/releases">latest release</a>, or the Play build if you published one.</li>
+          <li><strong>Windows:</strong> run the Windows agent installer on the child's PC.</li>
+        </ul>
+        <p class="note">On Android, the app asks for the <strong>accessibility service</strong> and notification access. These are what let it enforce app blocking and scan on-screen text for scams. Without them, only location and pairing work.</p>
+
+        <h2>4. Pair the device</h2>
+        <p>In the portal open <strong>Devices → Quick pair a device</strong>. The child app shows a pairing code (and QR); enter it in the portal. The device appears in your family's device list within seconds.</p>
+
+        <h2>5. Run the setup wizard</h2>
+        <p>The dashboard has a setup wizard button that walks you through the basics: which apps to block, web filtering, scam shield and screen-time rules. You can also configure each area yourself later from the device's <strong>Safety rules</strong> page.</p>
+
+        <h2>6. Check it works</h2>
+        <p>Open the <strong>Dashboard</strong>: you should see the device online, recent alerts (empty at first), and quick links to usage, location and family settings.</p>
+        <figure>
+          <img src="../docs/img/dashboard.png" width="1200" height="819" loading="lazy" alt="The SproutShield family dashboard showing recent alerts, the device list and quick action buttons.">
+          <figcaption>The family dashboard after setup: recent alerts, devices, and quick actions.</figcaption>
+        </figure>
+
+        <p class="related"><strong>Related:</strong> <a href="devices.html">Devices &amp; pairing</a> · <a href="app-blocking.html">App blocking</a> · <a href="troubleshooting.html">Troubleshooting</a> · <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">Real-device test guide</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

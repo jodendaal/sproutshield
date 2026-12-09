@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I block apps on my child's device? — SproutShield FAQ</title>
+  <meta name="description" content="Block or allow apps per device from the Safety rules page, with a scenario clip of the blocking flow.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › App blocking</nav>
+        <h1>How do I block apps on my child's device?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open the device's <strong>Safety rules</strong> page, find <strong>App blocking</strong>, and block apps from the list of installed apps. Changes reach the device within moments. App blocking applies to Android devices.</p></div>
+
+        <h2>Blocking an app, step by step</h2>
+        <ol>
+          <li>Open <strong>Devices</strong> and select the device.</li>
+          <li>Go to its <strong>Safety rules</strong> page and scroll to <strong>App blocking</strong>.</li>
+          <li>The list shows the apps installed on the device. Block an app with its toggle; blocked apps are greyed and labelled.</li>
+          <li>Unblock the same way at any time — the change applies immediately.</li>
+        </ol>
+        <figure>
+          <img src="../docs/img/policy-appblock.gif" width="1200" height="760" loading="lazy" alt="Screen recording of blocking an app from a device's safety rules page.">
+          <figcaption>Scenario: blocking an app from the device's Safety rules page.</figcaption>
+        </figure>
+
+        <h2>What the child sees</h2>
+        <p>When a blocked app is opened, the Android agent intercepts it and shows a calm "blocked by your parent/guardian" screen instead of launching the app. The attempt is reported as an alert so you know what was tried.</p>
+
+        <h2>Requirements and limits</h2>
+        <ul>
+          <li>The Android app needs the <strong>accessibility service</strong> enabled (Settings → Accessibility → SproutShield). Without it, blocking cannot intercept app launches.</li>
+          <li>Blocking is per device. To apply the same rules to several devices, see <a href="web-filtering.html">shared policy profiles</a>.</li>
+          <li>On Windows, the agent covers web filtering and scam scanning rather than per-app blocking.</li>
+        </ul>
+        <figure>
+          <img src="../docs/img/device-policy.png" width="1200" height="819" loading="lazy" alt="A device's Safety rules page with the app blocking list open.">
+          <figcaption>The Safety rules page: app blocking list with per-app toggles.</figcaption>
+        </figure>
+
+        <p class="related"><strong>Related:</strong> <a href="web-filtering.html">Website &amp; search protection</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="devices.html">Devices &amp; pairing</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

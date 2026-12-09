@@ -1,0 +1,17 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:1280px; height:720px; overflow:hidden; font-family:"Segoe UI",system-ui,sans-serif; }
+.slide { width:1280px; height:720px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; padding:44px 60px; text-align:center; }
+.light { background:linear-gradient(160deg,#f4faf6 0%,#e2f2e8 100%); color:#124d40; }
+.dark { background:linear-gradient(150deg,#0e3b32 0%,#124d40 55%,#1a6353 100%); color:#f2fbf6; }
+h1 { font-size:52px; font-weight:700; letter-spacing:-0.5px; }
+h2 { font-size:40px; font-weight:700; letter-spacing:-0.4px; }
+p.sub { font-size:24px; opacity:0.85; max-width:900px; line-height:1.45; }
+.card { background:#fff; border-radius:14px; padding:10px; box-shadow:0 18px 44px rgba(10,40,32,0.28); }
+.card img { display:block; width:900px; height:440px; object-fit:cover; object-position:top center; border-radius:8px; }
+.url { font-size:26px; font-weight:600; letter-spacing:0.4px; }
+.dark .url { color:#bceaa4; }
+.light .url { color:#124d40; }
+.logo { display:flex; align-items:center; gap:14px; font-size:44px; font-weight:700; }
+.tag { display:inline-block; padding:8px 18px; border-radius:999px; font-size:20px; font-weight:600; }
+.light .tag { background:#d9f0e2; color:#124d40; }
+.dark .tag { background:rgba(188,234,164,0.16); color:#bceaa4; }

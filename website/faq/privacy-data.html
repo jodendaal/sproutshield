@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>What data does SproutShield collect, and where does it go? — SproutShield FAQ</title>
+  <meta name="description" content="Self-hosted by design: on-device ML first, optional ephemeral LLM triage, and exactly what the server stores.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Privacy &amp; data</nav>
+        <h1>What data does SproutShield collect, and where does it go?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> SproutShield is self-hosted — the server you install holds your family's data, and nothing is sent to a third party by default. Scam scanning runs <em>on the device</em>; the optional AI second opinion is ephemeral and never stored.</p></div>
+
+        <h2>What the server stores</h2>
+        <ul>
+          <li><strong>Account &amp; family:</strong> your email, family name, members, roles, admins and carers.</li>
+          <li><strong>Devices:</strong> paired device records, policies, and usage summaries reported by the agent.</li>
+          <li><strong>Alerts:</strong> safety events with device, app, category and truncated matched text.</li>
+          <li><strong>Locations:</strong> last-known positions and saved places, only for devices you assign them to.</li>
+        </ul>
+        <p>You can export or delete any of this from your own instance — it's your database.</p>
+
+        <h2>What stays on the device</h2>
+        <ul>
+          <li><strong>Screen-text scanning:</strong> the ML model runs on-device; first-pass decisions never leave the phone or PC.</li>
+          <li><strong>App blocking &amp; schedules:</strong> enforced locally by the agent, even offline.</li>
+          <li><strong>Protective DNS:</strong> filtering happens at the device's DNS layer.</li>
+        </ul>
+
+        <h2>The optional AI second opinion</h2>
+        <p>When you enable LLM triage, borderline text can be sent to <em>your</em> configured model — a local Ollama instance, or a proxy you control. The text is used only to produce the decision and is <strong>not retained</strong> afterwards. With triage off, nothing beyond the on-device decision is ever sent.</p>
+
+        <h2>Training dataset (opt-in)</h2>
+        <p>The scam-shield training-dataset log is <strong>off by default</strong>. When you turn it on, flagged text snippets are stored server-side to improve the model; you can clear the dataset at any time.</p>
+
+        <h2>Read the details</h2>
+        <ul>
+          <li><a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">PRIVACY.md</a> — the full data-handling policy.</li>
+          <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/ARCHITECTURE.md">ARCHITECTURE.md</a> — how components talk to each other.</li>
+          <li>ADRs: <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/adr/0001-windows-on-device-ml-ensemble.md">on-device ML</a>, <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/adr/0002-protective-dns-integration.md">protective DNS</a>, <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/adr/0003-ephemeral-llm-alert-triage.md">ephemeral LLM triage</a>.</li>
+        </ul>
+
+        <p class="related"><strong>Related:</strong> <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="geofencing.html">Geofencing</a> · <a href="troubleshooting.html">Troubleshooting</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
