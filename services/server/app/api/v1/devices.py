@@ -56,6 +56,13 @@ from app.services.geofencing import (
     resolve_device_actor_name,
     resolve_effective_places,
 )
+from app.services.llm import (
+    LLMError,
+    LLMNotConfiguredError,
+    LLMOverloadedError,
+    LLMUpstreamUnavailableError,
+    triage_screen_content,
+)
 from app.services.location_history import (
     PrecisionFilter,
     build_device_location_history,
@@ -63,13 +70,6 @@ from app.services.location_history import (
     enforce_device_location_retention,
     format_utc_iso,
     get_latest_location,
-)
-from app.services.llm import (
-    LLMError,
-    LLMNotConfiguredError,
-    LLMOverloadedError,
-    LLMUpstreamUnavailableError,
-    triage_screen_content,
 )
 from app.services.policy_profiles import (
     ensure_device_policy_row,

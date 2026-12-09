@@ -65,7 +65,7 @@ class LlmConcurrencyLimiter:
     async def execute(self, request_fn):
         now = time.monotonic()
         if now < self._open_until:
-            remaining = max(1, int(math.ceil(self._open_until - now)))
+            remaining = max(1, math.ceil(self._open_until - now))
             raise LLMUpstreamUnavailableError(
                 f"LLM circuit breaker open; retry after {remaining}s",
                 retry_after=remaining,
@@ -82,7 +82,7 @@ class LlmConcurrencyLimiter:
                 semaphore.acquire(),
                 timeout=max(0.1, float(settings.llm_queue_wait_timeout_seconds)),
             )
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise LLMOverloadedError("LLM triage queue wait timed out", retry_after=10) from exc
         finally:
             self._waiting_count = max(0, self._waiting_count - 1)
@@ -118,7 +118,7 @@ class LlmConcurrencyLimiter:
                 self._open_until = time.monotonic() + cooldown
                 raise LLMUpstreamUnavailableError(
                     f"LLM upstream unavailable ({last_transient_exc})",
-                    retry_after=int(math.ceil(cooldown)),
+                    retry_after=math.ceil(cooldown),
                 ) from last_transient_exc
 
             raise LLMUpstreamUnavailableError(

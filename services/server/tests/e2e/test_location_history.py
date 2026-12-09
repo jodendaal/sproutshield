@@ -110,9 +110,30 @@ def test_location_history_retention_off_and_clear_preserves_latest(client, db_se
     now = utc_now()
     db_session.add_all(
         [
-            Location(device_id=dev_id, latitude=51.500, longitude=-0.100, source="gps", precision="precise", timestamp=now - timedelta(days=40)),
-            Location(device_id=dev_id, latitude=51.501, longitude=-0.101, source="gps", precision="precise", timestamp=now - timedelta(days=5)),
-            Location(device_id=dev_id, latitude=51.502, longitude=-0.102, source="gps", precision="precise", timestamp=now - timedelta(minutes=10)),
+            Location(
+                device_id=dev_id,
+                latitude=51.500,
+                longitude=-0.100,
+                source="gps",
+                precision="precise",
+                timestamp=now - timedelta(days=40),
+            ),
+            Location(
+                device_id=dev_id,
+                latitude=51.501,
+                longitude=-0.101,
+                source="gps",
+                precision="precise",
+                timestamp=now - timedelta(days=5),
+            ),
+            Location(
+                device_id=dev_id,
+                latitude=51.502,
+                longitude=-0.102,
+                source="gps",
+                precision="precise",
+                timestamp=now - timedelta(minutes=10),
+            ),
         ]
     )
     db_session.commit()

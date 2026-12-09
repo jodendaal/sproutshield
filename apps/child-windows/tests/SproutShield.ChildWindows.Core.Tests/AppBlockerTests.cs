@@ -109,17 +109,14 @@ public class AppBlockerTests
         var pipeName = $"SproutShield.Test.ServiceSyncPolicy.{Guid.NewGuid():N}";
         using var server = LocalTrayPipe.CreateServiceServerStream(pipeName, maxNumberOfServerInstances: 1);
 
-        var readTask = Task.Run(async () =>
-        {
-            await server.WaitForConnectionAsync();
-            using var reader = new StreamReader(server, Encoding.UTF8);
-            return await reader.ReadLineAsync();
-        });
+        var connectTask = server.WaitForConnectionAsync();
 
         var sent = await LocalTrayPipe.TryRequestServicePolicySyncToPipeAsync(pipeName, NullLogger.Instance);
 
         Assert.True(sent);
-        var line = await readTask;
+        await connectTask;
+        using var reader = new StreamReader(server, Encoding.UTF8);
+        var line = await reader.ReadLineAsync();
         Assert.Equal("sync", line);
     }
 }

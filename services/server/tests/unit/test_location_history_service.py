@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from app.db.models import Device, Location
 from app.schemas import SavedPlace
@@ -16,7 +16,7 @@ def test_classify_precision_variants():
 
 
 def test_build_history_detects_stops_and_filters_precision():
-    t0 = datetime(2026, 12, 9, 8, 0, 0)
+    t0 = datetime(2026, 12, 9, 8, 0, 0, tzinfo=UTC).replace(tzinfo=None)
     device = Device(id="dev-1", family_id="fam-1", name="Sam Phone", platform="android")
     places = [
         SavedPlace(
@@ -30,15 +30,70 @@ def test_build_history_detects_stops_and_filters_precision():
 
     rows = [
         # Dwell at Home for 20 minutes (3 points within 15m)
-        Location(id="1", device_id="dev-1", latitude=51.5000, longitude=-0.1000, source="gps", precision="precise", accuracy_meters=10.0, timestamp=t0),
-        Location(id="2", device_id="dev-1", latitude=51.50005, longitude=-0.10005, source="gps", precision="precise", accuracy_meters=12.0, timestamp=t0 + timedelta(minutes=10)),
-        Location(id="3", device_id="dev-1", latitude=51.50008, longitude=-0.10002, source="gps", precision="precise", accuracy_meters=14.0, timestamp=t0 + timedelta(minutes=20)),
+        Location(
+            id="1",
+            device_id="dev-1",
+            latitude=51.5000,
+            longitude=-0.1000,
+            source="gps",
+            precision="precise",
+            accuracy_meters=10.0,
+            timestamp=t0,
+        ),
+        Location(
+            id="2",
+            device_id="dev-1",
+            latitude=51.50005,
+            longitude=-0.10005,
+            source="gps",
+            precision="precise",
+            accuracy_meters=12.0,
+            timestamp=t0 + timedelta(minutes=10),
+        ),
+        Location(
+            id="3",
+            device_id="dev-1",
+            latitude=51.50008,
+            longitude=-0.10002,
+            source="gps",
+            precision="precise",
+            accuracy_meters=14.0,
+            timestamp=t0 + timedelta(minutes=20),
+        ),
         # Coarse cell tower jump in transit
-        Location(id="4", device_id="dev-1", latitude=51.5120, longitude=-0.1120, source="network", precision="approximate", accuracy_meters=420.0, timestamp=t0 + timedelta(minutes=28)),
+        Location(
+            id="4",
+            device_id="dev-1",
+            latitude=51.5120,
+            longitude=-0.1120,
+            source="network",
+            precision="approximate",
+            accuracy_meters=420.0,
+            timestamp=t0 + timedelta(minutes=28),
+        ),
         # Check-in at destination (even single point becomes a stop)
-        Location(id="5", device_id="dev-1", latitude=51.5200, longitude=-0.1200, source="check_in", precision="precise", accuracy_meters=8.0, place_name="School", note="Arrived safely", timestamp=t0 + timedelta(minutes=35)),
+        Location(
+            id="5",
+            device_id="dev-1",
+            latitude=51.5200,
+            longitude=-0.1200,
+            source="check_in",
+            precision="precise",
+            accuracy_meters=8.0,
+            place_name="School",
+            note="Arrived safely",
+            timestamp=t0 + timedelta(minutes=35),
+        ),
         # GeoIP point (excluded by default)
-        Location(id="6", device_id="dev-1", latitude=51.6000, longitude=-0.2000, source="geoip", precision="ip", timestamp=t0 + timedelta(minutes=40)),
+        Location(
+            id="6",
+            device_id="dev-1",
+            latitude=51.6000,
+            longitude=-0.2000,
+            source="geoip",
+            precision="ip",
+            timestamp=t0 + timedelta(minutes=40),
+        ),
     ]
 
     all_hist = build_device_location_history(device, rows, places, person_name="Sam", precision_filter="all")

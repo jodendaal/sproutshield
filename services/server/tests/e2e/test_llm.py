@@ -599,7 +599,10 @@ def test_device_triage_retries_transient_502_and_succeeds(client, monkeypatch):
             "choices": [
                 {
                     "message": {
-                        "content": '{"should_alert": false, "category": "other", "severity": "low", "confidence": 0.1, "parent_summary": "Harmless."}'
+                        "content": (
+                            '{"should_alert": false, "category": "other", "severity": "low",'
+                            ' "confidence": 0.1, "parent_summary": "Harmless."}'
+                        )
                     }
                 }
             ]
@@ -661,18 +664,30 @@ def test_device_triage_circuit_breaker_trips_on_repeated_502(client, monkeypatch
 
         with patch("httpx.AsyncClient", return_value=mock_client):
             # 1st failure
-            r1 = client.post(triage_path, json={"text": "msg 1", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            r1 = client.post(
+                triage_path,
+                json={"text": "msg 1", "source": "discord"},
+                headers=key.auth_headers("POST", triage_path, device_token),
+            )
             assert r1.status_code == 503
             assert "Retry-After" in r1.headers
 
             # 2nd failure trips the breaker
-            r2 = client.post(triage_path, json={"text": "msg 2", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            r2 = client.post(
+                triage_path,
+                json={"text": "msg 2", "source": "discord"},
+                headers=key.auth_headers("POST", triage_path, device_token),
+            )
             assert r2.status_code == 503
             assert r2.headers.get("Retry-After") == "30"
             assert mock_client.__aenter__.return_value.post.call_count == 2
 
             # 3rd call fast-fails without hitting upstream
-            r3 = client.post(triage_path, json={"text": "msg 3", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            r3 = client.post(
+                triage_path,
+                json={"text": "msg 3", "source": "discord"},
+                headers=key.auth_headers("POST", triage_path, device_token),
+            )
             assert r3.status_code == 503
             assert "Retry-After" in r3.headers
             assert mock_client.__aenter__.return_value.post.call_count == 2
