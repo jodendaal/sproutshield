@@ -154,6 +154,7 @@ def list_family_usage(
         query = query.filter(
             or_(
                 AppUsage.process_name.ilike(like),
+                AppUsage.display_name.ilike(like),
                 AppUsage.window_title.ilike(like),
                 Device.name.ilike(like),
             )
@@ -177,6 +178,7 @@ def list_family_usage(
                 "device_id": r.device_id,
                 "device_name": r.device.name if r.device else "Unknown",
                 "process_name": r.process_name,
+                "display_name": r.display_name,
                 "window_title": r.window_title,
                 "started_at": r.started_at.isoformat() if r.started_at else None,
                 "duration_seconds": r.duration_seconds,
@@ -236,7 +238,12 @@ def list_family_usage_apps(
     if to_date:
         base = base.filter(AppUsage.started_at <= to_date)
     if q:
-        base = base.filter(AppUsage.process_name.ilike(f"%{q}%"))
+        base = base.filter(
+            or_(
+                AppUsage.process_name.ilike(f"%{q}%"),
+                AppUsage.display_name.ilike(f"%{q}%"),
+            )
+        )
 
     total = int(base.with_entities(func.count(func.distinct(AppUsage.process_name))).scalar() or 0)
 
@@ -244,6 +251,7 @@ def list_family_usage_apps(
         base.group_by(AppUsage.process_name)
         .with_entities(
             AppUsage.process_name,
+            func.max(AppUsage.display_name).label("display_name"),
             func.coalesce(func.sum(AppUsage.duration_seconds), 0).label("total_seconds"),
             func.count(AppUsage.id).label("sessions"),
         )
@@ -262,6 +270,7 @@ def list_family_usage_apps(
         "items": [
             {
                 "process_name": r.process_name,
+                "display_name": r.display_name,
                 "total_seconds": int(r.total_seconds),
                 "sessions": int(r.sessions),
             }

@@ -179,7 +179,10 @@ export const api = {
     const params = new URLSearchParams();
     if (fromDate) params.set("from_date", fromDate);
     if (toDate) params.set("to_date", toDate);
-    return fetchJson(`/api/v1/devices/${id}/usage/parent?${params.toString()}`);
+    const qs = params.toString();
+    return fetchJson(`/api/v1/devices/${id}/usage/parent${qs ? `?${qs}` : ""}`) as Promise<
+      UsageAppAggregate[]
+    >;
   },
   assignDeviceChild: (id: string, childUserId: string | null) =>
     fetchJson(`/api/v1/devices/${id}/child`, {
@@ -638,6 +641,7 @@ export interface UsageEntry {
   device_id: string;
   device_name: string;
   process_name: string;
+  display_name?: string | null;
   window_title: string | null;
   started_at: string;
   duration_seconds: number;
@@ -646,6 +650,7 @@ export interface UsageEntry {
 
 export interface UsageAppAggregate {
   process_name: string;
+  display_name?: string | null;
   total_seconds: number;
   sessions: number;
 }

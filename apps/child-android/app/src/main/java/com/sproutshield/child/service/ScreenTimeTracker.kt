@@ -253,6 +253,10 @@ class ScreenTimeTracker(context: Context) {
         val event = UsageEvents.Event()
         val activeStarts = mutableMapOf<String, Long>()
         val entries = mutableListOf<AppUsageEntryDto>()
+        val pm = appContext.packageManager
+        val displayNameCache = mutableMapOf<String, String>()
+        fun displayNameFor(pkg: String): String =
+            displayNameCache.getOrPut(pkg) { resolveAppDisplayName(pm, pkg) }
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
@@ -271,6 +275,7 @@ class ScreenTimeTracker(context: Context) {
                         entries.add(
                             AppUsageEntryDto(
                                 processName = pkg,
+                                displayName = displayNameFor(pkg),
                                 windowTitle = null,
                                 startedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(startedMs)),
                                 durationSeconds = durationSec
@@ -288,6 +293,7 @@ class ScreenTimeTracker(context: Context) {
                 entries.add(
                     AppUsageEntryDto(
                         processName = pkg,
+                        displayName = displayNameFor(pkg),
                         windowTitle = null,
                         startedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(startedMs)),
                         durationSeconds = durationSec

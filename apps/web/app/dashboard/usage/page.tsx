@@ -62,7 +62,7 @@ function BlockButton({ data, deviceId, blocking, blockApp }: BlockButtonProps) {
       style={{ padding: "0.25rem 0.5rem", fontSize: "0.8rem" }}
       disabled={disabled}
       onClick={() => blockApp(processName)}
-      title={deviceId === "all" ? "Select a device to block" : `Block ${getAppDisplayName(processName)}`}
+      title={deviceId === "all" ? "Select a device to block" : `Block ${data?.display_name?.trim() || getAppDisplayName(processName)}`}
     >
       <Ban size={12} />
       {blocking === processName ? "…" : "Block"}
@@ -309,7 +309,8 @@ export default function UsagePage() {
         field: "process_name",
         flex: 1,
         minWidth: 160,
-        valueFormatter: (p) => (p.value ? getAppDisplayName(String(p.value)) : ""),
+        valueFormatter: (p) =>
+          p.data?.display_name?.trim() || (p.value ? getAppDisplayName(String(p.value)) : ""),
       },
       {
         headerName: "Category",
@@ -930,7 +931,7 @@ export default function UsagePage() {
                     return (
                       <li key={entry.process_name} style={{ gap: "0.75rem" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontWeight: 600 }}>{getAppDisplayName(entry.process_name)}</div>
+                          <div style={{ fontWeight: 600 }}>{entry.display_name?.trim() || getAppDisplayName(entry.process_name)}</div>
                           <div style={{ fontSize: "0.82rem", color: "var(--muted)", marginTop: "0.15rem" }}>
                             {getAppCategory(entry.process_name)} · {formatDuration(entry.total_seconds)} ({share}%) · {entry.sessions} session{entry.sessions === 1 ? "" : "s"}
                           </div>
@@ -941,7 +942,7 @@ export default function UsagePage() {
                           disabled={disabled}
                           onClick={() => blockApp(entry.process_name)}
                           style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
-                          title={singleSelectedDeviceId === "all" ? "Select a single device to block" : `Block ${getAppDisplayName(entry.process_name)}`}
+                          title={singleSelectedDeviceId === "all" ? "Select a single device to block" : `Block ${entry.display_name?.trim() || getAppDisplayName(entry.process_name)}`}
                         >
                           <Ban size={12} />
                           {blocking === entry.process_name ? "…" : "Block"}

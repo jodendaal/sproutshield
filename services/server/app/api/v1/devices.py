@@ -1229,9 +1229,11 @@ def ingest_app_usage(
     from app.db.models import AppUsage
 
     for entry in payload.entries:
+        display_name = entry.display_name.strip() if entry.display_name else None
         usage = AppUsage(
             device_id=device.id,
             process_name=entry.process_name,
+            display_name=display_name or None,
             window_title=entry.window_title,
             started_at=entry.started_at,
             duration_seconds=entry.duration_seconds,
@@ -1268,6 +1270,7 @@ def get_app_usage(
         .order_by(func.sum(AppUsage.duration_seconds).desc())
         .with_entities(
             AppUsage.process_name,
+            func.max(AppUsage.display_name).label("display_name"),
             func.coalesce(func.sum(AppUsage.duration_seconds), 0).label("total_seconds"),
             func.count(AppUsage.id).label("sessions"),
         )
@@ -1275,7 +1278,12 @@ def get_app_usage(
     )
 
     return [
-        AppUsageAggregate(process_name=r.process_name, total_seconds=int(r.total_seconds), sessions=int(r.sessions))
+        AppUsageAggregate(
+            process_name=r.process_name,
+            display_name=r.display_name,
+            total_seconds=int(r.total_seconds),
+            sessions=int(r.sessions),
+        )
         for r in rows
     ]
 
@@ -1314,6 +1322,7 @@ def get_app_usage_as_parent(
         .order_by(func.sum(AppUsage.duration_seconds).desc())
         .with_entities(
             AppUsage.process_name,
+            func.max(AppUsage.display_name).label("display_name"),
             func.coalesce(func.sum(AppUsage.duration_seconds), 0).label("total_seconds"),
             func.count(AppUsage.id).label("sessions"),
         )
@@ -1321,7 +1330,12 @@ def get_app_usage_as_parent(
     )
 
     return [
-        AppUsageAggregate(process_name=r.process_name, total_seconds=int(r.total_seconds), sessions=int(r.sessions))
+        AppUsageAggregate(
+            process_name=r.process_name,
+            display_name=r.display_name,
+            total_seconds=int(r.total_seconds),
+            sessions=int(r.sessions),
+        )
         for r in rows
     ]
 

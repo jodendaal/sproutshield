@@ -417,6 +417,7 @@ class AlertOut(BaseModel):
 
 class AppUsageEntry(BaseModel):
     process_name: str = Field(..., min_length=1)
+    display_name: str | None = Field(None, max_length=255)
     window_title: str | None = None
     started_at: datetime
     duration_seconds: int = Field(..., ge=0)
@@ -428,6 +429,7 @@ class AppUsagePayload(BaseModel):
 
 class AppUsageAggregate(BaseModel):
     process_name: str
+    display_name: str | None = None
     total_seconds: int
     sessions: int
 
@@ -449,6 +451,7 @@ class UsageEntryOut(BaseModel):
     device_id: str
     device_name: str
     process_name: str
+    display_name: str | None = None
     window_title: str | None = None
     started_at: datetime
     duration_seconds: int
@@ -462,6 +465,7 @@ class UsageEntriesResponse(BaseModel):
 
 class UsageAppAggregate(BaseModel):
     process_name: str
+    display_name: str | None = None
     total_seconds: int
     sessions: int
 

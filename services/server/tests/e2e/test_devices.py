@@ -199,3 +199,52 @@ def test_get_device_usage_daily_parent_returns_same_data(client):
     assert device_daily == parent_daily
     assert len(device_daily) == 1
     assert device_daily[0]["total_seconds"] == 1200
+
+
+def test_app_usage_display_name_ingested_and_returned(client):
+    parent_headers = _auth_header(client)
+    family_id = _create_family(client, parent_headers)
+    pair, key = _pair_device(client, parent_headers, family_id, "Kid phone", platform="android")
+    device_id = pair["device_id"]
+    usage_path = f"/api/v1/devices/{device_id}/usage"
+
+    res = client.post(
+        usage_path,
+        json={
+            "entries": [
+                {
+                    "process_name": "com.example.funapp",
+                    "display_name": "Fun App",
+                    "started_at": "2026-12-08T10:00:00Z",
+                    "duration_seconds": 300,
+                },
+                {
+                    "process_name": "com.example.legacy",
+                    "started_at": "2026-12-08T10:10:00Z",
+                    "duration_seconds": 120,
+                },
+            ]
+        },
+        headers=key.auth_headers("POST", usage_path, pair["access_token"]),
+    )
+    assert res.status_code == 201
+
+    parent_usage = client.get(
+        f"/api/v1/devices/{device_id}/usage/parent",
+        headers=parent_headers,
+    )
+    assert parent_usage.status_code == 200
+    items = {item["process_name"]: item for item in parent_usage.json()}
+    assert items["com.example.funapp"]["display_name"] == "Fun App"
+    assert items["com.example.funapp"]["total_seconds"] == 300
+    assert items["com.example.legacy"]["display_name"] is None
+    assert items["com.example.legacy"]["total_seconds"] == 120
+
+    family_apps = client.get(
+        f"/api/v1/families/{family_id}/usage/apps?device_id={device_id}&q=Fun",
+        headers=parent_headers,
+    )
+    assert family_apps.status_code == 200
+    assert len(family_apps.json()["items"]) == 1
+    assert family_apps.json()["items"][0]["process_name"] == "com.example.funapp"
+    assert family_apps.json()["items"][0]["display_name"] == "Fun App"
