@@ -190,6 +190,7 @@ data class CheckInRequest(
 
 data class AppUsageEntryDto(
     @SerializedName("process_name") val processName: String,
+    @SerializedName("display_name") val displayName: String? = null,
     @SerializedName("window_title") val windowTitle: String? = null,
     @SerializedName("started_at") val startedAt: String,
     @SerializedName("duration_seconds") val durationSeconds: Int

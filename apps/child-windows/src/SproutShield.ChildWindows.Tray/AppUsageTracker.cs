@@ -27,7 +27,9 @@ public sealed class AppUsageTracker : IDisposable
     private static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(5);
 
     private string _currentProcessName = string.Empty;
+    private string? _currentDisplayName;
     private string? _currentWindowTitle;
+    private readonly Dictionary<string, string?> _displayNameCache = new(StringComparer.OrdinalIgnoreCase);
     private DateTime _currentSessionStart;
     private double _currentSessionDurationSeconds;
     private DateTime _lastSample;
@@ -146,7 +148,7 @@ public sealed class AppUsageTracker : IDisposable
             if (sampleDuration < 0 || sampleDuration > 60)
                 sampleDuration = 0;
 
-            var (processName, windowTitle) = GetForegroundProcessInfo();
+            var (processName, displayName, windowTitle) = GetForegroundProcessInfo();
             if (string.IsNullOrWhiteSpace(processName))
                 return;
 
@@ -174,6 +176,7 @@ public sealed class AppUsageTracker : IDisposable
             FinalizeCurrentSession();
 
             _currentProcessName = processName;
+            _currentDisplayName = displayName;
             _currentWindowTitle = windowTitle;
             _currentSessionStart = now;
             _currentSessionDurationSeconds = 0;
@@ -209,6 +212,7 @@ public sealed class AppUsageTracker : IDisposable
                 _pending.Add(new AppUsageEntry
                 {
                     ProcessName = _currentProcessName,
+                    DisplayName = _currentDisplayName,
                     WindowTitle = _currentWindowTitle,
                     StartedAt = _currentSessionStart,
                     DurationSeconds = roundedSeconds,
@@ -217,6 +221,7 @@ public sealed class AppUsageTracker : IDisposable
         }
 
         _currentProcessName = string.Empty;
+        _currentDisplayName = null;
         _currentWindowTitle = null;
         _currentSessionDurationSeconds = 0;
     }
@@ -246,6 +251,7 @@ public sealed class AppUsageTracker : IDisposable
                 batch.Add(new AppUsageEntry
                 {
                     ProcessName = _currentProcessName,
+                    DisplayName = _currentDisplayName,
                     WindowTitle = _currentWindowTitle,
                     StartedAt = _currentSessionStart,
                     DurationSeconds = wholeSeconds,
@@ -282,27 +288,52 @@ public sealed class AppUsageTracker : IDisposable
         }
     }
 
-    private static (string ProcessName, string? WindowTitle) GetForegroundProcessInfo()
+    private (string ProcessName, string? DisplayName, string? WindowTitle) GetForegroundProcessInfo()
     {
         var hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero)
-            return (string.Empty, null);
+            return (string.Empty, null, null);
 
         _ = GetWindowThreadProcessId(hwnd, out var processId);
         if (processId == 0)
-            return (string.Empty, null);
+            return (string.Empty, null, null);
 
         try
         {
             using var process = Process.GetProcessById((int)processId);
+            var processName = process.ProcessName;
             var title = new StringBuilder(256);
             _ = GetWindowText(hwnd, title, title.Capacity);
-            return (process.ProcessName, title.ToString());
+            var displayName = GetCachedProcessDisplayName(process, processName);
+            return (processName, displayName, title.ToString());
         }
         catch
         {
-            return (string.Empty, null);
+            return (string.Empty, null, null);
         }
+    }
+
+    private string? GetCachedProcessDisplayName(Process process, string processName)
+    {
+        if (_displayNameCache.TryGetValue(processName, out var cached))
+            return cached;
+
+        string? resolved = null;
+        try
+        {
+            var fileInfo = process.MainModule?.FileVersionInfo;
+            if (!string.IsNullOrWhiteSpace(fileInfo?.FileDescription))
+                resolved = fileInfo.FileDescription.Trim();
+            else if (!string.IsNullOrWhiteSpace(fileInfo?.ProductName))
+                resolved = fileInfo.ProductName.Trim();
+        }
+        catch
+        {
+            // MainModule access can be restricted for elevated processes; leave null.
+        }
+
+        _displayNameCache[processName] = resolved;
+        return resolved;
     }
 
     private static TimeSpan GetIdleDuration()

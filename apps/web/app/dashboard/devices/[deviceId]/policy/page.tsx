@@ -26,6 +26,7 @@ import {
   ScreenTimeSettings,
   SharedWebRule,
   TrainingFeedbackStats,
+  UsageAppAggregate,
   WebFilteringSettings,
 } from "@/lib/api";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
@@ -33,6 +34,7 @@ import CategoryRiskEditor from "@/components/CategoryRiskEditor";
 import ScreenTimeEditor, { defaultScreenTime } from "@/components/ScreenTimeEditor";
 import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
 import WebSafetyEditor from "@/components/WebSafetyEditor";
+import { getAppDisplayName, isLikelySystemProcess } from "@/lib/apps";
 import { formatPlatform } from "@/lib/format";
 import {
   defaultWebFiltering,
@@ -114,7 +116,7 @@ export default function PolicyPage() {
 
   const [packageName, setPackageName] = useState("");
   const [overrideHost, setOverrideHost] = useState("");
-  const [recentApps, setRecentApps] = useState<string[]>([]);
+  const [knownApps, setKnownApps] = useState<UsageAppAggregate[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -191,18 +193,10 @@ export default function PolicyPage() {
           }
 
           try {
-            const today = new Date();
-            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-            const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
-            const usage = await api.listUsageApps(fId, {
-              device_id: deviceId,
-              from_date: start.toISOString(),
-              to_date: end.toISOString(),
-              limit: 50,
-            });
-            setRecentApps(usage.items.map((u) => u.process_name));
+            const usage = await api.getDeviceUsage(deviceId);
+            setKnownApps(usage.filter((u) => !isLikelySystemProcess(u.process_name)));
           } catch {
-            setRecentApps([]);
+            setKnownApps([]);
           }
         }
       } catch (err: any) {
@@ -355,7 +349,25 @@ export default function PolicyPage() {
     }
   }
 
-  const suggestionApps = recentApps.filter((app) => !rules.some((r) => r.target === app)).slice(0, 5);
+  const knownAppEntries = useMemo(
+    () =>
+      knownApps.map((app) => ({
+        ...app,
+        label: app.display_name?.trim() || getAppDisplayName(app.process_name),
+      })),
+    [knownApps]
+  );
+  const availableKnownApps = knownAppEntries.filter(
+    (app) => !rules.some((r) => r.type === "app" && (r.target || "").toLowerCase() === app.process_name.toLowerCase())
+  );
+  const trimmedAppQuery = packageName.trim().toLowerCase();
+  const filteredKnownApps = trimmedAppQuery
+    ? availableKnownApps.filter(
+        (app) =>
+          app.label.toLowerCase().includes(trimmedAppQuery) ||
+          app.process_name.toLowerCase().includes(trimmedAppQuery)
+      )
+    : availableKnownApps;
   const appRulesList = rules.filter((r) => r.type === "app");
   const deviceWebRules: SharedWebRule[] = useMemo(
     () =>
@@ -726,7 +738,7 @@ export default function PolicyPage() {
         <ScreenTimeEditor
           deviceName={deviceName}
           screenTime={screenTime}
-          recentApps={recentApps}
+          recentApps={knownApps.map((a) => a.process_name)}
           pausingInternet={pausingInternet}
           onQuickPause={handleQuickPause}
           onChange={(next) => {
@@ -753,24 +765,67 @@ export default function PolicyPage() {
           >
             <input
               type="text"
-              list="recent-apps"
-              placeholder="Pick a recent app or type e.g. Discord, Roblox"
+              placeholder="Search apps seen on this device or type e.g. Discord, com.roblox.client"
               value={packageName}
               onChange={(e) => setPackageName(e.target.value)}
               style={{ flex: 1, minWidth: 220 }}
             />
-            <datalist id="recent-apps">
-              {suggestionApps.map((app) => (
-                <option key={app} value={app} />
-              ))}
-            </datalist>
             <button type="submit">
               <Shield size={16} />
               Block app
             </button>
           </form>
+
+          {filteredKnownApps.length > 0 && (
+            <div
+              className="card"
+              style={{
+                maxHeight: 220,
+                overflowY: "auto",
+                padding: "0.5rem",
+                marginBottom: "0.75rem",
+                background: "var(--bg)",
+              }}
+            >
+              {filteredKnownApps.slice(0, 30).map((app) => (
+                <button
+                  key={app.process_name}
+                  type="button"
+                  onClick={() => addAppBlock(app.process_name)}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "0.4rem 0.55rem",
+                    marginBottom: "0.25rem",
+                    borderRadius: "0.375rem",
+                    border: "1px solid var(--border)",
+                    background: "transparent",
+                    cursor: "pointer",
+                  }}
+                >
+                  <span>
+                    <strong>{app.label}</strong>
+                    {app.process_name.toLowerCase() !== app.label.toLowerCase() && (
+                      <span style={{ color: "var(--muted)", fontSize: "0.8rem", marginLeft: "0.35rem" }}>
+                        ({app.process_name})
+                      </span>
+                    )}
+                  </span>
+                  <span className="badge" style={{ fontSize: "0.75rem" }}>
+                    Block
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <p style={{ color: "var(--muted)", fontSize: "0.78rem", marginTop: 0, marginBottom: "0.9rem" }}>
-            Tip: Recently used apps from this device appear as suggestions while typing.
+            {knownApps.length > 0
+              ? "Tip: Pick from apps seen in this device's usage activity, or type any package/executable name and press Block app."
+              : "Tip: Apps will appear here automatically once used on this device, or type any package/executable name and press Block app."}
           </p>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: "1rem", alignItems: "center" }}>
@@ -794,7 +849,18 @@ export default function PolicyPage() {
           ) : (
             <ul className="list">
               {appRulesList.map((rule, idx) => {
-                const display = formatFriendlyAppTarget(rule.target);
+                const knownApp = knownAppEntries.find(
+                  (a) => a.process_name.toLowerCase() === (rule.target || "").toLowerCase()
+                );
+                const display = knownApp
+                  ? {
+                      label: knownApp.label,
+                      technical:
+                        knownApp.process_name.toLowerCase() !== knownApp.label.toLowerCase()
+                          ? knownApp.process_name
+                          : undefined,
+                    }
+                  : formatFriendlyAppTarget(rule.target);
                 return (
                   <li key={`app-${rule.target}-${idx}`}>
                     <span>
