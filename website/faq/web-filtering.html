@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How does website &amp; search protection work? — SproutShield FAQ</title>
+  <meta name="description" content="Filter web content per device or with shared policy profiles, and tune per-category risk sensitivity.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Web filtering</nav>
+        <h1>How does website &amp; search protection work?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open a device's <strong>Safety Rules → Web Safety</strong> tab to enable <strong>Website &amp; Search Protection</strong>, pick a ready-made preset or content categories, add custom blocked/allowed domains, or link the device to a <strong>Shared Web Profile</strong>.</p></div>
+
+        <h2>Turning filtering on</h2>
+        <ol>
+          <li>Open <strong>Devices</strong> and click a device to open its <strong>Safety Rules</strong> page (the <strong>Web Safety</strong> tab opens by default).</li>
+          <li>Start from a ready-made setup — <strong>Strict Child</strong>, <strong>Balanced Teen</strong>, <strong>Scam &amp; Phishing Shield</strong>, or <strong>Filter Off</strong> — or toggle <strong>Enable website protection</strong> manually.</li>
+          <li>Select <strong>Blocked categories</strong> (Adult, Malware &amp; Phishing, Gambling, Social Media, Gaming, Video Streaming, AI Companions) and add any specific websites under <strong>Blocked &amp; allowed websites</strong>.</li>
+          <li>To share rules across several devices, pick a profile from <strong>Share these rules with other devices</strong> at the top (or click <strong>+ New profile</strong>). You can still tick <em>Customize web filtering settings for this device only</em> for exceptions.</li>
+        </ol>
+        <figure>
+          <img src="../docs/img/device-policy.png" width="2560" height="1600" loading="lazy" alt="A device's Safety Rules Web Safety tab showing ready-made presets, blocked categories, and custom website rules.">
+          <figcaption>Safety Rules → Web Safety: ready-made setups, blocked categories, and custom domain rules.</figcaption>
+        </figure>
+
+        <h2>How blocking &amp; SafeSearch work</h2>
+        <ul>
+          <li><strong>Protective DNS:</strong> under <strong>Advanced Network &amp; SafeSearch Settings</strong>, choose Cloudflare Family, Cloudflare Security, or encrypted custom-only filtering, plus <strong>SafeSearch</strong>, <strong>YouTube Restricted Mode</strong>, and <strong>DoH bypass protection</strong>.</li>
+          <li><strong>On home Wi‑Fi and away:</strong> filtering runs on the device's own DNS path (VPN DNS on Android, local DNS proxy + NRPT on Windows), so protection stays active on mobile data and public Wi‑Fi too.</li>
+          <li><strong>Alerts:</strong> blocked attempts can be reported to the <a href="alerts.html">Alerts</a> page.</li>
+        </ul>
+        <p class="note">On Android, if a device's system <em>Private DNS</em> setting overrides SproutShield's local filter, the <strong>Devices</strong> page flags a <strong>Private DNS conflict</strong> badge so you know to switch Private DNS to Automatic or Off.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="app-blocking.html">App blocking</a> · <a href="privacy-data.html">Privacy &amp; data</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

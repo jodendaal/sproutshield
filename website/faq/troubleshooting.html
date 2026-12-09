@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My device isn't reporting — what should I check? — SproutShield FAQ</title>
+  <meta name="description" content="A checklist for offline devices, missing alerts, failed pairing and Windows agent problems.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Troubleshooting</nav>
+        <h1>My device isn't reporting — what should I check?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> work down the checklist below in order. Nine times out of ten it's the accessibility service, battery optimisation, Private DNS, or an expired pairing code.</p></div>
+
+        <h2>Device shows offline</h2>
+        <ol>
+          <li><strong>Is the app running?</strong> Android: open the app once — the agent works in the background but needs to be alive after a reboot (it restarts itself; check battery settings if not).</li>
+          <li><strong>Network:</strong> the device needs internet to check in. Wi‑Fi off / mobile data off = offline in the portal.</li>
+          <li><strong>Server reachable:</strong> the app talks to your SproutShield server URL. If you moved the server, re-pair or update the URL in the app's settings.</li>
+        </ol>
+
+        <h2>Pairing failed</h2>
+        <ul>
+          <li>Pairing codes are <strong>single-use and expire</strong> after a few minutes. In the parent portal, open <strong>Devices → Quick pair code</strong> (or <strong>⋯ → Re-pair device</strong> for an existing device) to generate a fresh 8-character code, then enter it on the device.</li>
+          <li>Check the server URL in the app matches your SproutShield portal instance.</li>
+        </ul>
+
+        <h2>Android: blocking, web filtering, or scanning not working</h2>
+        <ul>
+          <li><strong>Accessibility off badge:</strong> Settings → Accessibility → SproutShield → On. This is required for app blocking and screen-text scanning.</li>
+          <li><strong>Private DNS conflict badge:</strong> Android Settings → Network &amp; internet → Private DNS → set to <em>Automatic</em> or <em>Off</em> so SproutShield's local protective DNS is not bypassed.</li>
+          <li><strong>Notification access:</strong> required for scanning incoming message notifications.</li>
+          <li><strong>Battery optimisation:</strong> set SproutShield to "Unrestricted" / "Don't optimise", or Android will kill background scanning to save power.</li>
+          <li><strong>Location:</strong> "Allow all the time" + background location for geofencing.</li>
+        </ul>
+
+        <h2>Windows: agent not reporting</h2>
+        <ul>
+          <li>Check the SproutShield service is running (Services → SproutShield, or the tray icon).</li>
+          <li>Reinstalling the agent re-registers the service; your pairing survives a reinstall.</li>
+        </ul>
+
+        <h2>No alerts arriving</h2>
+        <ul>
+          <li>Check the device's <a href="scam-shield.html">scam shield</a> settings: sensitivity may be set to "fewer false alarms", or scanning paused (locked / low battery).</li>
+          <li>"Hide harmless alerts" may be filtering what you expect to see.</li>
+          <li>Push notifications: confirm browser/site permission is granted for notifications.</li>
+        </ul>
+
+        <h2>Still stuck?</h2>
+        <p>Open an issue on <a href="https://github.com/sproutshield/sproutshield/issues">GitHub</a> with the agent log (Settings → About → Copy log in the app) and what you expected to happen. The <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">real-device test guide</a> covers a full end-to-end setup you can diff against.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="devices.html">Devices &amp; pairing</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="getting-started.html">Getting started</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I review, dismiss or act on alerts? — SproutShield FAQ</title>
+  <meta name="description" content="The Alerts page: filters, alert detail with evidence, acknowledge and dismiss, and push notifications.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Alerts</nav>
+        <h1>How do I review, dismiss or act on alerts?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> the <strong>Alerts</strong> page lists every safety event, grouped to avoid noise. Open any alert for <strong>Parent guidance</strong> and technical details, then click <strong>Mark as reviewed</strong> or <strong>Block app</strong>. Enable <strong>Instant Push Alerts</strong> right at the top of the Alerts page.</p></div>
+
+        <h2>Alert types</h2>
+        <ul>
+          <li><strong>Scam &amp; risk warnings</strong> — flagged screen text or notifications from <a href="scam-shield.html">Scam &amp; Risk Shield</a>.</li>
+          <li><strong>Geofence events</strong> — a device entered or left a saved place.</li>
+          <li><strong>Blocked content</strong> — a website or app blocked by filtering rules.</li>
+          <li><strong>Check-ins</strong> — voluntary arrival notes sent from a child's device.</li>
+        </ul>
+
+        <h2>Reviewing an alert</h2>
+        <ol>
+          <li>Open <strong>Alerts</strong> from the portal navigation. Switch between <strong>Needs review</strong> and <strong>All alerts</strong>, or filter by severity, device, confidence, or date range.</li>
+          <li>Click an alert row to open the <strong>Alert details</strong> drawer: you'll see the device, person, app, occurrences, calm <strong>Parent guidance</strong> (on scam and content-risk alerts), and optional <strong>Technical details</strong>.</li>
+          <li>Click <strong>Mark as reviewed</strong> to clear it from the queue (or <strong>Block app</strong> to block that app right away). You can also use checkboxes with <strong>Mark selected reviewed</strong>, <strong>Mark all reviewed</strong>, or <strong>Delete</strong>.</li>
+        </ol>
+        <figure>
+          <video controls autoplay loop muted playsinline preload="metadata" poster="../docs/img/alerts.png">
+            <source src="../video/scenario-alerts-review.mp4" type="video/mp4">
+            Your browser cannot play the video. <a href="../video/scenario-alerts-review.mp4">Download the clip</a> instead.
+          </video>
+          <figcaption>Scenario: opening an alert, reading Parent guidance, and marking it as reviewed.</figcaption>
+        </figure>
+        <figure>
+          <img src="../docs/img/alert-detail.png" width="2560" height="1600" loading="lazy" alt="The Alerts page with the Alert details drawer open showing severity, device, Mark as reviewed, Block app, and Parent guidance.">
+          <figcaption>Alert details drawer: calm parent guidance and one-click actions.</figcaption>
+        </figure>
+
+        <h2>Instant Push Alerts</h2>
+        <p>At the top of the <strong>Alerts</strong> page, use the <strong>Instant Push Alerts</strong> card to choose which events notify your browser or phone (e.g. <em>All alerts &amp; check-ins</em> or high-severity only) and click <strong>Enable Push Alerts</strong>.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="geofencing.html">Geofence alerts</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="web-filtering.html">Web filtering</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>

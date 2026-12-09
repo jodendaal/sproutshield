@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I block apps on my child's device? — SproutShield FAQ</title>
+  <meta name="description" content="Block or allow apps per device from the Safety rules page, with a scenario clip of the blocking flow.">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home</a>
+        <a href="../docs/">Docs</a>
+        <a href="./" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › App blocking</nav>
+        <h1>How do I block apps on my child's device?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> open the device's <strong>Safety Rules</strong> page, switch to the <strong>Apps</strong> tab, pick a <strong>Quick block</strong> preset or type any app name, then click <strong>Save changes</strong>. App blocking works on both Android and Windows.</p></div>
+
+        <h2>Blocking an app, step by step</h2>
+        <ol>
+          <li>Open <strong>Devices</strong> and click the device name (or <strong>⋯ → Rules &amp; policy</strong>).</li>
+          <li>Select the <strong>Apps</strong> tab under <strong>Safety Rules</strong>.</li>
+          <li>Click a <strong>Quick block</strong> button (such as Discord, YouTube, TikTok, or Roblox), or start typing to pick from recently used apps on that device, then click <strong>Block app</strong>.</li>
+          <li>Click <strong>Save changes</strong> at the bottom — or remove a rule anytime with <strong>Remove</strong> and save again.</li>
+        </ol>
+        <figure>
+          <video controls autoplay loop muted playsinline preload="metadata" poster="../docs/img/device-policy-apps.png">
+            <source src="../video/scenario-app-blocking.mp4" type="video/mp4">
+            Your browser cannot play the video. <a href="../video/scenario-app-blocking.mp4">Download the clip</a> instead.
+          </video>
+          <figcaption>Scenario: blocking TikTok from Safety Rules → Apps and saving changes.</figcaption>
+        </figure>
+
+        <h2>Quick blocking from Usage &amp; Alerts</h2>
+        <p>You can also block an app in one click from <strong>Screen Time → All apps</strong> (when filtered to a single device) or directly inside an <strong>Alert details</strong> drawer using the <strong>Block app</strong> button.</p>
+
+        <h2>What the child sees &amp; requirements</h2>
+        <ul>
+          <li><strong>Android:</strong> when a blocked app is opened, the Android agent intercepts it and shows a calm "blocked" screen instead of launching the app (requires <strong>Accessibility</strong> permission in Settings → Accessibility → SproutShield).</li>
+          <li><strong>Windows:</strong> the background service closes blocked desktop apps and logs an alert.</li>
+          <li><strong>Schedules:</strong> if you only want to block an app during school or bedtime rather than all day, use <a href="screen-time.html">Screen Time routines</a>.</li>
+        </ul>
+        <figure>
+          <img src="../docs/img/device-policy-apps.png" width="2560" height="1600" loading="lazy" alt="A device's Safety Rules Apps tab showing quick-block presets and currently blocked apps.">
+          <figcaption>Safety Rules → Apps: quick-block presets, recent-app suggestions, and blocked apps.</figcaption>
+        </figure>
+
+        <p class="related"><strong>Related:</strong> <a href="web-filtering.html">Website &amp; search protection</a> · <a href="scam-shield.html">Scam &amp; Risk Shield</a> · <a href="devices.html">Devices &amp; pairing</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        <strong>SproutShield</strong> is an open-source project by
+        <a href="https://github.com/jodendaal">jodendaal</a> and contributors.
+        Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">MIT License</a>.
+      </p>
+      <p>
+        <a href="https://github.com/sproutshield/sproutshield">GitHub</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/releases">Releases</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/issues">Issues</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy</a> ·
+        <a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code Signing</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
