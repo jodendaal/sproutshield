@@ -90,6 +90,7 @@ public partial class UsageWindow : Window
     private int _locDayOffset;
     private bool _webViewInitialized;
     private bool _webViewUnavailable;
+    private Task? _webViewInitTask;
     private bool _suppressLocFilterChange;
     private LocationHistoryResponse? _lastLocationHistory;
     private long _playbackMinMs;
@@ -104,6 +105,15 @@ public partial class UsageWindow : Window
         _apiClient = apiClient;
         _credentialStore = credentialStore;
         InitializeComponent();
+        var webViewDataDir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SproutShield",
+            "WebView2");
+        Directory.CreateDirectory(webViewDataDir);
+        LocationWebView.CreationProperties = new Microsoft.Web.WebView2.Wpf.CoreWebView2CreationProperties
+        {
+            UserDataFolder = webViewDataDir,
+        };
         VersionRun.Text = SproutShieldApiClient.ClientVersion;
         UpdateRangeButtonStyles();
         UpdatePrimaryTabStyles();
@@ -325,29 +335,27 @@ public partial class UsageWindow : Window
         btn.BorderBrush = active ? ActiveBorder : InactiveBorder;
     }
 
-    private async Task EnsureWebViewInitializedAsync()
+    private Task EnsureWebViewInitializedAsync()
     {
-        if (_webViewInitialized || _webViewUnavailable) return;
+        if (_webViewInitialized || _webViewUnavailable) return Task.CompletedTask;
+        return _webViewInitTask ??= InitializeWebViewCoreAsync();
+    }
+
+    private async Task InitializeWebViewCoreAsync()
+    {
         try
         {
-            var userDataFolder = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "SproutShield",
-                "WebView2");
-            Directory.CreateDirectory(userDataFolder);
-
-            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
-            await LocationWebView.EnsureCoreWebView2Async(env);
+            await LocationWebView.EnsureCoreWebView2Async();
 
             var htmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "location-map.html");
             if (File.Exists(htmlPath))
             {
-                LocationWebView.Source = new Uri(htmlPath);
                 LocationWebView.NavigationCompleted += (_, _) =>
                 {
                     if (_lastLocationHistory is not null)
                         PostMapRender(_lastLocationHistory);
                 };
+                LocationWebView.CoreWebView2.Navigate(new Uri(htmlPath).AbsoluteUri);
                 _webViewInitialized = true;
             }
             else
