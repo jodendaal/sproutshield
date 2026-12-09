@@ -959,33 +959,41 @@ def ingest_alert(
         if m:
             app_name = m.group(1).rstrip(".,;:")
 
+    is_policy_block = (payload.category or "").strip().lower() in {
+        "app_blocked",
+        "web_blocked",
+        "screen_time",
+    }
+
     alert = Alert(
         family_id=device.family_id,
         device_id=device.id,
         category=payload.category,
-        severity=payload.severity,
+        severity="low" if is_policy_block else payload.severity,
         summary=payload.summary,
         app_name=app_name,
         details=payload.details,
         confidence=payload.confidence,
+        acknowledged_at=datetime.now(UTC) if is_policy_block else None,
     )
     db.add(alert)
     db.commit()
     db.refresh(alert)
 
-    background_tasks.add_task(
-        notification_service.notify_alert,
-        AlertNotification(
-            alert_id=alert.id,
-            device_id=device.id,
-            device_name=device.name,
-            category=alert.category,
-            severity=alert.severity,
-            summary=alert.summary,
-            confidence=alert.confidence,
-            family_id=device.family_id,
-        ),
-    )
+    if not is_policy_block:
+        background_tasks.add_task(
+            notification_service.notify_alert,
+            AlertNotification(
+                alert_id=alert.id,
+                device_id=device.id,
+                device_name=device.name,
+                category=alert.category,
+                severity=alert.severity,
+                summary=alert.summary,
+                confidence=alert.confidence,
+                family_id=device.family_id,
+            ),
+        )
 
     return {"id": alert.id, "received": True}
 

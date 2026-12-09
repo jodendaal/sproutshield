@@ -66,8 +66,8 @@ export default function DashboardPage() {
         from_date: todayRange.from,
         to_date: todayRange.to,
       }),
-      api.listAlerts(fId, { limit: 3, unacknowledged_only: true, sort_by: "created_at", sort_order: "desc" }),
-      api.listAlerts(fId, { severity: "high", unacknowledged_only: true, limit: 1 }),
+      api.listAlerts(fId, { limit: 3, unacknowledged_only: true, bucket: "safety", sort_by: "created_at", sort_order: "desc" }),
+      api.listAlerts(fId, { severity: "high", unacknowledged_only: true, bucket: "safety", limit: 1 }),
     ]);
     setFamily(data);
     setProfiles(loadedProfiles);

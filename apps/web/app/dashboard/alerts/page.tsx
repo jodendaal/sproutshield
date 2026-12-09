@@ -10,7 +10,11 @@ import { formatAlertSummary, getAppDisplayName } from "@/lib/apps";
 import { formatCategory, formatRelative, parseUtcDate } from "@/lib/format";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
-const GROUP_MINUTES = 15;
+const POLICY_BLOCK_CATEGORIES = new Set(["app_blocked", "web_blocked", "screen_time"]);
+
+function isPolicyBlockCategory(category: string): boolean {
+  return POLICY_BLOCK_CATEGORIES.has((category || "").trim().toLowerCase());
+}
 
 interface AlertGroup {
   id: string;
@@ -37,19 +41,16 @@ function formatConfidence(value: number | null): string {
 function groupAlerts(alerts: Alert[]): AlertGroup[] {
   if (alerts.length === 0) return [];
   const sorted = [...alerts].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
-  const groups: AlertGroup[] = [];
-  let current: AlertGroup | null = null;
+  const byKey = new Map<string, AlertGroup>();
 
   for (const alert of sorted) {
-    const alertTime = new Date(alert.created_at).getTime();
-    if (
-      !current ||
-      current.category !== alert.category ||
-      current.deviceId !== alert.device_id ||
-      current.summary !== alert.summary ||
-      alertTime - new Date(current.lastAt).getTime() > GROUP_MINUTES * 60 * 1000
-    ) {
-      current = {
+    const dt = parseUtcDate(alert.created_at);
+    const dayKey = `${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}`;
+    const key = `${alert.device_id}|${alert.category.toLowerCase()}|${alert.summary.trim().toLowerCase()}|${dayKey}`;
+    const existing = byKey.get(key);
+
+    if (!existing) {
+      byKey.set(key, {
         id: alert.id,
         category: alert.category,
         severity: alert.severity,
@@ -60,28 +61,29 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
         firstAt: alert.created_at,
         lastAt: alert.created_at,
         count: 1,
-        reviewed: Boolean(alert.acknowledged_at),
+        reviewed: Boolean(alert.acknowledged_at) || isPolicyBlockCategory(alert.category),
         llmTriaged: Boolean(alert.llm_triaged),
         localOverride: Boolean(alert.local_override),
         alerts: [alert],
-      };
-      groups.push(current);
+      });
     } else {
-      current.alerts.push(alert);
-      current.lastAt = alert.created_at;
-      current.count += 1;
-      current.reviewed = current.reviewed && Boolean(alert.acknowledged_at);
-      current.llmTriaged = current.llmTriaged || Boolean(alert.llm_triaged);
-      current.localOverride = current.localOverride || Boolean(alert.local_override);
-      if (!current.appName && alert.app_name) current.appName = alert.app_name;
+      existing.alerts.push(alert);
+      existing.lastAt = alert.created_at;
+      existing.count += 1;
+      existing.reviewed = existing.reviewed && (Boolean(alert.acknowledged_at) || isPolicyBlockCategory(alert.category));
+      existing.llmTriaged = existing.llmTriaged || Boolean(alert.llm_triaged);
+      existing.localOverride = existing.localOverride || Boolean(alert.local_override);
+      if (!existing.appName && alert.app_name) existing.appName = alert.app_name;
       if (alert.confidence != null) {
-        current.confidence =
-          current.confidence == null ? alert.confidence : Math.max(current.confidence, alert.confidence);
+        existing.confidence =
+          existing.confidence == null ? alert.confidence : Math.max(existing.confidence, alert.confidence);
       }
     }
   }
 
-  return groups.reverse();
+  return Array.from(byKey.values()).sort(
+    (a, b) => parseUtcDate(b.lastAt).getTime() - parseUtcDate(a.lastAt).getTime()
+  );
 }
 
 export default function AlertsPage() {
@@ -95,7 +97,7 @@ export default function AlertsPage() {
   const [pageSize, setPageSize] = useState(25);
 
   const [q, setQ] = useState("");
-  const [reviewFilter, setReviewFilter] = useState<"unreviewed" | "all">("unreviewed");
+  const [reviewFilter, setReviewFilter] = useState<"unreviewed" | "blocked" | "all">("unreviewed");
   const [severity, setSeverity] = useState<string>("all");
   const [deviceFilter, setDeviceFilter] = useState<string>("all");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
@@ -183,6 +185,7 @@ export default function AlertsPage() {
             severity: severity === "all" ? undefined : severity,
             device_id: deviceFilter === "all" ? undefined : deviceFilter,
             unacknowledged_only: reviewFilter === "unreviewed" ? true : undefined,
+            bucket: reviewFilter === "unreviewed" ? "safety" : reviewFilter === "blocked" ? "blocked" : "all",
             confidence_min: confidenceMin ? parseFloat(confidenceMin) / 100 : undefined,
             confidence_max: confidenceMax ? parseFloat(confidenceMax) / 100 : undefined,
             from_date: fromDate || undefined,
@@ -378,6 +381,7 @@ export default function AlertsPage() {
           >
             {[
               { value: "unreviewed" as const, label: "Needs review" },
+              { value: "blocked" as const, label: "Blocked activity" },
               { value: "all" as const, label: "All alerts" },
             ].map((opt) => {
               const active = reviewFilter === opt.value;
@@ -609,7 +613,9 @@ export default function AlertsPage() {
           <p style={{ color: "var(--muted)" }}>
             {hasFilters
               ? "No alerts match the current filters."
-              : "No alerts yet. When something needs your attention, it will show up here."}
+              : reviewFilter === "blocked"
+              ? "No blocked apps or websites recorded yet."
+              : "No safety alerts need your attention right now."}
           </p>
         ) : (
           <ul className="list">
@@ -665,12 +671,25 @@ export default function AlertsPage() {
                           {group.localOverride ? "AI (override)" : "AI"}
                         </span>
                       )}
-                      <span
-                        className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
-                        style={{ marginLeft: "auto" }}
-                      >
-                        {group.reviewed ? "Reviewed" : "Needs review"}
-                      </span>
+                      {isPolicyBlockCategory(group.category) ? (
+                        <span
+                          className="badge"
+                          style={{
+                            marginLeft: "auto",
+                            background: "#f1f5f9",
+                            color: "#475569",
+                          }}
+                        >
+                          Logged
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge ${group.reviewed ? "badge-green" : "badge-amber"}`}
+                          style={{ marginLeft: "auto" }}
+                        >
+                          {group.reviewed ? "Reviewed" : "Needs review"}
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: "0.9rem", marginTop: "0.25rem" }}>{formatAlertSummary(group.summary)}</div>
                     <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: "0.25rem" }}>

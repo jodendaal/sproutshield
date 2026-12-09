@@ -37,7 +37,7 @@ function useAlertCount() {
       const familyId = localStorage.getItem("sproutshield_family_id");
       if (!familyId) return;
       try {
-        const result = await api.listAlerts(familyId, { limit: 1, unacknowledged_only: true });
+        const result = await api.listAlerts(familyId, { limit: 1, unacknowledged_only: true, bucket: "safety" });
         if (!cancelled) setCount(result.total);
       } catch {
         if (!cancelled) setCount(0);

@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Detects foreground apps for app blocking and scans on-screen text for safety alerts.
@@ -32,6 +33,7 @@ class SproutAccessibilityService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt: Long = 0L
+    private val recentAppBlockReports = ConcurrentHashMap<String, Long>()
     private lateinit var screenTextAnalyzer: ScreenTextAnalyzer
     private lateinit var screenTimeTracker: ScreenTimeTracker
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -196,9 +198,9 @@ class SproutAccessibilityService : AccessibilityService() {
     }
 
     private fun blockApp(packageName: String, reasonCode: String? = null, userMessage: String? = null) {
-        // Avoid spamming alerts if the user keeps trying to open the same app.
+        // Short UI debounce so we don't relaunch the block screen multiple times per second.
         val now = System.currentTimeMillis()
-        if (lastBlockedPackage == packageName && (now - lastBlockedAt) < 10_000L) return
+        if (lastBlockedPackage == packageName && (now - lastBlockedAt) < 2_500L) return
         lastBlockedPackage = packageName
         lastBlockedAt = now
 
@@ -214,12 +216,20 @@ class SproutAccessibilityService : AccessibilityService() {
         } else {
             "app_blocked"
         }
-        AlertReporter.getInstance(this).report(
-            category = category,
-            severity = "medium",
-            summary = friendlyMessage,
-            details = "Reason: ${reasonCode ?: "policy"} (SproutShield accessibility service)"
-        )
+        // Throttle parent-portal reports to once per 30 minutes per app (matching VPN web blocks),
+        // while still enforcing the block screen immediately on every launch attempt.
+        val reportKey = "$packageName|$category"
+        val lastReported = recentAppBlockReports[reportKey]
+        if (lastReported == null || now - lastReported >= BLOCK_REPORT_COOLDOWN_MS) {
+            if (recentAppBlockReports.size > 256) recentAppBlockReports.clear()
+            recentAppBlockReports[reportKey] = now
+            AlertReporter.getInstance(this).report(
+                category = category,
+                severity = "low",
+                summary = friendlyMessage,
+                details = "Reason: ${reasonCode ?: "policy"} (SproutShield accessibility service)"
+            )
+        }
 
         // Best-effort attempt to exit the blocked activity before showing the SproutShield block screen.
         performGlobalAction(GLOBAL_ACTION_BACK)
@@ -258,6 +268,7 @@ class SproutAccessibilityService : AccessibilityService() {
         private const val USAGE_REFRESH_INTERVAL_MS = 30_000L
         private const val POLICY_SYNC_INTERVAL_MS = 180_000L
         private const val EXEMPT_REFRESH_INTERVAL_MS = 60_000L
+        private const val BLOCK_REPORT_COOLDOWN_MS = 30L * 60L * 1000L
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
         const val EXTRA_BLOCKED_APP_LABEL = "blocked_app_label"
         const val EXTRA_BLOCKED_REASON = "blocked_reason"

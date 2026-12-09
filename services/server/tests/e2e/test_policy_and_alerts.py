@@ -246,3 +246,68 @@ def test_policy_etag_304_and_check_in_policy_etag(client):
     r3 = client.get(policy_path, headers=r3_headers)
     assert r3.status_code == 200
     assert r3.headers.get("ETag") == c2_json["policy_etag"]
+
+
+def test_policy_blocks_auto_acknowledged_and_bucket_filtering(client):
+    parent_headers = _auth_header(client, email="bucket-parent@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "Bucket Family"}, headers=parent_headers).json()["id"]
+    paired, key = pair_test_device(client, parent_headers, family_id, name="ChildPhone")
+    device_id = paired["device_id"]
+
+    alerts_path = f"/api/v1/devices/{device_id}/alerts"
+
+    # Ingest a routine app_blocked alert (even with medium severity from older client)
+    r_app = client.post(
+        alerts_path,
+        json={"category": "app_blocked", "severity": "medium", "summary": "YouTube is blocked by your family policy."},
+        headers=key.auth_headers("POST", alerts_path, paired["access_token"]),
+    )
+    assert r_app.status_code == 201
+
+    # Ingest a routine web_blocked alert
+    r_web = client.post(
+        alerts_path,
+        json={"category": "web_blocked", "severity": "low", "summary": "Blocked access to youtube.com"},
+        headers=key.auth_headers("POST", alerts_path, paired["access_token"]),
+    )
+    assert r_web.status_code == 201
+
+    # Ingest an actionable safety alert
+    r_safety = client.post(
+        alerts_path,
+        json={"category": "scam", "severity": "high", "summary": "Potential scam detected in Messages"},
+        headers=key.auth_headers("POST", alerts_path, paired["access_token"]),
+    )
+    assert r_safety.status_code == 201
+
+    # Safety bucket + unacknowledged_only shows ONLY the actionable safety alert
+    safety_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?unacknowledged_only=true&bucket=safety",
+        headers=parent_headers,
+    )
+    assert safety_res.status_code == 200
+    safety_items = safety_res.json()["items"]
+    assert len(safety_items) == 1
+    assert safety_items[0]["category"] == "scam"
+    assert safety_items[0]["acknowledged_at"] is None
+
+    # Blocked bucket shows the two routine policy blocks, auto-acknowledged and low severity
+    blocked_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?bucket=blocked",
+        headers=parent_headers,
+    )
+    assert blocked_res.status_code == 200
+    blocked_items = blocked_res.json()["items"]
+    assert len(blocked_items) == 2
+    assert {item["category"] for item in blocked_items} == {"app_blocked", "web_blocked"}
+    assert all(item["severity"] == "low" for item in blocked_items)
+    assert all(item["acknowledged_at"] is not None for item in blocked_items)
+
+    # All bucket returns all 3
+    all_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?bucket=all",
+        headers=parent_headers,
+    )
+    assert all_res.status_code == 200
+    assert all_res.json()["total"] == 3
+
