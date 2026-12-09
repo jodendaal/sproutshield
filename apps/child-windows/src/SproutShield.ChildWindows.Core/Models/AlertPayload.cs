@@ -46,4 +46,11 @@ public sealed class AlertPayload
     /// </summary>
     [JsonPropertyName("feedback_text")]
     public string? FeedbackText { get; set; }
+
+    /// <summary>
+    /// In-memory flag set when the caller already attempted /triage for this payload
+    /// in the current cycle so AlertReporter does not immediately call /triage a second time.
+    /// </summary>
+    [JsonIgnore]
+    public bool TriageAlreadyAttempted { get; set; }
 }

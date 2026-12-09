@@ -18,6 +18,7 @@ import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
 import com.sproutshield.child.data.remote.model.LocationCheckInRequest
 import com.sproutshield.child.data.remote.model.LocationCheckInResponse
+import com.sproutshield.child.data.remote.model.LocationHistoryResponseDto
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse

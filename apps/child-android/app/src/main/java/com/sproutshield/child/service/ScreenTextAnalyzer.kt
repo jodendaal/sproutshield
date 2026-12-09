@@ -171,6 +171,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                 if (result.severity !in REPORT_SEVERITIES) return@launch
                 if (!settings.isCategoryEnabled(result.category)) return@launch
 
+                var triageAlreadyAttempted = false
                 if (settings.llmAnalysisEnabled) {
                     val nowMs = System.currentTimeMillis()
                     val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
@@ -179,6 +180,7 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                         TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
 
                         TriageGateDecision.PROCEED -> {
+                            triageAlreadyAttempted = true
                             val triage = withContext(Dispatchers.IO) {
                                 repository.postTriage(
                                     DeviceTriageRequest(
@@ -220,7 +222,9 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                             }
                         }
 
-                        TriageGateDecision.COOLDOWN_FALLBACK -> Unit
+                        TriageGateDecision.COOLDOWN_FALLBACK -> {
+                            triageAlreadyAttempted = true
+                        }
                     }
                 }
 
@@ -242,7 +246,8 @@ class ScreenTextAnalyzer(service: AccessibilityService) {
                     source = packageName,
                     domain = domain,
                     fingerprint = fingerprint,
-                    feedbackText = windowResult.windowText
+                    feedbackText = windowResult.windowText,
+                    triageAlreadyAttempted = triageAlreadyAttempted
                 )
             } finally {
                 runCatching { root.recycle() }

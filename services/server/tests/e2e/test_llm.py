@@ -563,3 +563,150 @@ def test_local_override_preserves_llm_verdict_and_exports_anonymized_feedback(cl
     assert "DeviceId" not in anon_rows[0]
     assert "DeviceName" not in anon_rows[0]
     assert "AnonymizedText" not in anon_rows[0]
+
+
+def test_device_triage_retries_transient_502_and_succeeds(client, monkeypatch):
+    from app.services.llm import reset_llm_limiter
+
+    reset_llm_limiter()
+    try:
+        headers = _auth_header(client, "retry502@example.com")
+        _, device_id, device_token, key = _setup_family_and_device(client, headers)
+        triage_path = f"/api/v1/devices/{device_id}/triage"
+
+        monkeypatch.setattr("app.api.v1.devices.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_base_url", "http://localhost:4000")
+        monkeypatch.setattr("app.services.llm.settings.llm_model", "test-model")
+        monkeypatch.setattr("app.services.llm.settings.llm_api_key", "test-key")
+        monkeypatch.setattr("app.services.llm.settings.llm_retry_attempts", 2)
+
+        client.put(
+            f"/api/v1/devices/{device_id}/policy",
+            json={"version": 1, "ml_settings": {"llm_analysis_enabled": True, "llm_suppress_false_positives": True}},
+            headers=headers,
+        )
+
+        import httpx
+
+        req = httpx.Request("POST", "http://localhost:4000/v1/chat/completions")
+        resp_502 = httpx.Response(502, request=req)
+        mock_502 = MagicMock()
+        mock_502.raise_for_status.side_effect = httpx.HTTPStatusError("502 Bad Gateway", request=req, response=resp_502)
+
+        mock_ok = MagicMock()
+        mock_ok.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"should_alert": false, "category": "other", "severity": "low", "confidence": 0.1, "parent_summary": "Harmless."}'
+                    }
+                }
+            ]
+        }
+        mock_ok.raise_for_status = MagicMock()
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value.post = AsyncMock(side_effect=[mock_502, mock_ok])
+        mock_client.__aexit__.return_value = False
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            res = client.post(
+                triage_path,
+                json={"text": "test message", "source": "discord"},
+                headers=key.auth_headers("POST", triage_path, device_token),
+            )
+
+        assert res.status_code == 200
+        assert res.json()["triaged"] is True
+        assert mock_client.__aenter__.return_value.post.call_count == 2
+    finally:
+        reset_llm_limiter()
+
+
+def test_device_triage_circuit_breaker_trips_on_repeated_502(client, monkeypatch):
+    from app.services.llm import reset_llm_limiter
+
+    reset_llm_limiter()
+    try:
+        headers = _auth_header(client, "breaker@example.com")
+        _, device_id, device_token, key = _setup_family_and_device(client, headers)
+        triage_path = f"/api/v1/devices/{device_id}/triage"
+
+        monkeypatch.setattr("app.api.v1.devices.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_base_url", "http://localhost:4000")
+        monkeypatch.setattr("app.services.llm.settings.llm_model", "test-model")
+        monkeypatch.setattr("app.services.llm.settings.llm_api_key", "test-key")
+        monkeypatch.setattr("app.services.llm.settings.llm_retry_attempts", 1)
+        monkeypatch.setattr("app.services.llm.settings.llm_circuit_breaker_threshold", 2)
+        monkeypatch.setattr("app.services.llm.settings.llm_circuit_breaker_cooldown_seconds", 30.0)
+
+        client.put(
+            f"/api/v1/devices/{device_id}/policy",
+            json={"version": 1, "ml_settings": {"llm_analysis_enabled": True, "llm_suppress_false_positives": True}},
+            headers=headers,
+        )
+
+        import httpx
+
+        req = httpx.Request("POST", "http://localhost:4000/v1/chat/completions")
+        resp_502 = httpx.Response(502, request=req)
+        mock_502 = MagicMock()
+        mock_502.raise_for_status.side_effect = httpx.HTTPStatusError("502 Bad Gateway", request=req, response=resp_502)
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value.post = AsyncMock(return_value=mock_502)
+        mock_client.__aexit__.return_value = False
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            # 1st failure
+            r1 = client.post(triage_path, json={"text": "msg 1", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            assert r1.status_code == 503
+            assert "Retry-After" in r1.headers
+
+            # 2nd failure trips the breaker
+            r2 = client.post(triage_path, json={"text": "msg 2", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            assert r2.status_code == 503
+            assert r2.headers.get("Retry-After") == "30"
+            assert mock_client.__aenter__.return_value.post.call_count == 2
+
+            # 3rd call fast-fails without hitting upstream
+            r3 = client.post(triage_path, json={"text": "msg 3", "source": "discord"}, headers=key.auth_headers("POST", triage_path, device_token))
+            assert r3.status_code == 503
+            assert "Retry-After" in r3.headers
+            assert mock_client.__aenter__.return_value.post.call_count == 2
+    finally:
+        reset_llm_limiter()
+
+
+def test_device_triage_queue_overflow_returns_429(client, monkeypatch):
+    from app.services.llm import _triage_limiter, reset_llm_limiter
+
+    reset_llm_limiter()
+    try:
+        headers = _auth_header(client, "overflow@example.com")
+        _, device_id, device_token, key = _setup_family_and_device(client, headers)
+        triage_path = f"/api/v1/devices/{device_id}/triage"
+
+        monkeypatch.setattr("app.api.v1.devices.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_enabled", True)
+        monkeypatch.setattr("app.services.llm.settings.llm_max_queue_size", 1)
+
+        client.put(
+            f"/api/v1/devices/{device_id}/policy",
+            json={"version": 1, "ml_settings": {"llm_analysis_enabled": True}},
+            headers=headers,
+        )
+
+        # Simulate queue already at capacity
+        _triage_limiter._waiting_count = 1
+        res = client.post(
+            triage_path,
+            json={"text": "msg overflow", "source": "discord"},
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+        assert res.status_code == 429
+        assert res.headers.get("Retry-After") == "10"
+    finally:
+        reset_llm_limiter()

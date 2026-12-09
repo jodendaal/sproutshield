@@ -16,6 +16,9 @@ interface PendingAlertDao {
     @Query("SELECT COUNT(*) FROM pending_alerts")
     suspend fun count(): Int
 
+    @Query("SELECT COUNT(*) FROM pending_alerts WHERE fingerprint = :fingerprint")
+    suspend fun countByFingerprint(fingerprint: String): Int
+
     @Query("DELETE FROM pending_alerts WHERE id = :id")
     suspend fun delete(id: Long)
 

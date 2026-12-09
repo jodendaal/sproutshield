@@ -47,26 +47,34 @@ class AlertReporter(context: Context) {
         source: String? = null,
         domain: String? = null,
         fingerprint: String? = null,
-        feedbackText: String? = null
+        feedbackText: String? = null,
+        triageAlreadyAttempted: Boolean = false
     ) {
         scope.launch {
-            if (isOnline() && shouldTriageFeedback(feedbackText)) {
-                val triage = postTriage(
-                    text = feedbackText!!,
-                    source = source ?: "unknown",
-                    domain = domain,
-                    localCategory = category,
-                    localSeverity = severity,
-                    localConfidence = confidence,
-                    fingerprint = fingerprint
-                )
-                if (triage != null && triage.triaged) {
-                    if (triage.alertCreated) {
-                        InteractiveFeedback.capture(appContext, category, severity, feedbackText, triage.alertId)
+            if (shouldTriageFeedback(feedbackText)) {
+                if (isOnline() && !triageAlreadyAttempted) {
+                    val triage = postTriage(
+                        text = feedbackText!!,
+                        source = source ?: "unknown",
+                        domain = domain,
+                        localCategory = category,
+                        localSeverity = severity,
+                        localConfidence = confidence,
+                        fingerprint = fingerprint
+                    )
+                    if (triage != null && triage.triaged) {
+                        if (triage.alertCreated) {
+                            InteractiveFeedback.capture(appContext, category, severity, feedbackText, triage.alertId)
+                        }
+                        // If the server suppressed the alert, respect that and do not queue.
+                        return@launch
                     }
-                    // If the server suppressed the alert, respect that and do not queue.
-                    return@launch
                 }
+
+                // Triage failed transiently, was rate-limited/cooldown, or device is offline:
+                // queue locally for /triage retry instead of immediately posting an un-triaged local alert.
+                queueAlert(category, severity, summary, details, confidence, source, domain, fingerprint, feedbackText)
+                return@launch
             }
 
             val sent = if (isOnline()) repository.sendAlert(
@@ -96,7 +104,8 @@ class AlertReporter(context: Context) {
 
             var alert = dao.oldest(1).firstOrNull() ?: return@launch
             while (true) {
-                val triaged = if (shouldTriageFeedback(alert.feedbackText)) {
+                val needsTriage = shouldTriageFeedback(alert.feedbackText)
+                val triaged = if (needsTriage) {
                     postTriage(
                         text = alert.feedbackText!!,
                         source = alert.source ?: "unknown",
@@ -113,6 +122,10 @@ class AlertReporter(context: Context) {
                         InteractiveFeedback.capture(appContext, alert.category, alert.severity, alert.feedbackText, triaged.alertId)
                     }
                     dao.delete(alert.id)
+                } else if (needsTriage && (System.currentTimeMillis() - alert.createdAt) < TRIAGE_FALLBACK_TTL_MS) {
+                    // Leave in queue for LLM triage retry until safety-valve TTL expires.
+                    Log.i(TAG, "Queued alert still awaiting LLM triage; deferring retry: ${alert.summary}")
+                    break
                 } else {
                     val result = repository.sendAlert(
                         AlertRequest(alert.category, alert.severity, alert.summary, alert.details, alert.confidence)
@@ -169,21 +182,27 @@ class AlertReporter(context: Context) {
         feedbackText: String?
     ): Boolean =
         try {
-            database.pendingAlertDao().insert(
-                PendingAlert(
-                    category = category,
-                    severity = severity,
-                    summary = summary,
-                    details = details,
-                    confidence = confidence,
-                    source = source,
-                    domain = domain,
-                    fingerprint = fingerprint,
-                    feedbackText = feedbackText
+            val dao = database.pendingAlertDao()
+            if (!fingerprint.isNullOrBlank() && dao.countByFingerprint(fingerprint) > 0) {
+                Log.d(TAG, "Skipping duplicate queued alert for fingerprint $fingerprint")
+                true
+            } else {
+                dao.insert(
+                    PendingAlert(
+                        category = category,
+                        severity = severity,
+                        summary = summary,
+                        details = details,
+                        confidence = confidence,
+                        source = source,
+                        domain = domain,
+                        fingerprint = fingerprint,
+                        feedbackText = feedbackText
+                    )
                 )
-            )
-            Log.i(TAG, "Alert queued for later delivery: $summary")
-            true
+                Log.i(TAG, "Alert queued for later delivery: $summary")
+                true
+            }
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to queue alert: $summary", e)
             false
@@ -199,6 +218,7 @@ class AlertReporter(context: Context) {
     companion object {
         private const val TAG = "AlertReporter"
         private const val ALERT_TTL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val TRIAGE_FALLBACK_TTL_MS = 20L * 60 * 1000
 
         @Volatile
         private var instance: AlertReporter? = null

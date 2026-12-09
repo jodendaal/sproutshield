@@ -106,6 +106,7 @@ class SproutNotificationListenerService : NotificationListenerService() {
                 if (result.severity !in REPORT_SEVERITIES) return@launch
                 if (!settings.isCategoryEnabled(result.category)) return@launch
 
+                var triageAlreadyAttempted = false
                 if (settings.llmAnalysisEnabled) {
                     val nowMs = System.currentTimeMillis()
                     val cooldownMs = settings.llmCooldownSeconds.coerceIn(5, 300) * 1000L
@@ -123,6 +124,7 @@ class SproutNotificationListenerService : NotificationListenerService() {
                         TriageGateDecision.SKIP_CACHED_ALERTED -> return@launch
 
                         TriageGateDecision.PROCEED -> {
+                            triageAlreadyAttempted = true
                             val triage = withContext(Dispatchers.IO) {
                                 repository.postTriage(
                                     DeviceTriageRequest(
@@ -169,7 +171,9 @@ class SproutNotificationListenerService : NotificationListenerService() {
                             }
                         }
 
-                        TriageGateDecision.COOLDOWN_FALLBACK -> Unit
+                        TriageGateDecision.COOLDOWN_FALLBACK -> {
+                            triageAlreadyAttempted = true
+                        }
                     }
                 }
 
@@ -190,7 +194,8 @@ class SproutNotificationListenerService : NotificationListenerService() {
                     source = packageName,
                     domain = null,
                     fingerprint = windowFingerprint,
-                    feedbackText = windowResult.windowText
+                    feedbackText = windowResult.windowText,
+                    triageAlreadyAttempted = triageAlreadyAttempted
                 )
             } finally {
                 pendingScans.decrementAndGet()

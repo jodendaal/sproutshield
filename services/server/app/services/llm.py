@@ -1,6 +1,8 @@
 """LiteLLM / OpenAI-compatible LLM client for risk analysis."""
 
+import asyncio
 import json
+import math
 import re
 import time
 
@@ -15,6 +17,124 @@ class LLMError(Exception):
 
 class LLMNotConfiguredError(LLMError):
     pass
+
+
+class LLMOverloadedError(LLMError):
+    def __init__(self, message: str, retry_after: int = 10):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
+class LLMUpstreamUnavailableError(LLMError):
+    def __init__(self, message: str, retry_after: int = 15):
+        super().__init__(message)
+        self.retry_after = max(1, int(retry_after))
+
+
+_TRANSIENT_HTTP_STATUSES = {429, 502, 503, 504}
+
+
+class LlmConcurrencyLimiter:
+    """Bounded in-memory wait queue, concurrency cap, retry, and circuit breaker for LLM calls."""
+
+    def __init__(self) -> None:
+        self._semaphore: asyncio.Semaphore | None = None
+        self._semaphore_loop: asyncio.AbstractEventLoop | None = None
+        self._semaphore_limit: int = 0
+        self._waiting_count: int = 0
+        self._consecutive_failures: int = 0
+        self._open_until: float = 0.0
+
+    def reset(self) -> None:
+        self._semaphore = None
+        self._semaphore_loop = None
+        self._semaphore_limit = 0
+        self._waiting_count = 0
+        self._consecutive_failures = 0
+        self._open_until = 0.0
+
+    def _get_semaphore(self) -> asyncio.Semaphore:
+        limit = max(1, settings.llm_max_concurrency)
+        loop = asyncio.get_running_loop()
+        if self._semaphore is None or self._semaphore_loop is not loop or self._semaphore_limit != limit:
+            self._semaphore = asyncio.Semaphore(limit)
+            self._semaphore_loop = loop
+            self._semaphore_limit = limit
+        return self._semaphore
+
+    async def execute(self, request_fn):
+        now = time.monotonic()
+        if now < self._open_until:
+            remaining = max(1, int(math.ceil(self._open_until - now)))
+            raise LLMUpstreamUnavailableError(
+                f"LLM circuit breaker open; retry after {remaining}s",
+                retry_after=remaining,
+            )
+
+        max_queue = max(0, settings.llm_max_queue_size)
+        if self._waiting_count >= max_queue:
+            raise LLMOverloadedError("LLM triage queue is full", retry_after=10)
+
+        semaphore = self._get_semaphore()
+        self._waiting_count += 1
+        try:
+            await asyncio.wait_for(
+                semaphore.acquire(),
+                timeout=max(0.1, float(settings.llm_queue_wait_timeout_seconds)),
+            )
+        except asyncio.TimeoutError as exc:
+            raise LLMOverloadedError("LLM triage queue wait timed out", retry_after=10) from exc
+        finally:
+            self._waiting_count = max(0, self._waiting_count - 1)
+
+        try:
+            attempts = max(1, settings.llm_retry_attempts)
+            last_transient_exc: Exception | None = None
+            for attempt in range(1, attempts + 1):
+                try:
+                    result = await request_fn()
+                    self._consecutive_failures = 0
+                    self._open_until = 0.0
+                    return result
+                except httpx.HTTPStatusError as exc:
+                    status_code = exc.response.status_code
+                    if status_code in _TRANSIENT_HTTP_STATUSES:
+                        last_transient_exc = exc
+                        if attempt < attempts:
+                            await asyncio.sleep(0.5 * attempt)
+                            continue
+                        break
+                    raise LLMError(f"LLM request failed ({status_code})") from exc
+                except httpx.RequestError as exc:
+                    last_transient_exc = exc
+                    if attempt < attempts:
+                        await asyncio.sleep(0.5 * attempt)
+                        continue
+                    break
+
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= max(1, settings.llm_circuit_breaker_threshold):
+                cooldown = max(1.0, float(settings.llm_circuit_breaker_cooldown_seconds))
+                self._open_until = time.monotonic() + cooldown
+                raise LLMUpstreamUnavailableError(
+                    f"LLM upstream unavailable ({last_transient_exc})",
+                    retry_after=int(math.ceil(cooldown)),
+                ) from last_transient_exc
+
+            raise LLMUpstreamUnavailableError(
+                f"LLM upstream unavailable ({last_transient_exc})",
+                retry_after=15,
+            ) from last_transient_exc
+        finally:
+            semaphore.release()
+
+
+_triage_limiter = LlmConcurrencyLimiter()
+
+
+def reset_llm_limiter() -> None:
+    """Reset module-level LLM concurrency and circuit breaker state (for tests)."""
+    _triage_limiter.reset()
 
 
 async def analyze_risk(text: str) -> dict:
@@ -201,33 +321,30 @@ async def triage_screen_content(
     context_lines.append(text)
     context_lines.append("--- END UNTRUSTED SCREEN TEXT ---")
 
-    async with httpx.AsyncClient(timeout=35.0) as client:
-        headers = {"Content-Type": "application/json"}
-        if settings.llm_api_key:
-            headers["Authorization"] = f"Bearer {settings.llm_api_key}"
+    async def _send_triage_request():
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            headers = {"Content-Type": "application/json"}
+            if settings.llm_api_key:
+                headers["Authorization"] = f"Bearer {settings.llm_api_key}"
 
-        payload = {
-            "model": settings.llm_model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": "\n".join(context_lines)},
-            ],
-            "temperature": 0.1,
-        }
+            payload = {
+                "model": settings.llm_model,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": "\n".join(context_lines)},
+                ],
+                "temperature": 0.1,
+            }
 
-        try:
             response = await client.post(
                 f"{settings.llm_base_url}/v1/chat/completions",
                 headers=headers,
                 json=payload,
             )
             response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise LLMError(f"LLM request failed ({exc.response.status_code})") from exc
-        except httpx.RequestError as exc:
-            raise LLMError(f"LLM request error: {exc}") from exc
+            return response.json()
 
-    data = response.json()
+    data = await _triage_limiter.execute(_send_triage_request)
     content = data["choices"][0]["message"]["content"]
     parsed = _parse_json_response(content)
 

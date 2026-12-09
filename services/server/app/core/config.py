@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     llm_api_key: str = "sk-sproutshield-local"
     llm_log_training_feedback: bool = False
     llm_training_feedback_path: str = ""
+    llm_max_concurrency: int = 2
+    llm_max_queue_size: int = 20
+    llm_queue_wait_timeout_seconds: float = 15.0
+    llm_retry_attempts: int = 2
+    llm_circuit_breaker_threshold: int = 3
+    llm_circuit_breaker_cooldown_seconds: float = 30.0
     version: str = _load_version()
 
     # Server-side IP geolocation fallback (for Windows/desktop devices without GPS)

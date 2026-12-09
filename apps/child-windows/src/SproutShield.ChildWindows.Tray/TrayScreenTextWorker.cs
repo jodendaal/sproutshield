@@ -169,11 +169,13 @@ public sealed class TrayScreenTextWorker : IDisposable
                 }
 
                 string? fallbackReason = null;
+                bool triageAlreadyAttempted = false;
                 if (ml.LlmAnalysisEnabled)
                 {
                     var outcome = await TryEscalateToLlmAsync(ml, snapshot, windowResult.WindowText, result, fingerprint, activeProfile);
                     if (outcome == LlmOutcome.Handled)
                         continue;
+                    triageAlreadyAttempted = true;
                     if (outcome == LlmOutcome.CooldownFallback)
                         fallbackReason = "LLM cooldown active";
                     else if (outcome == LlmOutcome.UnavailableFallback)
@@ -190,7 +192,7 @@ public sealed class TrayScreenTextWorker : IDisposable
                 }
 
                 var domainSuffix = string.IsNullOrWhiteSpace(snapshot.Domain) ? string.Empty : $" on {snapshot.Domain}";
-                await _alertReporter.ReportAsync(new AlertPayload
+                var reported = await _alertReporter.ReportAsync(new AlertPayload
                 {
                     Category = result.Category,
                     Severity = result.Severity,
@@ -201,9 +203,13 @@ public sealed class TrayScreenTextWorker : IDisposable
                     Domain = snapshot.Domain,
                     Fingerprint = fingerprint,
                     FeedbackText = windowResult.WindowText,
+                    TriageAlreadyAttempted = triageAlreadyAttempted,
                 });
 
-                _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, true, $"Alert sent; fingerprint={fingerprint}", activeProfile);
+                var logDetail = reported is not null
+                    ? $"Alert sent; fingerprint={fingerprint}"
+                    : $"Queued for LLM triage retry ({fallbackReason ?? "offline"}); fingerprint={fingerprint}";
+                _debugLog.Log(snapshot.Source, windowResult.WindowText, result.Category, result.Severity, result.Confidence, result.Ms, reported is not null, logDetail, activeProfile);
             }
         }
         catch (Exception ex)
@@ -356,6 +362,15 @@ public sealed class TrayScreenTextWorker : IDisposable
                     compThresh.AlertThreshold = policy.MlSettings.RiskThreshold;
                     compThresh.CategorySettings = policy.MlSettings.CategorySettings;
                 }
+            }
+
+            try
+            {
+                await _alertReporter.FlushAsync();
+            }
+            catch (Exception flushEx)
+            {
+                _logger?.LogWarning(flushEx, "Failed to flush queued alerts after policy sync");
             }
 
             return true;

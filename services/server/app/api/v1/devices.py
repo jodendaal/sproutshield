@@ -64,7 +64,13 @@ from app.services.location_history import (
     format_utc_iso,
     get_latest_location,
 )
-from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
+from app.services.llm import (
+    LLMError,
+    LLMNotConfiguredError,
+    LLMOverloadedError,
+    LLMUpstreamUnavailableError,
+    triage_screen_content,
+)
 from app.services.policy_profiles import (
     ensure_device_policy_row,
     merge_profile_and_device_web_rules,
@@ -1199,8 +1205,24 @@ async def triage_device_content(
         )
     except LLMNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except LLMOverloadedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
+    except LLMUpstreamUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
     except LLMError as exc:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+            headers={"Retry-After": "15"},
+        ) from exc
 
     from app.db.models import Alert
 
