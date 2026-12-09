@@ -97,6 +97,7 @@ import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeEvaluator
 import com.sproutshield.child.service.ScreenTimeTracker
 import com.sproutshield.child.service.SproutVpnService
+import com.sproutshield.child.service.SproutWorker
 import com.sproutshield.child.service.TextScanDeduplicator
 import com.sproutshield.child.service.dns.BlockedSiteEntry
 import com.sproutshield.child.service.dns.BlockedSiteTracker
@@ -409,6 +410,7 @@ fun HomeScreen(
                 val loc = withContext(Dispatchers.IO) { locationTracker.getCurrentOrLastLocation(preferFresh = true) }
                 if (loc != null) {
                     repository.postLocation(loc.first, loc.second).onSuccess {
+                        SproutWorker.recordUploadedLocation(context, loc.first, loc.second)
                         results.add("Location updated")
                     }.onFailure {
                         results.add("Location failed: ${it.localizedMessage}")
@@ -444,6 +446,9 @@ fun HomeScreen(
             }
             repository.postLocationCheckIn(loc?.first, loc?.second, note)
                 .onSuccess { res ->
+                    if (loc != null) {
+                        SproutWorker.recordUploadedLocation(context, loc.first, loc.second)
+                    }
                     checkInStatus = res.summary ?: "Check-in sent to your family!"
                 }
                 .onFailure { err ->

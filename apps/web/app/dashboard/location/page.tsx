@@ -96,9 +96,11 @@ export default function LocationPage() {
   const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
     try {
       let familyId = localStorage.getItem("sproutshield_family_id");
       if (!familyId) {
@@ -109,7 +111,7 @@ export default function LocationPage() {
         }
       }
       if (!familyId) {
-        setLoading(false);
+        if (!silent) setLoading(false);
         return;
       }
       const [fam, familyPlaces] = await Promise.all([
@@ -131,14 +133,28 @@ export default function LocationPage() {
       }));
       setLocations(locs);
     } catch (err: any) {
-      setError(err.message);
+      if (!silent) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  useEffect(() => {
+    const refreshSilently = () => {
+      if (document.visibilityState === "visible") {
+        load(true).catch(() => {});
+      }
+    };
+    const intervalId = setInterval(refreshSilently, 30000);
+    document.addEventListener("visibilitychange", refreshSilently);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshSilently);
+    };
   }, [load]);
 
   const enrichedLocations = useMemo<LocationInfo[]>(() => {
@@ -468,7 +484,7 @@ export default function LocationPage() {
           </p>
         </div>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          <button type="button" className="secondary" onClick={load} style={{ padding: "0.45rem 0.8rem" }}>
+          <button type="button" className="secondary" onClick={() => load()} style={{ padding: "0.45rem 0.8rem" }}>
             <RefreshCw size={15} />
             Refresh
           </button>

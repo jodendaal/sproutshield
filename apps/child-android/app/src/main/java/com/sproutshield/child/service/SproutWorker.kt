@@ -2,6 +2,8 @@ package com.sproutshield.child.service
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
@@ -20,12 +22,21 @@ import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.repository.ApiException
 import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+internal enum class LocationSyncOutcome {
+    UPLOADED_MOVED_OR_NEW,
+    UPLOADED_HEARTBEAT,
+    SKIPPED_STATIONARY,
+    UNAVAILABLE
+}
 
 /**
  * Periodic worker that keeps the device in sync with the SproutShield backend.
@@ -49,9 +60,10 @@ class SproutWorker(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val checkInOnly = inputData.getBoolean(KEY_CHECK_IN_ONLY, false)
+        val locationSyncOnly = inputData.getBoolean(KEY_LOCATION_SYNC_ONLY, false)
         if (!storage.isPaired) {
-            if (checkInOnly) {
-                Log.i(TAG, "Device not paired yet; skipping post-update check-in")
+            if (checkInOnly || locationSyncOnly) {
+                Log.i(TAG, "Device not paired yet; skipping one-shot sync")
                 return@withContext Result.success()
             }
             Log.i(TAG, "Device not paired yet; skipping sync")
@@ -62,6 +74,13 @@ class SproutWorker(
             return@withContext runPostUpdateCheckIn()
         }
 
+        if (locationSyncOnly) {
+            if (hasUsableInternet(applicationContext)) {
+                syncLocationBestEffort(applicationContext, preferFresh = true)
+            }
+            return@withContext Result.success()
+        }
+
         val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val keyguardManager = applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val isScreenOff = powerManager != null && !powerManager.isInteractive
@@ -70,6 +89,8 @@ class SproutWorker(
             maybeRunIdleSync()
             return@withContext Result.success()
         }
+
+        resetIdleBackoff(applicationContext)
 
         // 1. Check-in heartbeat first so the server returns the current policy_etag.
         var checkInPolicyEtag: String? = null
@@ -100,20 +121,7 @@ class SproutWorker(
         SproutVpnService.startIfEnabledAndPrepared(applicationContext)
 
         // 3. Post balanced-power location (skipping redundant uploads <30m within 1h)
-        try {
-            if (locationTracker.hasPermission()) {
-                val coords = locationTracker.getCurrentOrLastLocation(preferFresh = true, highAccuracy = false)
-                if (coords != null) {
-                    maybeUploadLocation(coords)
-                } else {
-                    Log.w(TAG, "Location permission granted but no location fix available")
-                }
-            } else {
-                Log.w(TAG, "Location permission not granted")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Location read failed", e)
-        }
+        syncLocationBestEffort(applicationContext, preferFresh = true)
 
         // 4. Upload app usage sessions (best-effort)
         try {
@@ -206,80 +214,225 @@ class SproutWorker(
     }
 
     /**
-     * When the phone is locked or screen-off (e.g., in a school bag), back off all
-     * background network & location work to at most once per hour.
+     * When the phone is locked or screen-off (e.g., in a school bag or pocket):
+     * - While moving (>=30m), checks on every 15-minute tick (14m interval) to catch arrivals.
+     * - Once stationary or unable to reach the network/location, backs off 14m -> 30m -> 60m.
+     * - Skips location and network calls immediately when internet is not validated.
      */
     private suspend fun maybeRunIdleSync() {
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
+        val stationaryStreak = prefs.getInt(KEY_IDLE_STATIONARY_STREAK, 0)
         val lastIdleSync = prefs.getLong(KEY_LAST_IDLE_SYNC_AT, 0L)
-        if (now - lastIdleSync < IDLE_SYNC_INTERVAL_MS) {
-            Log.d(TAG, "Screen off/locked and within idle sync cooldown; skipping radio wakeup")
+        val requiredInterval = computeIdleSyncIntervalMs(stationaryStreak)
+        if (lastIdleSync > 0L && now - lastIdleSync < requiredInterval) {
+            Log.d(TAG, "Screen off/locked and within idle sync cooldown (${requiredInterval / 60_000L}m); skipping")
             return
         }
 
-        repository.syncPolicyIfChanged().onSuccess { response ->
-            if (response != null) {
-                val policy = PolicyCache.persistAndUpdate(applicationContext, response)
-                Log.i(TAG, "Idle policy synced (version ${policy.version})")
+        if (!hasUsableInternet(applicationContext)) {
+            val nextStreak = nextStationaryStreak(stationaryStreak, movedOrFirstFix = false)
+            prefs.edit()
+                .putLong(KEY_LAST_IDLE_SYNC_AT, now)
+                .putInt(KEY_IDLE_STATIONARY_STREAK, nextStreak)
+                .apply()
+            Log.d(TAG, "No validated internet while screen off; backing off idle streak to $nextStreak")
+            return
+        }
+
+        val outcome = syncLocationBestEffort(applicationContext, preferFresh = false)
+        val movedOrFirst = outcome == LocationSyncOutcome.UPLOADED_MOVED_OR_NEW
+        val nextStreak = nextStationaryStreak(stationaryStreak, movedOrFirstFix = movedOrFirst)
+
+        val lastIdlePolicySync = prefs.getLong(KEY_LAST_IDLE_POLICY_SYNC_AT, 0L)
+        val editor = prefs.edit()
+        if (now - lastIdlePolicySync >= IDLE_MAX_BACKOFF_MS) {
+            editor.putLong(KEY_LAST_IDLE_POLICY_SYNC_AT, now)
+            repository.syncPolicyIfChanged().onSuccess { response ->
+                if (response != null) {
+                    val policy = PolicyCache.persistAndUpdate(applicationContext, response)
+                    Log.i(TAG, "Idle policy synced (version ${policy.version})")
+                }
+            }.onFailure {
+                Log.e(TAG, "Idle policy sync failed", it)
             }
-        }.onFailure {
-            Log.e(TAG, "Idle policy sync failed", it)
         }
 
         SproutVpnService.startIfEnabledAndPrepared(applicationContext)
 
-        try {
-            if (locationTracker.hasPermission()) {
-                locationTracker.getCurrentOrLastLocation(preferFresh = false, highAccuracy = false)?.let { coords ->
-                    maybeUploadLocation(coords)
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Idle location read failed", e)
-        }
-
-        prefs.edit().putLong(KEY_LAST_IDLE_SYNC_AT, now).apply()
-    }
-
-    private suspend fun maybeUploadLocation(coords: Pair<Double, Double>) {
-        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        val hasLast = prefs.contains(KEY_LAST_LOC_LAT) && prefs.contains(KEY_LAST_LOC_LON)
-        val lastLat = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LAT, 0f).toDouble() else null
-        val lastLon = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LON, 0f).toDouble() else null
-        val lastSentAt = prefs.getLong(KEY_LAST_LOC_SENT_AT, 0L)
-
-        if (!shouldUploadLocation(coords.first, coords.second, now, lastLat, lastLon, lastSentAt)) {
-            Log.d(TAG, "Location unchanged (<30m) and within heartbeat; skipping upload")
-            return
-        }
-
-        repository.postLocation(coords.first, coords.second).onSuccess {
-            prefs.edit()
-                .putFloat(KEY_LAST_LOC_LAT, coords.first.toFloat())
-                .putFloat(KEY_LAST_LOC_LON, coords.second.toFloat())
-                .putLong(KEY_LAST_LOC_SENT_AT, now)
-                .apply()
-        }.onFailure { error ->
-            Log.e(TAG, "Location upload failed", error)
-        }
+        editor
+            .putLong(KEY_LAST_IDLE_SYNC_AT, now)
+            .putInt(KEY_IDLE_STATIONARY_STREAK, nextStreak)
+            .apply()
     }
 
     companion object {
         private const val TAG = "SproutWorker"
         private const val WORK_NAME = "sproutshield_periodic_sync"
         private const val VERSION_CHECK_IN_WORK_NAME = "sproutshield_version_checkin"
+        private const val NETWORK_TRANSITION_WORK_NAME = "sproutshield_network_location_sync"
         private const val KEY_CHECK_IN_ONLY = "check_in_only"
+        private const val KEY_LOCATION_SYNC_ONLY = "location_sync_only"
         private const val MAX_VERSION_CHECK_IN_ATTEMPTS = 5
         private const val PREFS_NAME = "sproutshield_worker_prefs"
         private const val KEY_LAST_IDLE_SYNC_AT = "last_idle_sync_at"
+        private const val KEY_LAST_IDLE_POLICY_SYNC_AT = "last_idle_policy_sync_at"
+        private const val KEY_IDLE_STATIONARY_STREAK = "idle_stationary_streak"
         private const val KEY_LAST_LOC_LAT = "last_loc_lat"
         private const val KEY_LAST_LOC_LON = "last_loc_lon"
         private const val KEY_LAST_LOC_SENT_AT = "last_loc_sent_at"
-        private const val IDLE_SYNC_INTERVAL_MS = 60L * 60L * 1000L // 1 hour
+        private const val KEY_LAST_LOC_CHECKED_AT = "last_loc_checked_at"
+        internal const val IDLE_ACTIVE_INTERVAL_MS = 14L * 60L * 1000L
+        internal const val IDLE_WARM_BACKOFF_MS = 30L * 60L * 1000L
+        internal const val IDLE_MAX_BACKOFF_MS = 60L * 60L * 1000L
+        internal const val ACTIVE_SCREEN_LOCATION_INTERVAL_MS = 5L * 60L * 1000L
+        internal const val WIFI_TRANSITION_COOLDOWN_MS = 2L * 60L * 1000L
+        internal const val CELL_INTERACTIVE_TRANSITION_COOLDOWN_MS = 3L * 60L * 1000L
+        internal const val CELL_LOCKED_TRANSITION_COOLDOWN_MS = 15L * 60L * 1000L
         private const val LOCATION_HEARTBEAT_MS = 60L * 60L * 1000L // 1 hour
         private const val MIN_LOCATION_DISPLACEMENT_METERS = 30.0
+        private val locationSyncMutex = Mutex()
+
+        internal fun computeIdleSyncIntervalMs(stationaryStreak: Int): Long = when {
+            stationaryStreak <= 0 -> IDLE_ACTIVE_INTERVAL_MS
+            stationaryStreak == 1 -> IDLE_WARM_BACKOFF_MS
+            else -> IDLE_MAX_BACKOFF_MS
+        }
+
+        internal fun nextStationaryStreak(currentStreak: Int, movedOrFirstFix: Boolean): Int =
+            if (movedOrFirstFix) 0 else (currentStreak.coerceAtLeast(0) + 1).coerceAtMost(3)
+
+        internal fun shouldTriggerNetworkLocationSync(
+            isPaired: Boolean,
+            isValidatedInternet: Boolean,
+            networkChanged: Boolean,
+            isWifi: Boolean,
+            isInteractiveUnlocked: Boolean,
+            elapsedSinceLastTriggerMs: Long
+        ): Boolean {
+            if (!isPaired || !isValidatedInternet || !networkChanged) return false
+            val cooldown = when {
+                isWifi -> WIFI_TRANSITION_COOLDOWN_MS
+                isInteractiveUnlocked -> CELL_INTERACTIVE_TRANSITION_COOLDOWN_MS
+                else -> CELL_LOCKED_TRANSITION_COOLDOWN_MS
+            }
+            return elapsedSinceLastTriggerMs >= cooldown
+        }
+
+        internal fun hasUsableInternet(context: Context): Boolean {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+
+        fun getLastLocationCheckedAt(context: Context): Long =
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getLong(KEY_LAST_LOC_CHECKED_AT, 0L)
+
+        fun resetIdleBackoff(context: Context) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.getInt(KEY_IDLE_STATIONARY_STREAK, 0) != 0) {
+                prefs.edit().putInt(KEY_IDLE_STATIONARY_STREAK, 0).apply()
+            }
+        }
+
+        fun recordUploadedLocation(
+            context: Context,
+            lat: Double,
+            lon: Double,
+            nowMs: Long = System.currentTimeMillis()
+        ) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putFloat(KEY_LAST_LOC_LAT, lat.toFloat())
+                .putFloat(KEY_LAST_LOC_LON, lon.toFloat())
+                .putLong(KEY_LAST_LOC_SENT_AT, nowMs)
+                .putLong(KEY_LAST_LOC_CHECKED_AT, nowMs)
+                .putInt(KEY_IDLE_STATIONARY_STREAK, 0)
+                .apply()
+        }
+
+        internal suspend fun syncLocationBestEffort(
+            context: Context,
+            preferFresh: Boolean = true
+        ): LocationSyncOutcome = locationSyncMutex.withLock {
+            val appContext = context.applicationContext
+            if (!SecureStorage.getInstance(appContext).isPaired || !hasUsableInternet(appContext)) {
+                return@withLock LocationSyncOutcome.UNAVAILABLE
+            }
+            val tracker = LocationTracker(appContext)
+            if (!tracker.hasPermission()) {
+                Log.w(TAG, "Location permission not granted")
+                return@withLock LocationSyncOutcome.UNAVAILABLE
+            }
+
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putLong(KEY_LAST_LOC_CHECKED_AT, System.currentTimeMillis()).apply()
+
+            val coords = try {
+                tracker.getCurrentOrLastLocation(preferFresh = preferFresh, highAccuracy = false)
+            } catch (e: Exception) {
+                Log.e(TAG, "Location read failed", e)
+                null
+            } ?: return@withLock LocationSyncOutcome.UNAVAILABLE
+
+            val now = System.currentTimeMillis()
+            val hasLast = prefs.contains(KEY_LAST_LOC_LAT) && prefs.contains(KEY_LAST_LOC_LON)
+            val lastLat = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LAT, 0f).toDouble() else null
+            val lastLon = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LON, 0f).toDouble() else null
+            val lastSentAt = prefs.getLong(KEY_LAST_LOC_SENT_AT, 0L)
+
+            val movedOrFirst = lastLat == null || lastLon == null || lastSentAt <= 0L ||
+                distanceMeters(lastLat, lastLon, coords.first, coords.second) >= MIN_LOCATION_DISPLACEMENT_METERS
+
+            if (!shouldUploadLocation(coords.first, coords.second, now, lastLat, lastLon, lastSentAt)) {
+                Log.d(TAG, "Location unchanged (<30m) and within heartbeat; skipping upload")
+                return@withLock LocationSyncOutcome.SKIPPED_STATIONARY
+            }
+
+            var outcome = LocationSyncOutcome.UNAVAILABLE
+            ChildRepository.getInstance(appContext).postLocation(coords.first, coords.second).onSuccess {
+                val editor = prefs.edit()
+                    .putFloat(KEY_LAST_LOC_LAT, coords.first.toFloat())
+                    .putFloat(KEY_LAST_LOC_LON, coords.second.toFloat())
+                    .putLong(KEY_LAST_LOC_SENT_AT, now)
+                if (movedOrFirst) {
+                    editor.putInt(KEY_IDLE_STATIONARY_STREAK, 0)
+                }
+                editor.apply()
+                outcome = if (movedOrFirst) {
+                    LocationSyncOutcome.UPLOADED_MOVED_OR_NEW
+                } else {
+                    LocationSyncOutcome.UPLOADED_HEARTBEAT
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "Location upload failed", error)
+            }
+            outcome
+        }
+
+        fun enqueueNetworkTransitionLocationSync(context: Context) {
+            val appContext = context.applicationContext
+            resetIdleBackoff(appContext)
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = OneTimeWorkRequestBuilder<SproutWorker>()
+                .setConstraints(constraints)
+                .setInputData(workDataOf(KEY_LOCATION_SYNC_ONLY to true))
+                .addTag(NETWORK_TRANSITION_WORK_NAME)
+                .build()
+            WorkManager.getInstance(appContext).enqueueUniqueWork(
+                NETWORK_TRANSITION_WORK_NAME,
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
 
         internal fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
             val earthRadiusM = 6_371_000.0

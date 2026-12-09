@@ -8,6 +8,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.CurrentLocationRequest
@@ -76,6 +77,12 @@ class LocationTracker(context: Context) {
     ): Pair<Double, Double>? {
         if (!hasPermission()) return null
 
+        val fallbackMaxAgeMs = if (highAccuracy) {
+            DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
+        } else {
+            DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS
+        }
+
         if (preferFresh) {
             val priority = if (highAccuracy && hasFineLocationPermission()) {
                 Priority.PRIORITY_HIGH_ACCURACY
@@ -84,21 +91,21 @@ class LocationTracker(context: Context) {
             }
             requestCurrentLocation(
                 priority = priority,
-                maxUpdateAgeMs = if (highAccuracy) 60_000L else 3L * 60_000L,
-                durationMs = if (highAccuracy) 10_000L else 8_000L
+                maxUpdateAgeMs = if (highAccuracy) 60_000L else 90_000L,
+                durationMs = if (highAccuracy) 10_000L else 5_000L
             )?.let { return it }
 
-            runCatching { getLastLocation() }.getOrNull()?.let { return it }
-            return getFrameworkLastKnownLocation()
+            runCatching { getLastLocation(fallbackMaxAgeMs) }.getOrNull()?.let { return it }
+            return getFrameworkLastKnownLocation(fallbackMaxAgeMs)
         }
 
-        runCatching { getLastLocation() }.getOrNull()?.let { return it }
+        runCatching { getLastLocation(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS) }.getOrNull()?.let { return it }
         requestCurrentLocation(
             priority = Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-            maxUpdateAgeMs = 5L * 60_000L,
-            durationMs = 8_000L
+            maxUpdateAgeMs = 90_000L,
+            durationMs = 5_000L
         )?.let { return it }
-        return getFrameworkLastKnownLocation()
+        return getFrameworkLastKnownLocation(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS)
     }
 
     /**
@@ -106,7 +113,9 @@ class LocationTracker(context: Context) {
      * Returns null if no recent location is available or permission is missing.
      */
     @SuppressLint("MissingPermission")
-    suspend fun getLastLocation(): Pair<Double, Double>? =
+    suspend fun getLastLocation(
+        maxAgeMs: Long = DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
+    ): Pair<Double, Double>? =
         suspendCancellableCoroutine { continuation ->
             if (!hasPermission()) {
                 continuation.resume(null)
@@ -114,8 +123,9 @@ class LocationTracker(context: Context) {
             }
             fusedClient.lastLocation
                 .addOnSuccessListener { location ->
-                    val coords = location?.takeIf { isValidCoords(it.latitude, it.longitude) }
-                        ?.let { Pair(it.latitude, it.longitude) }
+                    val coords = location?.takeIf {
+                        isValidCoords(it.latitude, it.longitude) && isFreshEnough(it, maxAgeMs)
+                    }?.let { Pair(it.latitude, it.longitude) }
                     continuation.resume(coords)
                 }
                 .addOnFailureListener { continuation.resumeWithException(it) }
@@ -163,7 +173,9 @@ class LocationTracker(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun getFrameworkLastKnownLocation(): Pair<Double, Double>? {
+    private fun getFrameworkLastKnownLocation(
+        maxAgeMs: Long = DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
+    ): Pair<Double, Double>? {
         if (!hasPermission()) return null
         val manager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return null
@@ -171,13 +183,22 @@ class LocationTracker(context: Context) {
         var best: Location? = null
         for (provider in providers) {
             val loc = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
-            if (!isValidCoords(loc.latitude, loc.longitude)) continue
+            if (!isValidCoords(loc.latitude, loc.longitude) || !isFreshEnough(loc, maxAgeMs)) continue
             if (best == null || loc.time > best.time) {
                 best = loc
             }
         }
         return best?.let { Pair(it.latitude, it.longitude) }
     }
+
+    private fun isFreshEnough(location: Location, maxAgeMs: Long): Boolean =
+        isLocationFresh(
+            fixElapsedRealtimeNanos = location.elapsedRealtimeNanos,
+            nowElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
+            fixWallTimeMs = location.time,
+            nowWallTimeMs = System.currentTimeMillis(),
+            maxAgeMs = maxAgeMs
+        )
 
     /**
      * Stream location updates. The caller is responsible for stopping collection
@@ -217,6 +238,25 @@ class LocationTracker(context: Context) {
 
     companion object {
         private const val TAG = "LocationTracker"
+        internal const val DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS = 2L * 60_000L // 2 minutes
+        internal const val DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS = 5L * 60_000L // 5 minutes
+
+        internal fun isLocationFresh(
+            fixElapsedRealtimeNanos: Long,
+            nowElapsedRealtimeNanos: Long,
+            fixWallTimeMs: Long,
+            nowWallTimeMs: Long,
+            maxAgeMs: Long
+        ): Boolean {
+            if (maxAgeMs <= 0L) return false
+            if (fixElapsedRealtimeNanos > 0L && nowElapsedRealtimeNanos >= fixElapsedRealtimeNanos) {
+                return (nowElapsedRealtimeNanos - fixElapsedRealtimeNanos) / 1_000_000L <= maxAgeMs
+            }
+            if (fixWallTimeMs > 0L && nowWallTimeMs >= fixWallTimeMs) {
+                return (nowWallTimeMs - fixWallTimeMs) <= maxAgeMs
+            }
+            return false
+        }
 
         private fun isValidCoords(lat: Double, lon: Double): Boolean {
             return lat.isFinite() && lon.isFinite() && (lat != 0.0 || lon != 0.0)

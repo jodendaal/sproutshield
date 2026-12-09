@@ -45,6 +45,8 @@ class SproutAccessibilityService : AccessibilityService() {
     @Volatile
     private var lastPolicySyncAt: Long = 0L
     @Volatile
+    private var lastLocationSyncAttemptAt: Long = 0L
+    @Volatile
     private var cachedExemptPackages: Set<String> = emptySet()
     @Volatile
     private var lastExemptRefreshAt: Long = 0L
@@ -128,6 +130,20 @@ class SproutAccessibilityService : AccessibilityService() {
                             PolicyCache.persistAndUpdate(this@SproutAccessibilityService, response)
                             SproutVpnService.startIfEnabledAndPrepared(this@SproutAccessibilityService)
                         }
+                    }
+                }
+
+                val lastLocCheck = maxOf(
+                    lastLocationSyncAttemptAt,
+                    SproutWorker.getLastLocationCheckedAt(this@SproutAccessibilityService)
+                )
+                if (now - lastLocCheck >= SproutWorker.ACTIVE_SCREEN_LOCATION_INTERVAL_MS &&
+                    SecureStorage.getInstance(this@SproutAccessibilityService).isPaired
+                ) {
+                    lastLocationSyncAttemptAt = now
+                    launch(Dispatchers.IO) {
+                        SproutWorker.resetIdleBackoff(this@SproutAccessibilityService)
+                        SproutWorker.syncLocationBestEffort(this@SproutAccessibilityService, preferFresh = true)
                     }
                 }
 
