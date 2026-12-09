@@ -330,7 +330,15 @@ public partial class UsageWindow : Window
         if (_webViewInitialized || _webViewUnavailable) return;
         try
         {
-            await LocationWebView.EnsureCoreWebView2Async();
+            var userDataFolder = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SproutShield",
+                "WebView2");
+            Directory.CreateDirectory(userDataFolder);
+
+            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userDataFolder);
+            await LocationWebView.EnsureCoreWebView2Async(env);
+
             var htmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "location-map.html");
             if (File.Exists(htmlPath))
             {
@@ -340,13 +348,28 @@ public partial class UsageWindow : Window
                     if (_lastLocationHistory is not null)
                         PostMapRender(_lastLocationHistory);
                 };
+                _webViewInitialized = true;
             }
-            _webViewInitialized = true;
+            else
+            {
+                _webViewUnavailable = true;
+                LocationWebView.Visibility = Visibility.Collapsed;
+                WebViewFallbackText.Text = $"Map asset not found at: {htmlPath}";
+                WebViewFallbackBanner.Visibility = Visibility.Visible;
+            }
         }
-        catch
+        catch (Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException)
         {
             _webViewUnavailable = true;
             LocationWebView.Visibility = Visibility.Collapsed;
+            WebViewFallbackText.Text = "Interactive map requires Microsoft Edge WebView2 Runtime. Your stops timeline is shown below.";
+            WebViewFallbackBanner.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            _webViewUnavailable = true;
+            LocationWebView.Visibility = Visibility.Collapsed;
+            WebViewFallbackText.Text = $"Interactive map unavailable ({ex.Message}). Your stops timeline is shown below.";
             WebViewFallbackBanner.Visibility = Visibility.Visible;
         }
     }

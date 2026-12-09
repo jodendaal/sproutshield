@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -956,6 +959,54 @@ private fun ChildActivityHome(
                     HorizontalDivider(color = SproutBorder, thickness = 0.8.dp)
                 }
             }
+        },
+        bottomBar = {
+            Column(modifier = Modifier.background(SproutSurface)) {
+                HorizontalDivider(color = SproutBorder, thickness = 0.8.dp)
+                NavigationBar(
+                    containerColor = SproutSurface,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationBarItem(
+                        selected = activityTab == 0,
+                        onClick = { activityTab = 0 },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_clock),
+                                contentDescription = "Screen Time",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        label = { Text("Screen Time") },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = SproutPrimary,
+                            selectedTextColor = SproutPrimary,
+                            indicatorColor = SproutPrimaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                    NavigationBarItem(
+                        selected = activityTab == 1,
+                        onClick = { activityTab = 1 },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_map_pin),
+                                contentDescription = "My Location",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        label = { Text("My Location") },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = SproutPrimary,
+                            selectedTextColor = SproutPrimary,
+                            indicatorColor = SproutPrimaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+            }
         }
     ) { innerPadding ->
         Column(
@@ -1066,6 +1117,12 @@ private fun ChildActivityHome(
                 onSetPin = onSetPin
             )
 
+            if (activityTab == 1) {
+                LocationHistorySection(repository = repository)
+                Spacer(modifier = Modifier.height(16.dp))
+                return@Column
+            }
+
             SproutSectionCard(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier.padding(bottom = 14.dp)
@@ -1141,46 +1198,6 @@ private fun ChildActivityHome(
                         onSendCheckIn(note)
                     }
                 )
-            }
-
-            // Screen Time vs My Location segmented switcher
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SproutSurfaceSubtle,
-                border = BorderStroke(1.dp, SproutBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 14.dp)
-            ) {
-                Row(modifier = Modifier.padding(4.dp)) {
-                    listOf("Screen Time" to 0, "My Location" to 1).forEach { (label, idx) ->
-                        val selected = activityTab == idx
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) SproutSurface else Color.Transparent,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { activityTab = idx }
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (activityTab == 1) {
-                LocationHistorySection(repository = repository)
-                Spacer(modifier = Modifier.height(16.dp))
-                return@Column
             }
 
             // Screen Time section header + segmented toggle

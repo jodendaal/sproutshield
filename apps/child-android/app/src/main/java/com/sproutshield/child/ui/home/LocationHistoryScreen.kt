@@ -1,17 +1,22 @@
 package com.sproutshield.child.ui.home
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -30,18 +34,20 @@ import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,11 +57,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.sproutshield.child.BuildConfig
+import com.sproutshield.child.R
 import com.sproutshield.child.data.remote.model.DeviceLocationHistoryDto
 import com.sproutshield.child.data.remote.model.LocationHistoryPointDto
 import com.sproutshield.child.data.remote.model.LocationHistoryStopDto
@@ -65,6 +73,7 @@ import com.sproutshield.child.ui.components.SproutSectionCard
 import com.sproutshield.child.ui.theme.SproutBorder
 import com.sproutshield.child.ui.theme.SproutPrimary
 import com.sproutshield.child.ui.theme.SproutPrimaryContainer
+import com.sproutshield.child.ui.theme.SproutSurface
 import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,7 +96,6 @@ import kotlin.math.roundToInt
 
 private enum class HistoryRangePreset(val label: String) {
     TODAY("Today"),
-    YESTERDAY("Yesterday"),
     DAYS_7("7d"),
     DAYS_30("30d"),
     CUSTOM("Custom")
@@ -100,13 +108,13 @@ private enum class HistoryMapViewMode(val label: String) {
 }
 
 private enum class HistoryPrecisionOption(val apiValue: String, val label: String) {
-    ALL("all", "All"),
-    PRECISE("precise", "Precise"),
-    APPROX("approximate", "Approx"),
+    ALL("all", "All fixes"),
+    PRECISE("precise", "Precise GPS"),
+    APPROX("approximate", "Approximate"),
     CHECK_IN("check_in", "Check-ins")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LocationHistorySection(
     repository: ChildRepository,
@@ -124,6 +132,7 @@ fun LocationHistorySection(
     var customStartMs by remember { mutableStateOf<Long?>(null) }
     var customEndMs by remember { mutableStateOf<Long?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
 
     var precisionOption by remember { mutableStateOf(HistoryPrecisionOption.ALL) }
     var viewMode by remember { mutableStateOf(HistoryMapViewMode.ROUTE) }
@@ -141,16 +150,15 @@ fun LocationHistorySection(
     var playbackSpeed by remember { mutableIntStateOf(1) }
     var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
 
+    val activeFilterCount = (if (selectedDeviceId != null) 1 else 0) +
+        (if (precisionOption != HistoryPrecisionOption.ALL) 1 else 0)
+
     fun computeUtcWindow(): Pair<String, String> {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val (startDate, endDate) = when (rangePreset) {
             HistoryRangePreset.TODAY -> {
                 val d = today.plusDays(dayOffset.toLong())
-                d to d
-            }
-            HistoryRangePreset.YESTERDAY -> {
-                val d = today.minusDays(1).plusDays(dayOffset.toLong())
                 d to d
             }
             HistoryRangePreset.DAYS_7 -> today.minusDays(6) to today
@@ -226,90 +234,102 @@ fun LocationHistorySection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // Date Range Selector
+        // Single clean top bar: Date Range segmented pill + Filters button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(bottom = if (rangePreset == HistoryRangePreset.TODAY) 6.dp else 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HistoryRangePreset.entries.forEach { preset ->
-                FilterChip(
-                    selected = rangePreset == preset,
-                    onClick = {
-                        if (preset == HistoryRangePreset.CUSTOM) {
-                            showDatePicker = true
-                        } else {
-                            rangePreset = preset
-                            dayOffset = 0
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SproutSurfaceSubtle,
+                border = BorderStroke(1.dp, SproutBorder)
+            ) {
+                Row(modifier = Modifier.padding(3.dp)) {
+                    HistoryRangePreset.entries.forEach { preset ->
+                        val selected = rangePreset == preset
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) SproutSurface else Color.Transparent,
+                            modifier = Modifier.clickable {
+                                if (preset == HistoryRangePreset.CUSTOM) {
+                                    showDatePicker = true
+                                } else {
+                                    rangePreset = preset
+                                    dayOffset = 0
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
-                    },
-                    label = { Text(preset.label) }
-                )
+                    }
+                }
             }
-            if (rangePreset == HistoryRangePreset.TODAY || rangePreset == HistoryRangePreset.YESTERDAY) {
-                OutlinedButton(
-                    onClick = { dayOffset -= 1 },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
-                ) { Text("‹ Prev") }
-                OutlinedButton(
-                    onClick = { dayOffset += 1 },
-                    enabled = if (rangePreset == HistoryRangePreset.TODAY) dayOffset < 0 else dayOffset < 1,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
-                ) { Text("Next ›") }
+
+            OutlinedButton(
+                onClick = { showFiltersSheet = true },
+                shape = RoundedCornerShape(11.dp),
+                border = BorderStroke(1.dp, if (activeFilterCount > 0) SproutPrimary else SproutBorder),
+                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sliders),
+                    contentDescription = null,
+                    tint = if (activeFilterCount > 0) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = if (activeFilterCount > 0) "Filters ($activeFilterCount)" else "Filters",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (activeFilterCount > 0) SproutPrimary else MaterialTheme.colorScheme.onSurface
+                )
             }
         }
 
-        // Device Filter (only if this person has > 1 device)
-        if (devices.size > 1 || selectedDeviceId != null) {
+        // Slim day stepper when viewing single day
+        if (rangePreset == HistoryRangePreset.TODAY) {
+            val targetDate = LocalDate.now(ZoneId.systemDefault()).plusDays(dayOffset.toLong())
+            val dayLabel = when (dayOffset) {
+                0 -> "Today, ${targetDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                -1 -> "Yesterday, ${targetDate.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                else -> targetDate.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = selectedDeviceId == null,
-                    onClick = { selectedDeviceId = null },
-                    label = { Text("All my devices") }
-                )
-                devices.forEach { dev ->
-                    FilterChip(
-                        selected = selectedDeviceId == dev.deviceId,
-                        onClick = { selectedDeviceId = if (selectedDeviceId == dev.deviceId) null else dev.deviceId },
-                        label = { Text(dev.deviceName) }
-                    )
-                }
-            }
-        }
+                TextButton(
+                    onClick = { dayOffset -= 1 },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp)
+                ) { Text("‹ Prev", style = MaterialTheme.typography.labelMedium) }
 
-        // View Mode + Precision Filter
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            HistoryMapViewMode.entries.forEach { vm ->
-                FilterChip(
-                    selected = viewMode == vm,
-                    onClick = { viewMode = vm },
-                    label = { Text(vm.label) }
+                Text(
+                    text = dayLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            HistoryPrecisionOption.entries.forEach { opt ->
-                FilterChip(
-                    selected = precisionOption == opt,
-                    onClick = { precisionOption = opt },
-                    label = { Text(opt.label) }
-                )
+
+                TextButton(
+                    onClick = { dayOffset += 1 },
+                    enabled = dayOffset < 0,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp)
+                ) { Text("Next ›", style = MaterialTheme.typography.labelMedium) }
             }
         }
 
@@ -337,12 +357,12 @@ fun LocationHistorySection(
             )
         }
 
-        // Map Card
+        // Map Card with floating Route/Points/Heatmap switcher
         SproutSectionCard(
             contentPadding = PaddingValues(0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(340.dp)
+                .height(370.dp)
                 .padding(bottom = 12.dp)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -357,6 +377,7 @@ fun LocationHistorySection(
                     },
                     update = { mapView ->
                         renderOsmHistoryMap(
+                            context = context,
                             mapView = mapView,
                             devices = devices,
                             places = places,
@@ -373,18 +394,48 @@ fun LocationHistorySection(
                     }
                 )
 
+                // Floating Route / Points / Heatmap pill
+                Surface(
+                    shape = RoundedCornerShape(11.dp),
+                    color = SproutSurface.copy(alpha = 0.95f),
+                    border = BorderStroke(1.dp, SproutBorder),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                ) {
+                    Row(modifier = Modifier.padding(3.dp)) {
+                        HistoryMapViewMode.entries.forEach { vm ->
+                            val selected = viewMode == vm
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) SproutPrimary else Color.Transparent,
+                                modifier = Modifier.clickable { viewMode = vm }
+                            ) {
+                                Text(
+                                    text = vm.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (isLoading) {
                     Surface(
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = Color.White.copy(alpha = 0.92f),
                         shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
                     ) {
                         Text(
-                            text = "Loading history…",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            text = "Loading…",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -411,7 +462,7 @@ fun LocationHistorySection(
                             isPlaying = !isPlaying
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(32.dp)
                     ) {
                         Text(if (isPlaying) "Pause" else "Play")
                     }
@@ -425,15 +476,15 @@ fun LocationHistorySection(
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        modifier = Modifier.height(32.dp)
                     ) {
                         Text("${playbackSpeed}x")
                     }
+                    Spacer(modifier = Modifier.weight(1f))
                     Text(
                         text = formatShortTime(currentTs),
                         style = MaterialTheme.typography.labelMedium,
-                        color = SproutPrimary,
-                        modifier = Modifier.weight(1f)
+                        color = SproutPrimary
                     )
                 }
                 Slider(
@@ -544,6 +595,92 @@ fun LocationHistorySection(
         }
     }
 
+    if (showFiltersSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFiltersSheet = false },
+            sheetState = sheetState,
+            containerColor = SproutSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "Filter Location History",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+
+                if (devices.size > 1 || selectedDeviceId != null) {
+                    Text(
+                        text = "Device",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(bottom = 14.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedDeviceId == null,
+                            onClick = { selectedDeviceId = null },
+                            label = { Text("All my devices") }
+                        )
+                        devices.forEach { dev ->
+                            FilterChip(
+                                selected = selectedDeviceId == dev.deviceId,
+                                onClick = { selectedDeviceId = if (selectedDeviceId == dev.deviceId) null else dev.deviceId },
+                                label = { Text(dev.deviceName) }
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Fix precision",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(bottom = 18.dp)
+                ) {
+                    HistoryPrecisionOption.entries.forEach { opt ->
+                        FilterChip(
+                            selected = precisionOption == opt,
+                            onClick = { precisionOption = opt },
+                            label = { Text(opt.label) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    if (activeFilterCount > 0) {
+                        TextButton(onClick = {
+                            selectedDeviceId = null
+                            precisionOption = HistoryPrecisionOption.ALL
+                        }) { Text("Reset") }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Button(
+                        onClick = { showFiltersSheet = false },
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Done") }
+                }
+            }
+        }
+    }
+
     if (showDatePicker) {
         val pickerState = rememberDateRangePickerState()
         DatePickerDialog(
@@ -576,7 +713,44 @@ private fun MetricBox(label: String, value: String, modifier: Modifier = Modifie
     }
 }
 
+private fun createCirclePinDrawable(
+    context: Context,
+    label: String?,
+    fillColor: Int,
+    sizeDp: Int = 26
+): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val sizePx = (sizeDp * density).roundToInt().coerceAtLeast(16)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+    val r = (sizePx / 2f) - (2f * density)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 2.2f * density
+    }
+    canvas.drawCircle(cx, cy, r, fillPaint)
+    canvas.drawCircle(cx, cy, r, borderPaint)
+
+    if (!label.isNullOrEmpty()) {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = 11f * density
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(label, cx, textY, textPaint)
+    }
+    return BitmapDrawable(context.resources, bitmap)
+}
+
 private fun renderOsmHistoryMap(
+    context: Context,
     mapView: MapView,
     devices: List<DeviceLocationHistoryDto>,
     places: List<SavedPlaceDto>,
@@ -622,11 +796,15 @@ private fun renderOsmHistoryMap(
             mapView.overlays.add(line)
 
             dev.stops.forEachIndexed { stopIdx, stop ->
+                val pinColor = if (stop.hasCheckIn) AndroidColor.rgb(217, 119, 6) else color
+                val pinLabel = if (stop.hasCheckIn) "★" else "${stopIdx + 1}"
+                val isSelected = selectedStopId == stop.id
                 val marker = Marker(mapView).apply {
                     position = GeoPoint(stop.latitude, stop.longitude)
+                    icon = createCirclePinDrawable(context, pinLabel, pinColor, if (isSelected) 30 else 26)
                     title = stop.placeName ?: "Stop ${stopIdx + 1}"
                     snippet = "${max(1, stop.durationSeconds / 60)}m · ${formatShortDateTime(stop.startedAt)}"
-                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                     setOnMarkerClickListener { m, _ ->
                         m.showInfoWindow()
                         onStopTapped(stop)
@@ -637,8 +815,10 @@ private fun renderOsmHistoryMap(
             }
         } else if (viewMode == HistoryMapViewMode.POINTS) {
             pts.forEach { p ->
+                val dotColor = if (p.source == "check_in") AndroidColor.rgb(217, 119, 6) else color
                 val marker = Marker(mapView).apply {
                     position = GeoPoint(p.latitude, p.longitude)
+                    icon = createCirclePinDrawable(context, null, dotColor, 14)
                     title = if (p.precision == "approximate") "Approximate (±${p.accuracyMeters?.roundToInt() ?: 0}m)" else "Precise GPS"
                     snippet = formatShortDateTime(p.timestamp)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
@@ -651,6 +831,7 @@ private fun renderOsmHistoryMap(
             interpolateAndroidPoint(pts, playbackTsMs)?.let { gp ->
                 val pbMarker = Marker(mapView).apply {
                     position = gp
+                    icon = createCirclePinDrawable(context, "●", AndroidColor.rgb(225, 29, 72), 22)
                     title = dev.deviceName
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 }

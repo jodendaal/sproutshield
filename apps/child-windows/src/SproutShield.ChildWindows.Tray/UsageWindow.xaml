@@ -80,6 +80,153 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="StepIconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModernComboBoxItemStyle" TargetType="ComboBoxItem">
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="#0F172A" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="7" Margin="3,1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#DCFCE7" />
+                                <Setter Property="Foreground" Value="#14532D" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModernComboBoxStyle" TargetType="ComboBox">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="#0F172A" />
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="#CBD5E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="11,0,28,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource ModernComboBoxItemStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleBtn"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          Background="{TemplateBinding Background}"
+                                          BorderBrush="{TemplateBinding BorderBrush}"
+                                          BorderThickness="{TemplateBinding BorderThickness}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="10">
+                                            <Grid>
+                                                <Path Data="M4,6 L8,10 L12,6"
+                                                      Stroke="#64748B"
+                                                      StrokeThickness="1.7"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      Width="14" Height="14"
+                                                      Stretch="None"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,9,0" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#F8FAFC" />
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#94A3B8" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#15803D" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Margin="{TemplateBinding Padding}"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left" />
+
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   PlacementTarget="{Binding ElementName=ToggleBtn}"
+                                   VerticalOffset="4"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Slide">
+                                <Border Background="#FFFFFF"
+                                        BorderBrush="#CBD5E1"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="240"
+                                        Padding="2,3">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -332,9 +479,17 @@
                                 </StackPanel>
                             </Border>
 
-                            <StackPanel x:Name="LocDayStepperPanel" Orientation="Horizontal" Margin="0,0,8,4">
-                                <Button Content="‹" Width="28" Height="28" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" Cursor="Hand" Click="LocPrevDay_Click" Margin="0,0,4,0" />
-                                <Button x:Name="LocNextDayBtn" Content="›" Width="28" Height="28" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" Cursor="Hand" Click="LocNextDay_Click" />
+                            <StackPanel x:Name="LocDayStepperPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,4">
+                                <Button Style="{StaticResource StepIconButtonStyle}" ToolTip="Previous day" Click="LocPrevDay_Click" Margin="0,0,5,0">
+                                    <Path Data="M9.5,3 L4.5,8 L9.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="14" Height="16" Stretch="None" />
+                                </Button>
+                                <Button x:Name="LocNextDayBtn" Style="{StaticResource StepIconButtonStyle}" ToolTip="Next day" Click="LocNextDay_Click">
+                                    <Path Data="M6.5,3 L11.5,8 L6.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          Width="14" Height="16" Stretch="None" />
+                                </Button>
                             </StackPanel>
 
                             <StackPanel x:Name="LocCustomDatesPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,8,4">
@@ -345,14 +500,14 @@
                         </WrapPanel>
 
                         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <ComboBox x:Name="LocDeviceCombo" Width="165" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
-                            <ComboBox x:Name="LocPrecisionCombo" Width="140" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed">
+                            <ComboBox x:Name="LocDeviceCombo" Style="{StaticResource ModernComboBoxStyle}" Width="165" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
+                            <ComboBox x:Name="LocPrecisionCombo" Style="{StaticResource ModernComboBoxStyle}" Width="150" Margin="0,0,8,0" SelectionChanged="LocFilter_Changed">
                                 <ComboBoxItem Content="All fixes" Tag="all" IsSelected="True" />
                                 <ComboBoxItem Content="Precise GPS only" Tag="precise" />
                                 <ComboBoxItem Content="Approximate only" Tag="approximate" />
                                 <ComboBoxItem Content="Check-ins only" Tag="check_in" />
                             </ComboBox>
-                            <ComboBox x:Name="LocViewModeCombo" Width="115" SelectionChanged="LocViewMode_Changed">
+                            <ComboBox x:Name="LocViewModeCombo" Style="{StaticResource ModernComboBoxStyle}" Width="120" SelectionChanged="LocViewMode_Changed">
                                 <ComboBoxItem Content="Route" Tag="route" IsSelected="True" />
                                 <ComboBoxItem Content="All Points" Tag="points" />
                                 <ComboBoxItem Content="Heatmap" Tag="heatmap" />
@@ -371,7 +526,7 @@
                     <Grid>
                         <wv2:WebView2 x:Name="LocationWebView" />
                         <Border x:Name="WebViewFallbackBanner" Background="#F8FAFC" Visibility="Collapsed" Padding="20">
-                            <TextBlock Text="Interactive map requires Microsoft Edge WebView2 Runtime. Your stops timeline is shown below."
+                            <TextBlock x:Name="WebViewFallbackText" Text="Interactive map requires Microsoft Edge WebView2 Runtime. Your stops timeline is shown below."
                                        Foreground="#64748B" FontSize="13" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
                         </Border>
                     </Grid>
@@ -386,8 +541,24 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="12,5" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0" />
-                            <Button x:Name="LocSpeedBtn" Grid.Column="1" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="10,5" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0" />
+                            <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="13,6" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                            <Button x:Name="LocSpeedBtn" Grid.Column="1" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
                             <TextBlock x:Name="LocPlaybackTimeText" Grid.Column="2" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center" HorizontalAlignment="Right" />
                         </Grid>
                         <Slider x:Name="LocPlaybackSlider" Minimum="0" Maximum="1000" ValueChanged="LocPlaybackSlider_ValueChanged" />
