@@ -46,7 +46,7 @@ Downloads and runs a local model inside Docker. No API keys needed, no data leav
 ./scripts/setup.sh full
 ```
 
-The default model is `llama3.2` (small, fast, CPU-friendly). On first run it will download ~2 GB.
+The default model is `qwen2.5:3b` (~1.9 GB, fast and reliable JSON output on CPU; optionally use `gemma3:4b` on hosts with 8–10 GB+ RAM). On first run it will download ~2 GB.
 
 ### `litellm` — connect to external providers
 Use OpenAI, Anthropic, Groq, or your own Ollama instance via a single LiteLLM proxy.

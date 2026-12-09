@@ -52,7 +52,7 @@ services:
 ./scripts/setup.sh full
 ```
 
-Default model: `ollama/llama3.2` (~2 GB, runs on CPU).
+Default model: `ollama/qwen2.5:3b` (~1.9 GB, fast and reliable JSON on CPU; optionally `ollama/gemma3:4b` for extra nuance on hosts with 8–10 GB+ RAM).
 
 ### Enable with LiteLLM + external provider
 
@@ -81,7 +81,7 @@ Response:
   "risk_level": "HIGH",
   "reasoning": "A stranger soliciting photos from a minor...",
   "raw_response": "...",
-  "model": "ollama/llama3.2"
+  "model": "ollama/qwen2.5:3b"
 }
 ```
 
@@ -128,11 +128,12 @@ We recommend starting with Ollama or Groq to keep costs low.
 
 ## Fallback behaviour
 
-If the LLM is unavailable or slow:
+If the LLM is unavailable, rate-limited, or under heavy load:
 
-1. The endpoint returns `503 Service Unavailable` or `502 Bad Gateway`.
-2. The dashboard still shows the raw alert from Lighthouse Keeper.
-3. Alerts are never lost thanks to the offline alert queue in the child app.
+1. The server caps concurrent LLM calls (`LLM_MAX_CONCURRENCY`, default `2`; set to `1` for CPU-only Ollama), queues excess requests up to `LLM_MAX_QUEUE_SIZE` (default `20`), retries transient `429`/`502`/`503`/`504` errors, and opens a short circuit breaker on repeated failures — returning `429` or `503` with a `Retry-After` header.
+2. Child agents (Windows and Android) queue failed `/triage` items locally (deduplicated by fingerprint) instead of immediately creating un-triaged local alerts, and retry `/triage` in the background.
+3. If an item still cannot be triaged after the 20-minute safety-valve TTL, the agent falls back to a direct local alert so real threats are never silently dropped during extended outages.
+4. In LiteLLM (`services/litellm/config.yaml`), you can also configure `router_settings.fallbacks` to automatically fail over from an external/primary model to a local CPU Ollama model (`ollama/qwen2.5:3b` or `ollama/gemma3:4b`).
 
 ## Configuration reference
 
@@ -140,7 +141,13 @@ If the LLM is unavailable or slow:
 |---|---|---|
 | `LLM_ENABLED` | `false` | Enable LLM analysis |
 | `LLM_BASE_URL` | `http://localhost:4000` | LiteLLM/Ollama endpoint |
-| `LLM_MODEL` | `ollama/llama3.2` | Model identifier |
+| `LLM_MODEL` | `ollama/qwen2.5:3b` | Model identifier |
 | `LLM_API_KEY` | (empty) | API key for LiteLLM proxy |
+| `LLM_MAX_CONCURRENCY` | `2` | Max concurrent LLM triage calls (use `1` for CPU-only Ollama) |
+| `LLM_MAX_QUEUE_SIZE` | `20` | Max queued triage requests waiting for a slot |
+| `LLM_QUEUE_WAIT_TIMEOUT_SECONDS` | `15.0` | Max seconds a request waits in the server queue before `429` |
+| `LLM_RETRY_ATTEMPTS` | `2` | Attempts per triage call for transient `429`/`502`/`503`/`504` errors |
+| `LLM_CIRCUIT_BREAKER_THRESHOLD` | `3` | Consecutive failures before opening the circuit breaker |
+| `LLM_CIRCUIT_BREAKER_COOLDOWN_SECONDS` | `30.0` | Circuit breaker open duration in seconds |
 | `LLM_LOG_TRAINING_FEEDBACK` | `false` | Log AI triage verdicts on server to `feedback.jsonl` (`false_positive` / `true_positive` / `wrong_category`) |
 | `LLM_TRAINING_FEEDBACK_PATH` | (auto alongside DB) | Custom path for server `feedback.jsonl` (defaults to `/data/feedback.jsonl` in Docker) |

@@ -28,7 +28,7 @@ case "${PROFILE}" in
     echo "🐳 Starting full stack (backend + web + Ollama + LiteLLM)..."
     docker compose -f docker-compose.yml -f docker-compose.full.yml up --build -d
     echo "⬇️  Pulling default Ollama model (this may take a few minutes)..."
-    docker exec -it sproutshield-ollama ollama pull llama3.2 || true
+    docker exec -it sproutshield-ollama ollama pull qwen2.5:3b || true
     ;;
   litellm)
     echo "🐳 Starting LiteLLM stack (backend + web + LiteLLM proxy)..."

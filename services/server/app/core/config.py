@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     llm_enabled: bool = False
     llm_base_url: str = "http://localhost:4000"
-    llm_model: str = "ollama/llama3.2"
+    llm_model: str = "ollama/qwen2.5:3b"
     llm_api_key: str = "sk-sproutshield-local"
     llm_log_training_feedback: bool = False
     llm_training_feedback_path: str = ""

@@ -22,7 +22,7 @@ services:
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - LLM_ENABLED=${LLM_ENABLED:-false}
       - LLM_BASE_URL=${LLM_BASE_URL:-http://localhost:4000}
-      - LLM_MODEL=${LLM_MODEL:-ollama/llama3.2}
+      - LLM_MODEL=${LLM_MODEL:-ollama/qwen2.5:3b}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_LOG_TRAINING_FEEDBACK=${LLM_LOG_TRAINING_FEEDBACK:-false}
       - LLM_TRAINING_FEEDBACK_PATH=${LLM_TRAINING_FEEDBACK_PATH:-}

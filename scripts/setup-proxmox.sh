@@ -41,7 +41,7 @@ services:
       - CORS_ORIGINS=http://${IP},http://${IP}:3000
       - LLM_ENABLED=false
       - LLM_BASE_URL=http://localhost:4000
-      - LLM_MODEL=ollama/llama3.2
+      - LLM_MODEL=ollama/qwen2.5:3b
       - LLM_API_KEY=
   web:
     network_mode: host

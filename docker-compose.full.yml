@@ -19,8 +19,9 @@ services:
       - JWT_SECRET=${JWT_SECRET:-change-me-in-production}
       - LLM_ENABLED=true
       - LLM_BASE_URL=http://litellm:4000
-      - LLM_MODEL=ollama/llama3.2
+      - LLM_MODEL=${LLM_MODEL:-ollama/qwen2.5:3b}
       - LLM_API_KEY=${LITELLM_API_KEY:-sk-sproutshield-local}
+      - LLM_MAX_CONCURRENCY=${LLM_MAX_CONCURRENCY:-1}
       - LLM_LOG_TRAINING_FEEDBACK=${LLM_LOG_TRAINING_FEEDBACK:-false}
       - LLM_TRAINING_FEEDBACK_PATH=${LLM_TRAINING_FEEDBACK_PATH:-}
     depends_on:
@@ -53,6 +54,8 @@ services:
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=30m
     # CPU-only by default. Uncomment the deploy block for GPU acceleration.
     # deploy:
     #   resources:
