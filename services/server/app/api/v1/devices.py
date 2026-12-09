@@ -1022,6 +1022,7 @@ async def triage_device_content(
             local_category=payload.local_category,
             local_severity=payload.local_severity,
             local_confidence=payload.local_confidence,
+            include_anonymized_text=settings.llm_log_training_feedback,
         )
     except LLMNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -1030,6 +1031,9 @@ async def triage_device_content(
 
     from app.db.models import Alert
 
+    # Preserve the unmodified LLM verdict for training feedback logging so local_override
+    # mutations below never overwrite the LLM's actual category/severity/confidence.
+    llm_verdict = dict(verdict)
     local_override = False
     should_create = verdict["should_alert"] and verdict["severity"] in {"review", "high"}
     if should_create and not policy_ml.is_category_enabled(verdict.get("category")):
@@ -1064,7 +1068,7 @@ async def triage_device_content(
                 local_severity=payload.local_severity,
                 local_confidence=payload.local_confidence,
                 fingerprint=payload.fingerprint,
-                verdict=verdict,
+                verdict=llm_verdict,
                 alert_created=False,
                 alert_id=None,
             )
@@ -1116,7 +1120,7 @@ async def triage_device_content(
             local_severity=payload.local_severity,
             local_confidence=payload.local_confidence,
             fingerprint=payload.fingerprint,
-            verdict=verdict,
+            verdict=llm_verdict,
             alert_created=True,
             alert_id=alert.id,
         )

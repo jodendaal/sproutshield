@@ -1066,7 +1066,11 @@ export default function PolicyPage() {
                           </div>
                           <p style={{ color: "var(--muted)", fontSize: "0.81rem", margin: 0 }}>
                             {feedbackStats && feedbackStats.total_entries > 0
-                              ? `${feedbackStats.total_entries} logged (${feedbackStats.false_positives} false_positive · ${feedbackStats.true_positives} true_positive · ${feedbackStats.wrong_category} wrong_category)`
+                              ? `${feedbackStats.total_entries} logged (${feedbackStats.false_positives} false_positive · ${feedbackStats.true_positives} true_positive · ${feedbackStats.wrong_category} wrong_category${
+                                  typeof feedbackStats.anonymized_entries === "number"
+                                    ? ` · ${feedbackStats.anonymized_entries} anonymized`
+                                    : ""
+                                })`
                               : "No AI triage examples logged yet."}
                           </p>
                           <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -1077,7 +1081,7 @@ export default function PolicyPage() {
                               onClick={async () => {
                                 setDownloadingFeedback(true);
                                 try {
-                                  await api.downloadTrainingFeedbackJsonl(familyId || undefined);
+                                  await api.downloadTrainingFeedbackJsonl(familyId || undefined, false);
                                 } catch (err: any) {
                                   setError(err.message);
                                 } finally {
@@ -1087,6 +1091,28 @@ export default function PolicyPage() {
                               style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
                             >
                               {downloadingFeedback ? "Downloading…" : "Download feedback.jsonl"}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={
+                                !feedbackStats ||
+                                (feedbackStats.anonymized_entries ?? 0) === 0 ||
+                                downloadingFeedback
+                              }
+                              onClick={async () => {
+                                setDownloadingFeedback(true);
+                                try {
+                                  await api.downloadTrainingFeedbackJsonl(familyId || undefined, true);
+                                } catch (err: any) {
+                                  setError(err.message);
+                                } finally {
+                                  setDownloadingFeedback(false);
+                                }
+                              }}
+                              style={{ padding: "0.3rem 0.65rem", fontSize: "0.82rem" }}
+                            >
+                              {downloadingFeedback ? "Downloading…" : "Download anonymized JSONL"}
                             </button>
                             <button
                               type="button"

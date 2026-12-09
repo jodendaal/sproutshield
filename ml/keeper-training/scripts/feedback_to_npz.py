@@ -32,6 +32,12 @@ def resolve_target(entry: dict) -> tuple[np.ndarray, float] | None:
     tag = (entry.get("FeedbackTag") or "").strip().lower()
     expected = (entry.get("ExpectedCategory") or "").strip().lower()
     predicted = (entry.get("Category") or "").strip().lower()
+    note = (entry.get("FeedbackNote") or "").strip().lower()
+
+    # Guard against legacy pre-v0.2.3 exports where LLM-suppressed local overrides
+    # were erroneously tagged true_positive.
+    if tag != "false_positive" and "server_llm_suppressed" in note:
+        return None
 
     if tag in ("false_positive", "ui_noise"):
         return ALL_NONE.copy(), 3.5
@@ -61,6 +67,16 @@ def main():
     parser.add_argument("--input", required=True, help="Path to exported feedback.jsonl")
     parser.add_argument("--out", default="data/processed/user_feedback.npz", help="Output .npz path")
     parser.add_argument("--spm", default="weights/keeper.spm", help="Path to keeper.spm")
+    parser.add_argument(
+        "--prefer-anonymized",
+        action="store_true",
+        help="Use AnonymizedText when available, falling back to FullText/TextPreview",
+    )
+    parser.add_argument(
+        "--require-anonymized",
+        action="store_true",
+        help="Only include rows that have AnonymizedText (or were exported with Anonymized=true)",
+    )
     args = parser.parse_args()
 
     sp = spm.SentencePieceProcessor(model_file=args.spm)
@@ -76,7 +92,17 @@ def main():
             if not line:
                 continue
             entry = json.loads(line)
-            text = (entry.get("FullText") or entry.get("TextPreview") or "").strip()
+            if args.require_anonymized:
+                if entry.get("Anonymized") is True:
+                    text = (entry.get("FullText") or entry.get("TextPreview") or "").strip()
+                else:
+                    text = (entry.get("AnonymizedText") or "").strip()
+            elif args.prefer_anonymized:
+                text = (
+                    entry.get("AnonymizedText") or entry.get("FullText") or entry.get("TextPreview") or ""
+                ).strip()
+            else:
+                text = (entry.get("FullText") or entry.get("TextPreview") or "").strip()
             if not text:
                 skipped += 1
                 continue

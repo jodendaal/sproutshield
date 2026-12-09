@@ -98,6 +98,22 @@ def resolve_feedback_file_path() -> Path:
     return Path("./feedback.jsonl").resolve()
 
 
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(r"(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{3,4}\)?[\s.-]?)\d{3,4}[\s.-]?\d{3,4}(?!\w)")
+
+
+def _scrub_obvious_pii(text: str) -> str:
+    """Deterministic safety net for any email/phone PII missed by the LLM."""
+    scrubbed = _EMAIL_RE.sub("[EMAIL]", text)
+    scrubbed = _PHONE_RE.sub("[PHONE]", scrubbed)
+    return scrubbed
+
+
+def _make_preview(text: str) -> str:
+    single_line = text.replace("\r", " ").replace("\n", " ").strip()
+    return single_line if len(single_line) <= 300 else single_line[:300] + "…"
+
+
 def normalize_text_hash(text: str) -> str:
     normalized = re.sub(r"\s+", " ", text.strip()).upper()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
@@ -166,13 +182,6 @@ def record_triage_training_feedback(
         severity = (local_severity or "review").strip().lower()
         if severity not in {"review", "high"}:
             severity = "review"
-    elif alert_created and local_norm in KEEPER_CATEGORIES:
-        category = local_norm
-        expected_category = map_llm_category_to_keeper(verdict.get("category"), local_norm) or local_norm
-        tag = "true_positive" if expected_category == local_norm else "wrong_category"
-        severity = (local_severity or "review").strip().lower()
-        if severity not in {"review", "high"}:
-            severity = "review"
     elif not llm_confirmed:
         tag = "false_positive"
         expected_category = "none"
@@ -195,11 +204,18 @@ def record_triage_training_feedback(
             category = mapped
             tag = "true_positive"
         expected_category = mapped
-        verdict_sev = str(verdict.get("severity") or "").strip().lower()
-        severity = verdict_sev if verdict_sev in {"review", "high"} else "high"
+        if alert_created and local_norm in KEEPER_CATEGORIES:
+            severity = (local_severity or "review").strip().lower()
+            if severity not in {"review", "high"}:
+                severity = "review"
+        else:
+            verdict_sev = str(verdict.get("severity") or "").strip().lower()
+            severity = verdict_sev if verdict_sev in {"review", "high"} else "high"
 
-    single_line = text.replace("\r", " ").replace("\n", " ").strip()
-    preview = single_line if len(single_line) <= 300 else single_line[:300] + "…"
+    preview = _make_preview(text)
+    raw_anon = verdict.get("anonymized_text")
+    anonymized_text = _scrub_obvious_pii(raw_anon.strip()) if isinstance(raw_anon, str) and raw_anon.strip() else None
+    anonymized_preview = _make_preview(anonymized_text) if anonymized_text else None
     text_hash = normalize_text_hash(text)
     path = resolve_feedback_file_path()
 
@@ -214,6 +230,8 @@ def record_triage_training_feedback(
         "ModelProfile": verdict.get("model"),
         "TextPreview": preview,
         "FullText": text,
+        "AnonymizedPreview": anonymized_preview,
+        "AnonymizedText": anonymized_text,
         "TextLength": len(text),
         "Category": category,
         "Severity": severity,
@@ -223,7 +241,7 @@ def record_triage_training_feedback(
         "AlertId": alert_id,
         "Details": (
             f"LLM triage ({verdict.get('model')}): "
-            f"{'alert_created' if alert_created else 'suppressed'}; "
+            f"{'local_override' if local_override else ('alert_created' if alert_created else 'suppressed')}; "
             f"llm_category={verdict.get('category')}; "
             f"domain={domain or ''}; fingerprint={fingerprint or ''}"
         ),
@@ -288,23 +306,43 @@ def get_training_feedback_stats(allowed_family_ids: set[str]) -> dict[str, Any]:
     false_positives = sum(1 for r in rows if r.get("FeedbackTag") == "false_positive")
     true_positives = sum(1 for r in rows if r.get("FeedbackTag") == "true_positive")
     wrong_category = sum(1 for r in rows if r.get("FeedbackTag") == "wrong_category")
+    anonymized_entries = sum(
+        1 for r in rows if isinstance(r.get("AnonymizedText"), str) and r["AnonymizedText"].strip()
+    )
     return {
         "enabled": bool(settings.llm_enabled and settings.llm_log_training_feedback),
         "total_entries": len(rows),
         "false_positives": false_positives,
         "true_positives": true_positives,
         "wrong_category": wrong_category,
+        "anonymized_entries": anonymized_entries,
     }
 
 
-def export_training_feedback_jsonl(allowed_family_ids: set[str]) -> str:
+def export_training_feedback_jsonl(allowed_family_ids: set[str], *, anonymized: bool = False) -> str:
     path = resolve_feedback_file_path()
     with _lock:
         rows = _read_family_rows_locked(path, allowed_family_ids)
 
     lines: list[str] = []
     for row in rows:
-        exported = {k: v for k, v in row.items() if k not in {"FamilyId", "TextHash"}}
+        if anonymized:
+            anon_text = row.get("AnonymizedText")
+            if not isinstance(anon_text, str) or not anon_text.strip():
+                continue
+            anon_text = anon_text.strip()
+            anon_preview = row.get("AnonymizedPreview") or _make_preview(anon_text)
+            exported = {
+                k: v
+                for k, v in row.items()
+                if k not in {"FamilyId", "TextHash", "DeviceId", "DeviceName", "AnonymizedText", "AnonymizedPreview"}
+            }
+            exported["FullText"] = anon_text
+            exported["TextPreview"] = anon_preview
+            exported["TextLength"] = len(anon_text)
+            exported["Anonymized"] = True
+        else:
+            exported = {k: v for k, v in row.items() if k not in {"FamilyId", "TextHash"}}
         lines.append(json.dumps(exported, ensure_ascii=False))
     return ("\n".join(lines) + "\n") if lines else ""
 

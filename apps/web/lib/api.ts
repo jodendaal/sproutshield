@@ -325,14 +325,16 @@ export const api = {
       `/api/v1/llm/training-feedback${familyId ? `?family_id=${encodeURIComponent(familyId)}` : ""}`,
       { method: "DELETE" }
     ) as Promise<{ removed: number }>,
-  downloadTrainingFeedbackJsonl: async (familyId?: string): Promise<void> => {
+  downloadTrainingFeedbackJsonl: async (familyId?: string, anonymized = false): Promise<void> => {
     const token = getToken();
     const headers: Record<string, string> = {};
     if (token) headers["Authorization"] = `Bearer ${token}`;
+    const params = new URLSearchParams();
+    if (familyId) params.set("family_id", familyId);
+    if (anonymized) params.set("anonymized", "true");
+    const qs = params.toString();
     const res = await fetch(
-      buildUrl(
-        `/api/v1/llm/training-feedback/export${familyId ? `?family_id=${encodeURIComponent(familyId)}` : ""}`
-      ),
+      buildUrl(`/api/v1/llm/training-feedback/export${qs ? `?${qs}` : ""}`),
       { headers }
     );
     if (!res.ok) {
@@ -343,7 +345,7 @@ export const api = {
     try {
       const a = document.createElement("a");
       a.href = url;
-      a.download = "feedback.jsonl";
+      a.download = anonymized ? "feedback-anonymized.jsonl" : "feedback.jsonl";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -419,6 +421,7 @@ export interface TrainingFeedbackStats {
   false_positives: number;
   true_positives: number;
   wrong_category: number;
+  anonymized_entries?: number;
 }
 
 export interface LlmTestResult {
