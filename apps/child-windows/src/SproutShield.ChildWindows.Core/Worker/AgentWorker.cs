@@ -1,4 +1,6 @@
+using System.IO.Pipes;
 using System.Net;
+using System.Text;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -32,6 +34,8 @@ public sealed class AgentWorker : BackgroundService
     private readonly ScreenTextAnalyzer? _screenTextAnalyzer;
     private readonly ICurrentPolicyProvider _policyProvider;
     private readonly ILogger<AgentWorker> _logger;
+    private readonly SemaphoreSlim _syncWakeSignal = new(0, 1);
+    private volatile bool _forcePolicySync;
 
     private Policy _cachedPolicy = new();
 
@@ -121,6 +125,9 @@ public sealed class AgentWorker : BackgroundService
         var lastUpdateCheck = DateTime.UtcNow.AddHours(-6).AddMinutes(2); // first check ~2 min after boot, then every 6h
         var unpairedCleanupDone = false;
 
+        if (OperatingSystem.IsWindows() && _workerOptions.EnforcementEnabled)
+            _ = Task.Run(() => RunPolicySyncPipeListenerAsync(stoppingToken), stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -136,8 +143,17 @@ public sealed class AgentWorker : BackgroundService
                     _apiClient.SetAccessToken(credentials.AccessToken);
 
                     var stillPaired = true;
-                    if (ShouldRun(ref lastPolicySync, _settings.PolicySyncInterval))
+                    var forceSync = _forcePolicySync;
+                    if (forceSync)
+                    {
+                        _forcePolicySync = false;
+                        lastPolicySync = DateTime.UtcNow;
                         stillPaired = await SyncPolicyAsync(credentials.DeviceId, stoppingToken);
+                    }
+                    else if (ShouldRun(ref lastPolicySync, _settings.PolicySyncInterval))
+                    {
+                        stillPaired = await SyncPolicyAsync(credentials.DeviceId, stoppingToken);
+                    }
 
                     if (stillPaired)
                     {
@@ -179,11 +195,71 @@ public sealed class AgentWorker : BackgroundService
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                await _syncWakeSignal.WaitAsync(TimeSpan.FromSeconds(5), stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Requests an immediate policy sync and enforcement pass on the next wakeup.
+    /// </summary>
+    public void RequestImmediatePolicySync()
+    {
+        _forcePolicySync = true;
+        if (_syncWakeSignal.CurrentCount == 0)
+        {
+            try { _syncWakeSignal.Release(); } catch (SemaphoreFullException) { }
+        }
+    }
+
+    private async Task RunPolicySyncPipeListenerAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        while (!ct.IsCancellationRequested)
+        {
+            NamedPipeServerStream? server = null;
+            try
+            {
+                server = LocalTrayPipe.CreateServiceServerStream(LocalTrayPipe.ServiceSyncPolicyPipeName);
+                await server.WaitForConnectionAsync(ct);
+
+                var connected = server;
+                server = null;
+                _ = Task.Run(async () =>
+                {
+                    await using (connected)
+                    {
+                        try
+                        {
+                            using var reader = new StreamReader(connected, Encoding.UTF8);
+                            var line = await reader.ReadLineAsync(ct);
+                            if (string.Equals(line?.Trim(), "sync", StringComparison.OrdinalIgnoreCase))
+                            {
+                                _logger.LogInformation("Immediate policy sync requested from tray.");
+                                RequestImmediatePolicySync();
+                            }
+                        }
+                        catch (OperationCanceledException) { }
+                        catch { }
+                    }
+                }, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                server?.Dispose();
+                break;
+            }
+            catch (Exception ex)
+            {
+                server?.Dispose();
+                _logger.LogDebug(ex, "Policy sync pipe listener hit transient error; retrying.");
+                try { await Task.Delay(500, ct); } catch (OperationCanceledException) { break; }
             }
         }
     }

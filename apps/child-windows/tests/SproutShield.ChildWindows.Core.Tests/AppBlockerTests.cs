@@ -99,4 +99,27 @@ public class AppBlockerTests
         Assert.Equal("Discord", msg!.AppName);
         Assert.Equal("blocked_app", msg.Reason);
     }
+
+    [Fact]
+    public async Task LocalTrayPipe_ServicePolicySync_RoundTripsOverNamedPipe()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var pipeName = $"SproutShield.Test.ServiceSyncPolicy.{Guid.NewGuid():N}";
+        using var server = LocalTrayPipe.CreateServiceServerStream(pipeName, maxNumberOfServerInstances: 1);
+
+        var readTask = Task.Run(async () =>
+        {
+            await server.WaitForConnectionAsync();
+            using var reader = new StreamReader(server, Encoding.UTF8);
+            return await reader.ReadLineAsync();
+        });
+
+        var sent = await LocalTrayPipe.TryRequestServicePolicySyncToPipeAsync(pipeName, NullLogger.Instance);
+
+        Assert.True(sent);
+        var line = await readTask;
+        Assert.Equal("sync", line);
+    }
 }

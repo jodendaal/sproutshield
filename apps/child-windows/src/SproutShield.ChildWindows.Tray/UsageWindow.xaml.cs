@@ -99,12 +99,16 @@ public partial class UsageWindow : Window
         };
     }
 
-    public async Task RefreshUsageAsync()
+    public async Task RefreshUsageAsync(bool syncPolicy = false)
     {
         RefreshBlockedSites();
-        SetStatus("Refreshing…");
+        SetStatus(syncPolicy ? "Syncing policy & refreshing…" : "Refreshing…");
+        var policySynced = false;
         try
         {
+            if (syncPolicy)
+                policySynced = await App.SyncPolicyNowAsync();
+
             var credentials = await _credentialStore.LoadAsync();
             if (credentials is null)
             {
@@ -182,7 +186,9 @@ public partial class UsageWindow : Window
                 UsageItemsControl.Visibility = Visibility.Visible;
             }
 
-            SetStatus($"Last refreshed at {DateTime.Now:HH:mm}");
+            SetStatus(policySynced
+                ? $"Policy synced · Last refreshed at {DateTime.Now:HH:mm}"
+                : $"Last refreshed at {DateTime.Now:HH:mm}");
         }
         catch
         {
@@ -241,7 +247,7 @@ public partial class UsageWindow : Window
         await RefreshUsageAsync();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshUsageAsync();
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshUsageAsync(syncPolicy: true);
 
     private void ParentSettingsButton_Click(object sender, RoutedEventArgs e) => App.ShowSettings(requirePin: true);
 

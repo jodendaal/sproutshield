@@ -368,6 +368,26 @@ public partial class App : Application
         activityItem.Click += (_, _) => ShowUsageWindow();
         contextMenu.Items.Add(activityItem);
 
+        var syncPolicyItem = new ToolStripMenuItem("Sync Policy");
+        syncPolicyItem.Click += async (_, _) =>
+        {
+            syncPolicyItem.Enabled = false;
+            syncPolicyItem.Text = "Syncing Policy…";
+            try
+            {
+                await SyncPolicyNowAsync();
+                var usageWindow = Services.GetRequiredService<UsageWindow>();
+                if (usageWindow.IsVisible)
+                    await usageWindow.RefreshUsageAsync(syncPolicy: false);
+            }
+            finally
+            {
+                syncPolicyItem.Text = "Sync Policy";
+                syncPolicyItem.Enabled = true;
+            }
+        };
+        contextMenu.Items.Add(syncPolicyItem);
+
         var openItem = new ToolStripMenuItem("Parent Settings");
         openItem.Click += (_, _) => ShowSettings(requirePin: true);
         contextMenu.Items.Add(openItem);
@@ -543,6 +563,14 @@ public partial class App : Application
         if (window.WindowState == WindowState.Minimized)
             window.WindowState = WindowState.Normal;
         window.Activate();
+    }
+
+    public static async Task<bool> SyncPolicyNowAsync()
+    {
+        var serviceTask = LocalTrayPipe.TryRequestServicePolicySyncAsync();
+        var trayTask = Services.GetRequiredService<TrayScreenTextWorker>().SyncPolicyNowAsync();
+        await Task.WhenAll(serviceTask, trayTask);
+        return serviceTask.Result || trayTask.Result;
     }
 
     public static void ShowUsageWindow()

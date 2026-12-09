@@ -21,6 +21,7 @@ public static class LocalTrayPipe
 {
     public const string BlockToastPipeName = "SproutShield.WebBlockToast";
     public const string AppBlockNoticePipeName = "SproutShield.AppBlockNotice";
+    public const string ServiceSyncPolicyPipeName = "SproutShield.ServiceSyncPolicy";
     public const string UriActivationPipeName = "SproutShield.TrayUriActivation";
 
     /// <summary>
@@ -60,6 +61,40 @@ public static class LocalTrayPipe
             PipeOptions.Asynchronous,
             inBufferSize: 4096,
             outBufferSize: 4096,
+            security);
+    }
+
+    /// <summary>
+    /// Creates an inbound pipe server stream hosted by the Windows Service (LocalSystem)
+    /// that allows interactive users in the Tray process to trigger a read-only policy sync.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static NamedPipeServerStream CreateServiceServerStream(
+        string pipeName,
+        int maxNumberOfServerInstances = NamedPipeServerStream.MaxAllowedServerInstances)
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
+            PipeAccessRights.ReadWrite,
+            AccessControlType.Allow));
+
+        return NamedPipeServerStreamAcl.Create(
+            pipeName,
+            PipeDirection.In,
+            maxNumberOfServerInstances,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous,
+            inBufferSize: 1024,
+            outBufferSize: 1024,
             security);
     }
 
@@ -121,6 +156,32 @@ public static class LocalTrayPipe
         catch (Exception ex)
         {
             logger?.LogWarning(ex, "Failed to send app block notice for {AppName} over local pipe.", appName);
+            return false;
+        }
+    }
+
+    public static Task<bool> TryRequestServicePolicySyncAsync(
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default) =>
+        TryRequestServicePolicySyncToPipeAsync(ServiceSyncPolicyPipeName, logger, cancellationToken);
+
+    internal static async Task<bool> TryRequestServicePolicySyncToPipeAsync(
+        string pipeName,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await TryWriteLineAsync(pipeName, "sync", timeoutMs: 1500, cancellationToken);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            logger?.LogDebug("Timed out requesting immediate policy sync from service.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            logger?.LogDebug(ex, "Failed to request immediate policy sync from service over local pipe.");
             return false;
         }
     }

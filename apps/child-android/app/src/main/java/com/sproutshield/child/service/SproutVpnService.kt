@@ -47,6 +47,7 @@ class SproutVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dohClient = CloudflareDohClient()
     private val recentBlockAlerts = ConcurrentHashMap<String, Long>()
+    private val recentBlockNotifications = ConcurrentHashMap<String, Long>()
     private val writeLock = Any()
     private val inFlightLimiter = Semaphore(32)
 
@@ -280,6 +281,16 @@ class SproutVpnService : VpnService() {
         if (reason == "cloudflare_family") return
 
         val now = System.currentTimeMillis()
+        val lastNotif = recentBlockNotifications[entry.key]
+        if (lastNotif == null || now - lastNotif >= BLOCK_NOTIFICATION_COOLDOWN_MS) {
+            if (recentBlockNotifications.size > 512) recentBlockNotifications.clear()
+            recentBlockNotifications[entry.key] = now
+            postBlockedSiteNotification(
+                title = "Blocked by SproutShield",
+                text = formatBlockedSiteMessage(entry.displayDomain, reason)
+            )
+        }
+
         val last = recentBlockAlerts[entry.key]
         if (last != null && now - last < BLOCK_REPORT_COOLDOWN_MS) return
         if (recentBlockAlerts.size > 512) recentBlockAlerts.clear()
@@ -291,6 +302,31 @@ class SproutVpnService : VpnService() {
             summary = "Blocked access to ${entry.displayDomain}",
             details = "Policy rule: $reason"
         )
+    }
+
+    private fun postBlockedSiteNotification(title: String, text: String) {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        val openIntent = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID_SITE_BLOCKED,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_SITE_BLOCKED)
+            .setSmallIcon(R.drawable.ic_shield_check)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openIntent)
+            .build()
+        try {
+            nm.notify(NOTIFICATION_ID_SITE_BLOCKED, notification)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS permission not granted
+        }
     }
 
     private fun postAlertNotification(id: Int, title: String, text: String) {
@@ -337,6 +373,18 @@ class SproutVpnService : VpnService() {
                 description = "Alerts if Web Shield protection needs attention or was turned off."
             }
         )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_SITE_BLOCKED,
+                "Blocked Websites",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Silent heads-up notice when a website is blocked by your family policy."
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+        )
     }
 
     private fun stopVpn() {
@@ -354,9 +402,28 @@ class SproutVpnService : VpnService() {
         private const val TAG = "SproutVpnService"
         private const val CHANNEL_VPN_STATUS = "sproutshield_vpn_status"
         private const val CHANNEL_WEB_ALERTS = "sproutshield_web_alerts"
+        private const val CHANNEL_SITE_BLOCKED = "sproutshield_site_blocked"
         private const val NOTIFICATION_ID_FOREGROUND = 1001
         private const val NOTIFICATION_ID_TAMPER = 1002
+        private const val NOTIFICATION_ID_SITE_BLOCKED = 1003
+        private const val BLOCK_NOTIFICATION_COOLDOWN_MS = 10_000L
         private const val BLOCK_REPORT_COOLDOWN_MS = 30L * 60L * 1000L
+
+        internal fun formatBlockedSiteMessage(displayDomain: String, reason: String?): String = when {
+            reason == "internet_paused" ->
+                "Internet is currently paused by your family policy."
+            reason != null && reason.startsWith("schedule:", ignoreCase = true) -> {
+                val name = reason.removePrefix("schedule:").trim()
+                if (name.isNotEmpty()) "$displayDomain is paused during \"$name\"."
+                else "$displayDomain is paused during an active schedule."
+            }
+            reason != null && reason.startsWith("category:", ignoreCase = true) ->
+                "$displayDomain is blocked (${BlockedSiteTracker.formatReasonLabel(reason)})."
+            reason == "cloudflare_malware" ->
+                "$displayDomain was blocked for your safety."
+            else ->
+                "$displayDomain is blocked by your family policy."
+        }
 
         const val ACTION_START = "com.sproutshield.child.vpn.START"
         const val ACTION_STOP = "com.sproutshield.child.vpn.STOP"

@@ -42,7 +42,6 @@ class MainActivity : ComponentActivity() {
     private var blockedAppLabel by mutableStateOf<String?>(null)
     private var blockedReason by mutableStateOf<String?>(null)
     private var blockedReasonCode by mutableStateOf<String?>(null)
-    private var blockedIsWeb by mutableStateOf(false)
 
     private fun readBlockedExtras(sourceIntent: Intent?) {
         val pkg = sourceIntent?.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
@@ -51,7 +50,6 @@ class MainActivity : ComponentActivity() {
             blockedAppLabel = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_APP_LABEL) ?: pkg
             blockedReason = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
             blockedReasonCode = sourceIntent.getStringExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON_CODE)
-            blockedIsWeb = sourceIntent.getBooleanExtra(SproutAccessibilityService.EXTRA_BLOCKED_IS_WEB, false)
         }
     }
 
@@ -60,12 +58,10 @@ class MainActivity : ComponentActivity() {
         blockedAppLabel = null
         blockedReason = null
         blockedReasonCode = null
-        blockedIsWeb = false
         intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_PACKAGE)
         intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_APP_LABEL)
         intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON)
         intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_REASON_CODE)
-        intent?.removeExtra(SproutAccessibilityService.EXTRA_BLOCKED_IS_WEB)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -141,7 +137,6 @@ class MainActivity : ComponentActivity() {
                         blockedAppLabel = blockedAppLabel,
                         blockedReason = blockedReason,
                         blockedReasonCode = blockedReasonCode,
-                        blockedIsWeb = blockedIsWeb,
                         onGoHomeFromBlock = {
                             clearBlockedNotice()
                             val homeIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -213,7 +208,6 @@ private fun SproutShieldApp(
     blockedAppLabel: String?,
     blockedReason: String?,
     blockedReasonCode: String?,
-    blockedIsWeb: Boolean,
     onGoHomeFromBlock: () -> Unit,
     onDismissBlock: () -> Unit,
     feedbackId: String?,
@@ -234,7 +228,7 @@ private fun SproutShieldApp(
                 appName = blockedAppLabel ?: blockedPackage,
                 reasonCode = blockedReasonCode,
                 reasonMessage = blockedReason,
-                isWeb = blockedIsWeb,
+                isWeb = false,
                 onGoHome = onGoHomeFromBlock,
                 onOpenDashboard = onDismissBlock
             )

@@ -8,7 +8,6 @@ import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import com.sproutshield.child.MainActivity
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.repository.ChildRepository
@@ -21,19 +20,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Detects foreground apps for app blocking and reads browser URLs for web filtering.
+ * Detects foreground apps for app blocking and scans on-screen text for safety alerts.
+ * Website blocking is enforced at the DNS layer by [SproutVpnService].
  * Does NOT collect message content, keystrokes, or passwords.
  *
- * MVP blocking: when the currently focused window belongs to a package that is
- * listed as blocked in the active policy, the user is sent back to the
- * SproutShield launcher screen and an alert is reported to parents.
+ * When the currently focused window belongs to a package that is blocked or paused
+ * by the active policy, the user is shown the SproutShield block screen and an alert
+ * is reported to parents.
  */
 class SproutAccessibilityService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
     private var lastBlockedAt: Long = 0L
-    private var lastBlockedDomain: String? = null
-    private var lastBlockedDomainAt: Long = 0L
     private lateinit var screenTextAnalyzer: ScreenTextAnalyzer
     private lateinit var screenTimeTracker: ScreenTimeTracker
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -44,8 +42,6 @@ class SproutAccessibilityService : AccessibilityService() {
     private var lastUsageRefreshAt: Long = 0L
     @Volatile
     private var lastPolicySyncAt: Long = 0L
-    @Volatile
-    private var lastBrowserUrlCheckAt: Long = 0L
     @Volatile
     private var cachedExemptPackages: Set<String> = emptySet()
     @Volatile
@@ -97,18 +93,7 @@ class SproutAccessibilityService : AccessibilityService() {
 
     private fun handleWindowStateChange(event: AccessibilityEvent) {
         val packageName = event.packageName?.toString() ?: return
-        if (evaluateAndBlockIfNeeded(packageName)) {
-            return
-        }
-
-        if (packageName in ScreenTextAnalyzer.BROWSER_PACKAGES && PolicyCache.current().blockedDomains().isNotEmpty()) {
-            val root = rootInActiveWindow ?: return
-            try {
-                checkBlockedWebsite(root, packageName)
-            } finally {
-                runCatching { root.recycle() }
-            }
-        }
+        evaluateAndBlockIfNeeded(packageName)
     }
 
     private fun startEnforcementTicker() {
@@ -198,67 +183,12 @@ class SproutAccessibilityService : AccessibilityService() {
         if (packageName in resolveDynamicExemptPackages()) return
 
         val now = System.currentTimeMillis()
-        val policy = PolicyCache.current()
-        val needBrowserCheck = packageName in ScreenTextAnalyzer.BROWSER_PACKAGES &&
-            policy.blockedDomains().isNotEmpty() &&
-            (now - lastBrowserUrlCheckAt >= BROWSER_URL_CHECK_INTERVAL_MS)
         val needTextScan = ::screenTextAnalyzer.isInitialized && screenTextAnalyzer.canStartScan(packageName, now)
-
-        if (!needBrowserCheck && !needTextScan) return
+        if (!needTextScan) return
 
         val root = rootInActiveWindow ?: return
-        if (needBrowserCheck) {
-            lastBrowserUrlCheckAt = now
-            if (checkBlockedWebsite(root, packageName)) {
-                runCatching { root.recycle() }
-                return
-            }
-        }
-
-        if (needTextScan) {
-            // Analyse the currently active window content for risky text (takes ownership and recycles root).
-            screenTextAnalyzer.analyze(root, packageName)
-        } else {
-            runCatching { root.recycle() }
-        }
-    }
-
-    private fun checkBlockedWebsite(root: AccessibilityNodeInfo, packageName: String): Boolean {
-        val policy = PolicyCache.current()
-        if (policy.blockedDomains().isEmpty()) return false
-
-        val domain = ScreenTextAnalyzer.extractBrowserDomain(root, packageName) ?: return false
-        if (!policy.isDomainBlocked(domain)) return false
-
-        val now = System.currentTimeMillis()
-        if (lastBlockedDomain == domain && (now - lastBlockedDomainAt) < 3_000L) {
-            return true
-        }
-        lastBlockedDomain = domain
-        lastBlockedDomainAt = now
-
-        AlertReporter.getInstance(this).report(
-            category = "web_blocked",
-            severity = "medium",
-            summary = "Blocked website $domain in $packageName",
-            details = "Action taken by SproutShield accessibility service"
-        )
-
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        val launcherIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_BLOCKED_PACKAGE, domain)
-            putExtra(EXTRA_BLOCKED_APP_LABEL, domain)
-            putExtra(EXTRA_BLOCKED_REASON_CODE, "web_blocked")
-            putExtra(EXTRA_BLOCKED_REASON, "$domain is blocked by your family policy.")
-            putExtra(EXTRA_BLOCKED_IS_WEB, true)
-        }
-        try {
-            startActivity(launcherIntent)
-        } catch (_: ActivityNotFoundException) {
-            // Back action already navigated away.
-        }
-        return true
+        // Analyse the currently active window content for risky text (takes ownership and recycles root).
+        screenTextAnalyzer.analyze(root, packageName)
     }
 
     override fun onInterrupt() {
@@ -301,7 +231,6 @@ class SproutAccessibilityService : AccessibilityService() {
             putExtra(EXTRA_BLOCKED_APP_LABEL, appLabel)
             if (reasonCode != null) putExtra(EXTRA_BLOCKED_REASON_CODE, reasonCode)
             putExtra(EXTRA_BLOCKED_REASON, friendlyMessage)
-            putExtra(EXTRA_BLOCKED_IS_WEB, false)
         }
         try {
             startActivity(launcherIntent)
@@ -329,12 +258,10 @@ class SproutAccessibilityService : AccessibilityService() {
         private const val USAGE_REFRESH_INTERVAL_MS = 30_000L
         private const val POLICY_SYNC_INTERVAL_MS = 180_000L
         private const val EXEMPT_REFRESH_INTERVAL_MS = 60_000L
-        private const val BROWSER_URL_CHECK_INTERVAL_MS = 750L
         const val EXTRA_BLOCKED_PACKAGE = "blocked_package"
         const val EXTRA_BLOCKED_APP_LABEL = "blocked_app_label"
         const val EXTRA_BLOCKED_REASON = "blocked_reason"
         const val EXTRA_BLOCKED_REASON_CODE = "blocked_reason_code"
-        const val EXTRA_BLOCKED_IS_WEB = "blocked_is_web"
         const val TAMPER_PREFS = "sproutshield_tamper_prefs"
         const val KEY_ACCESSIBILITY_WAS_ENABLED = "accessibility_was_enabled"
         const val KEY_ACCESSIBILITY_DISABLED_ALERTED = "accessibility_disabled_alerted"

@@ -113,7 +113,7 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Style="{StaticResource TopIconButtonStyle}" Click="RefreshButton_Click" ToolTip="Refresh activity" Margin="0,0,6,0">
+                    <Button Style="{StaticResource TopIconButtonStyle}" Click="RefreshButton_Click" ToolTip="Refresh activity and sync policy" Margin="0,0,6,0">
                         <TextBlock Text="↻ Refresh" FontSize="12.5" FontWeight="SemiBold" />
                     </Button>
                     <Button Style="{StaticResource TonalParentButtonStyle}" Click="ParentSettingsButton_Click">

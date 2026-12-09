@@ -294,13 +294,19 @@ public sealed class TrayScreenTextWorker : IDisposable
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
     }
 
-    private async Task SyncPolicyAsync()
+    public Task<bool> SyncPolicyNowAsync()
+    {
+        _ticksUntilPolicySync = 6;
+        return SyncPolicyAsync();
+    }
+
+    private async Task<bool> SyncPolicyAsync()
     {
         try
         {
             var credentials = await _credentialStore.LoadAsync();
             if (credentials is null)
-                return;
+                return false;
 
             _apiClient.SetAccessToken(credentials.AccessToken);
             var policy = await _apiClient.GetPolicyAsync(credentials.DeviceId);
@@ -351,10 +357,13 @@ public sealed class TrayScreenTextWorker : IDisposable
                     compThresh.CategorySettings = policy.MlSettings.CategorySettings;
                 }
             }
+
+            return true;
         }
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "Policy sync failed");
+            return false;
         }
     }
 

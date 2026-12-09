@@ -1,5 +1,6 @@
 package com.sproutshield.child.ui.home
 
+import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.ui.components.StatusTone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -75,5 +76,25 @@ class AppBlockedScreenTest {
         assertEquals("Website Blocked", copy.badgeLabel)
         assertEquals(StatusTone.Danger, copy.tone)
         assertEquals("example.com is blocked", copy.headline)
+    }
+
+    @Test
+    fun `formats VPN blocked site notification copy`() {
+        assertEquals(
+            "youtube.com is blocked by your family policy.",
+            SproutVpnService.formatBlockedSiteMessage("youtube.com", "blocked_domain:youtube.com")
+        )
+        assertEquals(
+            "youtube.com is blocked (Video streaming).",
+            SproutVpnService.formatBlockedSiteMessage("youtube.com", "category:video_streaming")
+        )
+        assertEquals(
+            "youtube.com is paused during \"Homework\".",
+            SproutVpnService.formatBlockedSiteMessage("youtube.com", "schedule:Homework")
+        )
+        assertEquals(
+            "Internet is currently paused by your family policy.",
+            SproutVpnService.formatBlockedSiteMessage("youtube.com", "internet_paused")
+        )
     }
 }
