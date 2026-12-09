@@ -34,6 +34,7 @@ class TrainingFeedbackStatsResponse(BaseModel):
     false_positives: int
     true_positives: int
     wrong_category: int
+    anonymized_entries: int = 0
 
 
 class LlmTestResponse(BaseModel):
@@ -93,15 +94,17 @@ def training_feedback_stats(
 @router.get("/training-feedback/export")
 def training_feedback_export(
     family_id: str | None = Query(default=None),
+    anonymized: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     allowed = _resolve_allowed_family_ids(db, current_user, family_id)
-    jsonl = export_training_feedback_jsonl(allowed)
+    jsonl = export_training_feedback_jsonl(allowed, anonymized=anonymized)
+    filename = "feedback-anonymized.jsonl" if anonymized else "feedback.jsonl"
     return Response(
         content=jsonl,
         media_type="application/x-ndjson",
-        headers={"Content-Disposition": 'attachment; filename="feedback.jsonl"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

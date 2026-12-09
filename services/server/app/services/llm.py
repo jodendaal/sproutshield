@@ -131,14 +131,37 @@ async def triage_screen_content(
     local_category: str | None = None,
     local_severity: str | None = None,
     local_confidence: float | None = None,
+    include_anonymized_text: bool = False,
 ) -> dict:
     """Ephemerally triage on-screen text for online-safety risk.
 
-    Raw text is processed in memory only and is never returned or persisted.
+    Raw text is processed in memory only and is never returned or persisted
+    unless training-feedback logging explicitly requests an anonymized copy.
     Returns a sanitized verdict suitable for creating a parent-safe Alert.
     """
     if not settings.llm_enabled:
         raise LLMNotConfiguredError("LLM is not enabled in settings")
+
+    if include_anonymized_text:
+        anonymize_instructions = (
+            "ANONYMIZATION RULE (for model training): Also include an \"anonymized_text\" field containing "
+            "a rewritten copy of the captured screen text that preserves the exact tone, slang, structure, "
+            "app/UI context, and any safety-relevant phrasing, while replacing ALL personal identifiers with "
+            "generic placeholders: personal names/handles -> [USER_1], [USER_2], or [PERSON]; "
+            "email addresses -> [EMAIL]; phone numbers -> [PHONE]; physical addresses/towns/schools -> "
+            "[LOCATION] or [SCHOOL]; account/card/order/invite IDs or personal URLs -> [ID] or [URL]. "
+            "Do not summarize or omit sentences; keep the full text structure with only PII replaced.\n"
+        )
+        json_schema_hint = (
+            '{"should_alert": true|false, "category": "...", "severity": "low|review|high", '
+            '"confidence": 0.0, "parent_summary": "...", "anonymized_text": "..."}'
+        )
+    else:
+        anonymize_instructions = ""
+        json_schema_hint = (
+            '{"should_alert": true|false, "category": "...", "severity": "low|review|high", '
+            '"confidence": 0.0, "parent_summary": "..."}'
+        )
 
     system_prompt = (
         "You are an online child- and family-safety triage classifier. "
@@ -160,9 +183,8 @@ async def triage_screen_content(
         "high (clear safety risk).\n"
         "CRITICAL PRIVACY RULE: Your parent_summary MUST be 1 concise sentence describing the type of concern "
         "without EVER quoting raw messages, usernames, phone numbers, email addresses, URLs, or personal names.\n"
-        "Reply ONLY with valid JSON: "
-        '{"should_alert": true|false, "category": "...", "severity": "low|review|high", '
-        '"confidence": 0.0, "parent_summary": "..."}'
+        f"{anonymize_instructions}"
+        f"Reply ONLY with valid JSON: {json_schema_hint}"
     )
 
     context_lines = [f"App/Source: {source}"]
@@ -234,12 +256,19 @@ async def triage_screen_content(
         raw_summary = f"Potential {category.replace('_', ' ')} concern detected in {source}{domain_suffix}"
     parent_summary = raw_summary[:240]
 
+    anonymized_text: str | None = None
+    if include_anonymized_text:
+        raw_anon = parsed.get("anonymized_text")
+        if isinstance(raw_anon, str) and raw_anon.strip():
+            anonymized_text = raw_anon.strip()
+
     return {
         "should_alert": should_alert,
         "category": category,
         "severity": severity,
         "confidence": confidence,
         "parent_summary": parent_summary,
+        "anonymized_text": anonymized_text,
         "model": settings.llm_model,
     }
 

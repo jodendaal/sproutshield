@@ -418,3 +418,148 @@ def test_device_triage_logs_training_feedback_jsonl_when_docker_setting_enabled(
     assert cleared["removed"] == 3
     after_clear = client.get(f"/api/v1/llm/training-feedback/stats?family_id={family_id}", headers=headers).json()
     assert after_clear["total_entries"] == 0
+
+
+def test_local_override_preserves_llm_verdict_and_exports_anonymized_feedback(client, monkeypatch, tmp_path):
+    import json
+
+    feedback_path = tmp_path / "feedback_anon.jsonl"
+    monkeypatch.setattr("app.api.v1.devices.settings.llm_enabled", True)
+    monkeypatch.setattr("app.api.v1.llm.settings.llm_enabled", True)
+    monkeypatch.setattr("app.services.llm.settings.llm_enabled", True)
+    monkeypatch.setattr("app.services.llm.settings.llm_base_url", "http://localhost:4000")
+    monkeypatch.setattr("app.services.llm.settings.llm_model", "openai/DeepSeek-V4-Flash")
+    monkeypatch.setattr("app.services.llm.settings.llm_api_key", "test-key")
+    monkeypatch.setattr("app.api.v1.devices.settings.llm_log_training_feedback", True)
+    monkeypatch.setattr("app.api.v1.llm.settings.llm_log_training_feedback", True)
+    monkeypatch.setattr("app.services.training_feedback.settings.llm_log_training_feedback", True)
+    monkeypatch.setattr("app.services.training_feedback.settings.llm_training_feedback_path", str(feedback_path))
+
+    headers = _auth_header(client, email="override-anon@example.com")
+    family_id, device_id, device_token, key = _setup_family_and_device(client, headers)
+    triage_path = f"/api/v1/devices/{device_id}/triage"
+
+    # Disable false-positive suppression so high-confidence local detections trigger local_override
+    client.put(
+        f"/api/v1/devices/{device_id}/policy",
+        json={"version": 1, "ml_settings": {"llm_analysis_enabled": True, "llm_suppress_false_positives": False}},
+        headers=headers,
+    )
+
+    captured_payloads = []
+
+    def _mock_response(content: str):
+        mock_res = MagicMock()
+        mock_res.json.return_value = {"choices": [{"message": {"content": content}}]}
+        mock_res.raise_for_status = MagicMock()
+
+        async def _post(url, headers=None, json=None):
+            captured_payloads.append(json)
+            return mock_res
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value.post = AsyncMock(side_effect=_post)
+        mock_client.__aexit__.return_value = False
+        return mock_client
+
+    # 1. Local override with anonymized_text (including a stray email to verify regex safety net)
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            json.dumps(
+                {
+                    "should_alert": False,
+                    "category": "other",
+                    "severity": "low",
+                    "confidence": 0.08,
+                    "parent_summary": "Benign shopping returns page.",
+                    "anonymized_text": "Free Returns for [PERSON] via jane.doe@example.com on all orders.",
+                }
+            )
+        ),
+    ):
+        r1 = client.post(
+            triage_path,
+            json={
+                "text": "Free Returns for Jane Doe via jane.doe@example.com on all orders.",
+                "source": "com.android.chrome",
+                "local_category": "scams",
+                "local_severity": "high",
+                "local_confidence": 0.91,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r1.status_code == 200
+    body1 = r1.json()
+    assert body1["alert_created"] is True
+    assert body1["category"] == "scams"
+    assert body1["severity"] == "high"
+
+    # Prompt requested anonymized_text because llm_log_training_feedback=True
+    assert "anonymized_text" in captured_payloads[0]["messages"][0]["content"]
+
+    # 2. Second row where LLM omits anonymized_text
+    with patch(
+        "httpx.AsyncClient",
+        return_value=_mock_response(
+            json.dumps(
+                {
+                    "should_alert": True,
+                    "category": "cyberbullying",
+                    "severity": "high",
+                    "confidence": 0.95,
+                    "parent_summary": "Cyberbullying detected.",
+                }
+            )
+        ),
+    ):
+        r2 = client.post(
+            triage_path,
+            json={
+                "text": "Nobody likes you Tom",
+                "source": "com.whatsapp",
+                "local_category": "bullying",
+                "local_severity": "high",
+                "local_confidence": 0.89,
+            },
+            headers=key.auth_headers("POST", triage_path, device_token),
+        )
+    assert r2.status_code == 200
+
+    stats = client.get(f"/api/v1/llm/training-feedback/stats?family_id={family_id}", headers=headers).json()
+    assert stats["total_entries"] == 2
+    assert stats["false_positives"] == 1
+    assert stats["true_positives"] == 1
+    assert stats["anonymized_entries"] == 1
+
+    # Full export keeps original FullText AND AnonymizedText, and preserves true LLM verdict on local_override
+    full_res = client.get(f"/api/v1/llm/training-feedback/export?family_id={family_id}", headers=headers)
+    assert full_res.status_code == 200
+    full_rows = [json.loads(line) for line in full_res.text.strip().splitlines()]
+    assert len(full_rows) == 2
+    row0 = full_rows[0]
+    assert row0["FeedbackTag"] == "false_positive"
+    assert row0["ExpectedCategory"] == "none"
+    assert row0["Category"] == "scams"
+    assert row0["AlertSent"] is True
+    assert row0["Confidence"] == 0.08
+    assert row0["LocalConfidence"] == 0.91
+    assert row0["FeedbackNote"] == "auto:server_llm_suppressed_but_local_override(llm=other)"
+    assert "Jane Doe" in row0["FullText"]
+    assert row0["AnonymizedText"] == "Free Returns for [PERSON] via [EMAIL] on all orders."
+    assert full_rows[1]["AnonymizedText"] is None
+
+    # Anonymized export includes only rows with AnonymizedText, swaps FullText, and strips device identifiers
+    anon_res = client.get(
+        f"/api/v1/llm/training-feedback/export?family_id={family_id}&anonymized=true",
+        headers=headers,
+    )
+    assert anon_res.status_code == 200
+    assert 'filename="feedback-anonymized.jsonl"' in anon_res.headers["content-disposition"]
+    anon_rows = [json.loads(line) for line in anon_res.text.strip().splitlines()]
+    assert len(anon_rows) == 1
+    assert anon_rows[0]["FullText"] == "Free Returns for [PERSON] via [EMAIL] on all orders."
+    assert anon_rows[0]["Anonymized"] is True
+    assert "DeviceId" not in anon_rows[0]
+    assert "DeviceName" not in anon_rows[0]
+    assert "AnonymizedText" not in anon_rows[0]
