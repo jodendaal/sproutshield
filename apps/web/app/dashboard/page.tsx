@@ -104,6 +104,23 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayRange.from, todayRange.to]);
 
+  const familyId = family?.id;
+  useEffect(() => {
+    if (!familyId) return;
+    const refreshSilently = () => {
+      if (document.visibilityState === "visible") {
+        refreshDashboard(familyId).catch(() => {});
+      }
+    };
+    const intervalId = setInterval(refreshSilently, 30000);
+    document.addEventListener("visibilitychange", refreshSilently);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshSilently);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [familyId, todayRange.from, todayRange.to]);
+
   const onlineDevices = useMemo(
     () => (family ? family.devices.filter((d) => isDeviceOnline(d.last_check_in)).length : 0),
     [family]

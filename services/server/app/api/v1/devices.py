@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Re
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_device, get_current_user, get_db
+from app.api.deps import get_current_device, get_current_user, get_db, record_device_contact
 from app.core.config import settings
 from app.core.geoip import geoip_service
 from app.core.notifications import AlertNotification, notification_service
@@ -478,6 +478,7 @@ def pair_device(payload: PairDeviceRequest, request: Request, db: Session = Depe
     device.refresh_token_hash = sha256_hex(refresh_token)
     device.refresh_token_expires_at = utc_now() + timedelta(days=settings.device_refresh_token_days)
     _ensure_role_default_policy(db, device)
+    record_device_contact(db, device, request, commit=False)
 
     db.commit()
     db.refresh(device)
@@ -559,6 +560,7 @@ def refresh_device_token(
     device.access_token_hash = sha256_hex(access_token)
     device.refresh_token_hash = sha256_hex(refresh_token)
     device.refresh_token_expires_at = now + timedelta(days=settings.device_refresh_token_days)
+    record_device_contact(db, device, request, commit=False)
 
     db.commit()
     return {
@@ -1168,12 +1170,7 @@ def check_in(
 ):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    now = utc_now()
-    device.last_check_in = now
-
-    reported_version = (request.headers.get("X-SproutShield-Version") or "").strip().lstrip("vV")
-    if reported_version:
-        device.app_version = reported_version[:32]
+    now = record_device_contact(db, device, request, commit=False)
 
     if payload and payload.protection_status is not None:
         status_data = payload.protection_status.model_dump()

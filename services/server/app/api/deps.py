@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import datetime
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -42,6 +43,25 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return user
+
+
+def record_device_contact(
+    db: Session,
+    device: Device,
+    request: Request | None = None,
+    *,
+    commit: bool = True,
+) -> datetime:
+    now = utc_now()
+    device.last_check_in = now
+    if request is not None:
+        reported_version = (request.headers.get("X-SproutShield-Version") or "").strip().lstrip("vV")
+        if reported_version:
+            device.app_version = reported_version[:32]
+    if commit:
+        db.commit()
+        db.refresh(device)
+    return now
 
 
 def get_current_device(
@@ -98,5 +118,9 @@ def get_current_device(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+
+    path_device_id = request.path_params.get("device_id")
+    if not path_device_id or path_device_id == device.id:
+        record_device_contact(db, device, request, commit=True)
 
     return device

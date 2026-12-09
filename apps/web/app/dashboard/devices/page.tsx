@@ -243,6 +243,22 @@ export default function DevicesPage() {
     });
   }, []);
 
+  const familyId = family?.id;
+  useEffect(() => {
+    if (!familyId) return;
+    const refreshSilently = () => {
+      if (document.visibilityState === "visible") {
+        refreshFamilyAndProfiles(familyId).catch(() => {});
+      }
+    };
+    const intervalId = setInterval(refreshSilently, 30000);
+    document.addEventListener("visibilitychange", refreshSilently);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshSilently);
+    };
+  }, [familyId]);
+
   async function generateCode(e: React.FormEvent) {
     e.preventDefault();
     if (!family) return;

@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta
+
+from app.db.models import Device, utc_now
 from tests.device_auth import pair_test_device
 
 
@@ -310,4 +313,130 @@ def test_policy_blocks_auto_acknowledged_and_bucket_filtering(client):
     )
     assert all_res.status_code == 200
     assert all_res.json()["total"] == 3
+
+
+def test_any_authenticated_device_contact_updates_last_check_in(client, db_session):
+    parent_headers = _auth_header(client, email="contact-parent@example.com")
+    family_id = _create_family(client, parent_headers, name="Contact Family")
+    paired_a, key_a = _pair_device(client, parent_headers, family_id, name="Phone A")
+    paired_b, key_b = _pair_device(client, parent_headers, family_id, name="Phone B")
+    device_a_id = paired_a["device_id"]
+    device_b_id = paired_b["device_id"]
+
+    def _get_family_device(dev_id: str) -> dict:
+        res = client.get(f"/api/v1/families/{family_id}", headers=parent_headers)
+        assert res.status_code == 200
+        return next(d for d in res.json()["devices"] if d["id"] == dev_id)
+
+    # 1. Pairing sets an initial last_check_in
+    initial_dev = _get_family_device(device_a_id)
+    assert initial_dev["last_check_in"] is not None
+
+    stale = utc_now() - timedelta(minutes=20)
+
+    def _reset_stale(dev_id: str) -> None:
+        db_session.expire_all()
+        dev = db_session.query(Device).filter(Device.id == dev_id).first()
+        assert dev is not None
+        dev.last_check_in = stale
+        db_session.commit()
+
+    def _assert_updated(dev_id: str) -> dict:
+        dev_out = _get_family_device(dev_id)
+        assert dev_out["last_check_in"] is not None
+        assert datetime.fromisoformat(dev_out["last_check_in"]) > stale
+        return dev_out
+
+    # 2. POST /alerts (e.g. app_blocked) + X-SproutShield-Version
+    _reset_stale(device_a_id)
+    alerts_path = f"/api/v1/devices/{device_a_id}/alerts"
+    res = client.post(
+        alerts_path,
+        json={"category": "app_blocked", "severity": "low", "summary": "Blocked TikTok"},
+        headers={
+            **key_a.auth_headers("POST", alerts_path, paired_a["access_token"]),
+            "X-SproutShield-Version": "v0.2.8",
+        },
+    )
+    assert res.status_code == 201
+    dev_out = _assert_updated(device_a_id)
+    assert dev_out["app_version"] == "0.2.8"
+
+    # 3. GET /policy (200 OK)
+    _reset_stale(device_a_id)
+    policy_path = f"/api/v1/devices/{device_a_id}/policy"
+    pol_res = client.get(
+        policy_path,
+        headers=key_a.auth_headers("GET", policy_path, paired_a["access_token"]),
+    )
+    assert pol_res.status_code == 200
+    etag = pol_res.headers["etag"]
+    _assert_updated(device_a_id)
+
+    # 4. GET /policy with If-None-Match (304 Not Modified)
+    _reset_stale(device_a_id)
+    not_mod_res = client.get(
+        policy_path,
+        headers={
+            **key_a.auth_headers("GET", policy_path, paired_a["access_token"]),
+            "If-None-Match": etag,
+        },
+    )
+    assert not_mod_res.status_code == 304
+    _assert_updated(device_a_id)
+
+    # 5. POST /usage
+    _reset_stale(device_a_id)
+    usage_path = f"/api/v1/devices/{device_a_id}/usage"
+    usage_res = client.post(
+        usage_path,
+        json={
+            "entries": [
+                {
+                    "process_name": "com.example.app",
+                    "started_at": "2026-12-09T10:00:00Z",
+                    "duration_seconds": 60,
+                }
+            ]
+        },
+        headers=key_a.auth_headers("POST", usage_path, paired_a["access_token"]),
+    )
+    assert usage_res.status_code == 201
+    _assert_updated(device_a_id)
+
+    # 6. POST /location with 0.0, 0.0 (early-return path)
+    _reset_stale(device_a_id)
+    loc_path = f"/api/v1/devices/{device_a_id}/location"
+    loc_res = client.post(
+        loc_path,
+        json={"latitude": 0.0, "longitude": 0.0},
+        headers=key_a.auth_headers("POST", loc_path, paired_a["access_token"]),
+    )
+    assert loc_res.status_code == 200
+    _assert_updated(device_a_id)
+
+    # 7. Negative cases: unauthenticated 401 and cross-device 403 must NOT update last_check_in
+    _reset_stale(device_a_id)
+    _reset_stale(device_b_id)
+    unauth_res = client.post(alerts_path, json={"category": "app_blocked", "summary": "Unauth"})
+    assert unauth_res.status_code == 401
+    cross_res = client.get(
+        policy_path,
+        headers=key_b.auth_headers("GET", policy_path, paired_b["access_token"]),
+    )
+    assert cross_res.status_code == 403
+    assert datetime.fromisoformat(_get_family_device(device_a_id)["last_check_in"]) == stale
+    assert datetime.fromisoformat(_get_family_device(device_b_id)["last_check_in"]) == stale
+
+    # 8. POST /token/refresh
+    _reset_stale(device_a_id)
+    refresh_path = f"/api/v1/devices/{device_a_id}/token/refresh"
+    ref_res = client.post(
+        refresh_path,
+        json={"refresh_token": paired_a["refresh_token"]},
+        headers={"X-Device-Proof": key_a.sign_proof("POST", refresh_path, paired_a["refresh_token"])},
+    )
+    assert ref_res.status_code == 200
+    _assert_updated(device_a_id)
+
 
