@@ -279,6 +279,10 @@ class DevicePauseResponse(BaseModel):
     policy_version: int
 
 
+class LocationSettings(BaseModel):
+    high_detail_trail: bool = False
+
+
 class Policy(BaseModel):
     version: int = 1
     rules: list[PolicyRule] = []
@@ -289,6 +293,7 @@ class Policy(BaseModel):
     ml_settings: MlSettings = MlSettings()
     web_filtering: WebFilteringSettings = WebFilteringSettings()
     screen_time: ScreenTimeSettings = Field(default_factory=ScreenTimeSettings)
+    location_settings: LocationSettings = Field(default_factory=LocationSettings)
 
 
 class PolicyProfileCreate(BaseModel):
@@ -379,6 +384,9 @@ class ChildCheckInRequest(BaseModel):
     latitude: float | None = Field(None, ge=-90.0, le=90.0)
     longitude: float | None = Field(None, ge=-180.0, le=180.0)
     note: str | None = Field(None, max_length=160)
+    accuracy_meters: float | None = Field(None, ge=0.0, le=100000.0)
+    source: str | None = Field(None, max_length=32)
+    precision: Literal["precise", "approximate", "ip"] | None = None
 
 
 class ChildCheckInResponse(BaseModel):
@@ -388,10 +396,70 @@ class ChildCheckInResponse(BaseModel):
     summary: str
 
 
+class FamilyLocationSettingsUpdate(BaseModel):
+    retention_days: int | None = Field(None, ge=0, le=3650)
+
+
+class FamilyLocationSettingsOut(BaseModel):
+    retention_days: int | None = None
+
+
+class LocationHistoryPointOut(BaseModel):
+    id: str
+    latitude: float
+    longitude: float
+    timestamp: str
+    source: str
+    precision: str
+    accuracy_meters: float | None = None
+    place_name: str | None = None
+    note: str | None = None
+
+
+class LocationHistoryStopOut(BaseModel):
+    id: str
+    device_id: str
+    latitude: float
+    longitude: float
+    place_name: str | None = None
+    started_at: str
+    ended_at: str
+    duration_seconds: int
+    point_count: int
+    has_check_in: bool = False
+    check_in_notes: list[str] = Field(default_factory=list)
+
+
+class LocationHistorySummaryOut(BaseModel):
+    total_distance_meters: float = 0.0
+    stop_count: int = 0
+    point_count: int = 0
+    moving_seconds: int = 0
+
+
+class DeviceLocationHistoryOut(BaseModel):
+    device_id: str
+    device_name: str
+    person_name: str | None = None
+    platform: str
+    points: list[LocationHistoryPointOut] = Field(default_factory=list)
+    stops: list[LocationHistoryStopOut] = Field(default_factory=list)
+    summary: LocationHistorySummaryOut = Field(default_factory=LocationHistorySummaryOut)
+
+
+class LocationHistoryResponse(BaseModel):
+    retention_days: int | None = None
+    from_date: str
+    to_date: str
+    devices: list[DeviceLocationHistoryOut] = Field(default_factory=list)
+    places: list[SavedPlace] = Field(default_factory=list)
+
+
 class PolicyUpdatePayload(Policy):
     override_shared_web_filtering: bool = False
     screen_time: ScreenTimeSettings | None = None
     location_rules: list[dict[str, Any]] | None = None
+    location_settings: LocationSettings | None = None
 
 
 class AlertPayload(BaseModel):

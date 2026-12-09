@@ -22,11 +22,13 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\sproutshield.ico" />
+    <Content Include="Assets\location-map.html" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\..\..\scripts\fetch-keeper.ps1" />
     <Content Include="..\..\..\..\..\keeper\**\*" LinkBase="keeper" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

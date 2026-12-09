@@ -12,6 +12,15 @@ public sealed class LocationUpdate
 
     [JsonPropertyName("longitude")]
     public double Longitude { get; set; }
+
+    [JsonPropertyName("accuracy_meters")]
+    public double? AccuracyMeters { get; set; }
+
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
+
+    [JsonPropertyName("precision")]
+    public string? Precision { get; set; }
 }
 
 public sealed class ChildCheckInRequest

@@ -3,8 +3,9 @@ import json
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -38,6 +39,8 @@ from app.schemas import (
     DevicePauseResponse,
     DeviceTriageRequest,
     DeviceTriageResponse,
+    LocationHistoryResponse,
+    LocationSettings,
     MlSettings,
     Policy,
     PolicyParentOut,
@@ -52,6 +55,14 @@ from app.services.geofencing import (
     parse_saved_places,
     resolve_device_actor_name,
     resolve_effective_places,
+)
+from app.services.location_history import (
+    PrecisionFilter,
+    build_device_location_history,
+    classify_precision,
+    enforce_device_location_retention,
+    format_utc_iso,
+    get_latest_location,
 )
 from app.services.llm import LLMError, LLMNotConfiguredError, triage_screen_content
 from app.services.policy_profiles import (
@@ -203,6 +214,7 @@ def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
             ml_settings=ml_defaults.model_dump(),
             web_filtering=wf_defaults.model_dump(),
             screen_time=dump_screen_time_json(ScreenTimeSettings()),
+            location_settings=LocationSettings().model_dump(),
         )
         db.add(policy)
         db.flush()
@@ -249,6 +261,7 @@ def _serialize_policy(device: Device, db: Session | None = None) -> Policy:
         ml_settings=MlSettings(**(policy.ml_settings or ml_defaults.model_dump())) if policy else ml_defaults,
         web_filtering=WebFilteringSettings(**effective_wf_dict),
         screen_time=normalize_screen_time(policy.screen_time if policy else None),
+        location_settings=LocationSettings(**(policy.location_settings or {})) if policy else LocationSettings(),
     )
 
 
@@ -287,6 +300,7 @@ def _serialize_parent_policy(device: Device, db: Session | None = None) -> Polic
             "ml_settings": MlSettings(**(policy.ml_settings or ml_defaults.model_dump())),
             "web_filtering": WebFilteringSettings(**(policy.web_filtering or wf_defaults.model_dump())),
             "screen_time": normalize_screen_time(policy.screen_time),
+            "location_settings": LocationSettings(**(policy.location_settings or {})),
             "override_shared_web_filtering": bool(policy.override_shared_web_filtering),
         }
     else:
@@ -300,6 +314,7 @@ def _serialize_parent_policy(device: Device, db: Session | None = None) -> Polic
             "ml_settings": ml_defaults,
             "web_filtering": wf_defaults,
             "screen_time": ScreenTimeSettings(),
+            "location_settings": LocationSettings(),
             "override_shared_web_filtering": False,
         }
 
@@ -359,6 +374,9 @@ class RevokeDeviceResponse(BaseModel):
 class LocationUpdate(BaseModel):
     latitude: float
     longitude: float
+    accuracy_meters: float | None = Field(None, ge=0.0, le=100000.0)
+    source: str | None = Field(None, max_length=32)
+    precision: Literal["precise", "approximate", "ip"] | None = None
 
 
 def _generate_pairing_code() -> str:
@@ -612,17 +630,124 @@ def revoke_device(
 
 
 @router.get("/{device_id}/location")
-def get_location(device_id: str, device: Device = Depends(get_current_device)):
+def get_location(
+    device_id: str,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    latest = device.locations[-1] if device.locations else None
+    latest = get_latest_location(db, device.id)
     if not latest:
-        return {"latitude": 0.0, "longitude": 0.0, "updated_at": None}
+        return {
+            "latitude": 0.0,
+            "longitude": 0.0,
+            "updated_at": None,
+            "source": None,
+            "precision": None,
+            "accuracy_meters": None,
+        }
     return {
         "latitude": latest.latitude,
         "longitude": latest.longitude,
-        "updated_at": latest.timestamp.isoformat(),
+        "updated_at": format_utc_iso(latest.timestamp),
+        "source": latest.source,
+        "precision": latest.precision or classify_precision(latest.source, latest.accuracy_meters),
+        "accuracy_meters": latest.accuracy_meters,
     }
+
+
+@router.get("/{device_id}/location/history", response_model=LocationHistoryResponse)
+def get_device_location_history(
+    device_id: str,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    target_device_id: str | None = None,
+    precision: PrecisionFilter = Query("all"),
+    include_geoip: bool = False,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    from app.db.models import Location
+
+    now = utc_now()
+    start_dt = (
+        from_date.astimezone(UTC).replace(tzinfo=None)
+        if (from_date and from_date.tzinfo)
+        else (from_date or (now - timedelta(hours=24)))
+    )
+    end_dt = (
+        to_date.astimezone(UTC).replace(tzinfo=None)
+        if (to_date and to_date.tzinfo)
+        else (to_date or now)
+    )
+
+    if device.child_user_id:
+        scoped_devices = (
+            db.query(Device)
+            .filter(
+                Device.family_id == device.family_id,
+                Device.child_user_id == device.child_user_id,
+            )
+            .all()
+        )
+    else:
+        scoped_devices = [device]
+
+    if target_device_id:
+        allowed_ids = {d.id for d in scoped_devices}
+        if target_device_id not in allowed_ids:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+        scoped_devices = [d for d in scoped_devices if d.id == target_device_id]
+
+    person_name: str | None = None
+    if device.child_user_id and device.family:
+        member = next((m for m in device.family.members if m.user_id == device.child_user_id), None)
+        if member and member.user:
+            person_name = member.user.name
+
+    device_histories = []
+    all_places: list[SavedPlace] = []
+    seen_place_ids: set[str] = set()
+
+    for dev in scoped_devices:
+        places = resolve_effective_places(dev)
+        for p in places:
+            if p.id not in seen_place_ids:
+                seen_place_ids.add(p.id)
+                all_places.append(p)
+        rows = (
+            db.query(Location)
+            .filter(
+                Location.device_id == dev.id,
+                Location.timestamp >= start_dt,
+                Location.timestamp <= end_dt,
+            )
+            .order_by(Location.timestamp.asc())
+            .all()
+        )
+        device_histories.append(
+            build_device_location_history(
+                device=dev,
+                rows=rows,
+                places=places,
+                person_name=person_name,
+                precision_filter=precision,
+                include_geoip=include_geoip,
+            )
+        )
+
+    retention_days = device.family.location_history_retention_days if device.family else None
+    return LocationHistoryResponse(
+        retention_days=retention_days,
+        from_date=format_utc_iso(start_dt),
+        to_date=format_utc_iso(end_dt),
+        devices=device_histories,
+        places=all_places,
+    )
 
 
 @router.post("/{device_id}/location")
@@ -636,7 +761,7 @@ def update_location(
 ):
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
-    from app.db.models import Alert, Location
+    from app.db.models import Alert
 
     if payload.latitude == 0.0 and payload.longitude == 0.0:
         if not geoip_service.should_lookup_for_device(device.id):
@@ -646,17 +771,41 @@ def update_location(
         if ip_loc is None:
             return {"received": True, "source": "none"}
 
-        location = Location(device_id=device.id, latitude=ip_loc.latitude, longitude=ip_loc.longitude)
-        db.add(location)
+        enforce_device_location_retention(
+            db,
+            device,
+            ip_loc.latitude,
+            ip_loc.longitude,
+            source="geoip",
+            precision="ip",
+            accuracy_meters=None,
+        )
         db.commit()
         return {"received": True, "source": ip_loc.source}
 
     now = utc_now()
-    location = Location(device_id=device.id, latitude=payload.latitude, longitude=payload.longitude)
-    db.add(location)
+    src = (payload.source or "gps").strip().lower() or "gps"
+    prec = classify_precision(src, payload.accuracy_meters, payload.precision)
+    places = resolve_effective_places(device)
+    matched = find_matching_place(payload.latitude, payload.longitude, places) if prec != "ip" else None
 
-    next_state, transitions = evaluate_geofences(device, payload.latitude, payload.longitude, now)
-    device.geofence_state = dict(next_state)
+    enforce_device_location_retention(
+        db,
+        device,
+        payload.latitude,
+        payload.longitude,
+        source=src,
+        precision=prec,
+        accuracy_meters=payload.accuracy_meters,
+        place_name=matched.name if matched else None,
+        timestamp=now,
+    )
+
+    if prec != "ip":
+        next_state, transitions = evaluate_geofences(device, payload.latitude, payload.longitude, now)
+        device.geofence_state = dict(next_state)
+    else:
+        transitions = []
 
     created_alerts: list[Alert] = []
     for tr in transitions:
@@ -687,7 +836,7 @@ def update_location(
                 family_id=device.family_id,
             ),
         )
-    return {"received": True, "source": "device"}
+    return {"received": True, "source": "device", "precision": prec}
 
 
 @router.get("/{device_id}/geofences", response_model=list[SavedPlace])
@@ -746,9 +895,10 @@ def child_location_check_in(
     if device.id != device_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
-    from app.db.models import Alert, Location
+    from app.db.models import Alert
 
     now = utc_now()
+    note = (payload.note or "").strip() or None
     has_coords = (
         payload.latitude is not None
         and payload.longitude is not None
@@ -758,15 +908,26 @@ def child_location_check_in(
     if has_coords:
         lat = float(payload.latitude)
         lon = float(payload.longitude)
-        db.add(Location(device_id=device.id, latitude=lat, longitude=lon, timestamp=now))
         places = resolve_effective_places(device)
         matched = find_matching_place(lat, lon, places)
         matched_place_name = matched.name if matched else None
+        prec = classify_precision(payload.source or "gps", payload.accuracy_meters, payload.precision)
+        enforce_device_location_retention(
+            db,
+            device,
+            lat,
+            lon,
+            source="check_in",
+            precision=prec,
+            accuracy_meters=payload.accuracy_meters,
+            place_name=matched_place_name,
+            note=note,
+            timestamp=now,
+        )
         next_state, _ = evaluate_geofences(device, lat, lon, now)
         device.geofence_state = dict(next_state)
 
     actor = resolve_device_actor_name(device)
-    note = (payload.note or "").strip() or None
     if matched_place_name and note:
         summary = f"{actor} checked in at {matched_place_name}: {note}"
     elif matched_place_name:
@@ -896,6 +1057,8 @@ def update_policy(
     policy.web_filtering = payload.web_filtering.model_dump() if payload.web_filtering else {}
     if payload.screen_time is not None:
         policy.screen_time = dump_screen_time_json(payload.screen_time)
+    if payload.location_settings is not None:
+        policy.location_settings = payload.location_settings.model_dump()
     policy.override_shared_web_filtering = bool(payload.override_shared_web_filtering)
 
     db.commit()

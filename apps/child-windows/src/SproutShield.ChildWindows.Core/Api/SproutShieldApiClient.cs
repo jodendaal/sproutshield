@@ -123,6 +123,37 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return true;
     }
 
+    public async Task<LocationHistoryResponse?> GetLocationHistoryAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        string? targetDeviceId = null,
+        string precision = "all",
+        bool includeGeoIp = false,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new List<string>();
+        if (fromDate.HasValue)
+            query.Add($"from_date={Uri.EscapeDataString(fromDate.Value.ToUniversalTime().ToString("O"))}");
+        if (toDate.HasValue)
+            query.Add($"to_date={Uri.EscapeDataString(toDate.Value.ToUniversalTime().ToString("O"))}");
+        if (!string.IsNullOrWhiteSpace(targetDeviceId))
+            query.Add($"target_device_id={Uri.EscapeDataString(targetDeviceId)}");
+        if (!string.IsNullOrWhiteSpace(precision))
+            query.Add($"precision={Uri.EscapeDataString(precision)}");
+        if (includeGeoIp)
+            query.Add("include_geoip=true");
+
+        var qs = query.Count > 0 ? $"?{string.Join("&", query)}" : string.Empty;
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/location/history{qs}",
+            cancellationToken);
+
+        await ThrowIfErrorAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<LocationHistoryResponse>(JsonOptions, cancellationToken: cancellationToken);
+    }
+
     public async Task<ChildCheckInResponse?> PostLocationCheckInAsync(
         string deviceId,
         double? latitude,

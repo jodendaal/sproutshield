@@ -280,4 +280,74 @@ public class ApiClientTests
         Assert.True(DeviceKeySigner.VerifyProof(keys.PublicKeySpkiBase64, refreshProof!, "POST", "/api/v1/devices/dev-1/token/refresh", "refresh-1"));
         Assert.Equal(new[] { "/api/v1/devices/dev-1/policy", "/api/v1/devices/dev-1/token/refresh", "/api/v1/devices/dev-1/policy" }, calls);
     }
+
+    [Fact]
+    public async Task GetLocationHistoryAsync_Parses_Devices_Stops_And_Precision()
+    {
+        string? capturedQuery = null;
+        var handler = new TestMessageHandler(request =>
+        {
+            capturedQuery = request.RequestUri!.Query;
+            var json = """
+            {
+              "retention_days": 30,
+              "from_date": "2026-12-09T00:00:00Z",
+              "to_date": "2026-12-09T23:59:59Z",
+              "devices": [
+                {
+                  "device_id": "phone-1",
+                  "device_name": "Sam Phone",
+                  "person_name": "Sam",
+                  "platform": "android",
+                  "points": [
+                    {
+                      "id": "p1",
+                      "latitude": 51.5,
+                      "longitude": -0.1,
+                      "timestamp": "2026-12-09T08:00:00Z",
+                      "source": "gps",
+                      "precision": "precise",
+                      "accuracy_meters": 12.5
+                    }
+                  ],
+                  "stops": [
+                    {
+                      "id": "s1",
+                      "device_id": "phone-1",
+                      "latitude": 51.5,
+                      "longitude": -0.1,
+                      "place_name": "Home",
+                      "started_at": "2026-12-09T08:00:00Z",
+                      "ended_at": "2026-12-09T08:20:00Z",
+                      "duration_seconds": 1200,
+                      "point_count": 3,
+                      "has_check_in": false,
+                      "check_in_notes": []
+                    }
+                  ],
+                  "summary": {
+                    "total_distance_meters": 1250.0,
+                    "stop_count": 1,
+                    "point_count": 1,
+                    "moving_seconds": 300
+                  }
+                }
+              ],
+              "places": []
+            }
+            """;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        });
+
+        var client = CreateClient(handler);
+        client.SetAccessToken("tok-1");
+        var res = await client.GetLocationHistoryAsync("pc-1", precision: "precise");
+
+        Assert.NotNull(res);
+        Assert.Equal(30, res!.RetentionDays);
+        Assert.Single(res.Devices);
+        Assert.Equal("Home", res.Devices[0].Stops[0].PlaceName);
+        Assert.Equal("precise", res.Devices[0].Points[0].Precision);
+        Assert.Contains("precision=precise", capturedQuery);
+    }
 }

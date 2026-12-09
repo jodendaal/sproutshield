@@ -184,11 +184,29 @@ class ChildRepository private constructor(context: Context) {
     }
 
     /** Report the device location. */
-    suspend fun postLocation(latitude: Double, longitude: Double): Result<CheckInResponse> =
+    suspend fun postLocation(
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float? = null,
+        source: String? = null,
+        precision: String? = null
+    ): Result<CheckInResponse> =
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
             try {
-                val response = executeWithRefresh { api.postLocation(deviceId, authHeader(), LocationRequest(latitude, longitude)) }
+                val response = executeWithRefresh {
+                    api.postLocation(
+                        deviceId,
+                        authHeader(),
+                        LocationRequest(
+                            latitude = latitude,
+                            longitude = longitude,
+                            accuracyMeters = accuracyMeters,
+                            source = source,
+                            precision = precision
+                        )
+                    )
+                }
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
@@ -197,11 +215,44 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
+    /** Fetch location history scoped to the current person's devices. */
+    suspend fun getLocationHistory(
+        fromDate: String? = null,
+        toDate: String? = null,
+        targetDeviceId: String? = null,
+        precision: String = "all",
+        includeGeoip: Boolean = false
+    ): Result<LocationHistoryResponseDto> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = executeWithRefresh {
+                    api.getLocationHistory(
+                        deviceId = deviceId,
+                        authHeader = authHeader(),
+                        fromDate = fromDate,
+                        toDate = toDate,
+                        targetDeviceId = targetDeviceId,
+                        precision = precision,
+                        includeGeoip = includeGeoip
+                    )
+                }
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "getLocationHistory failed", e)
+                Result.failure(e)
+            }
+        }
+
     /** Send a manual 1-tap family check-in with optional GPS coordinates and note. */
     suspend fun postLocationCheckIn(
         latitude: Double?,
         longitude: Double?,
-        note: String?
+        note: String?,
+        accuracyMeters: Float? = null,
+        source: String? = null,
+        precision: String? = null
     ): Result<LocationCheckInResponse> =
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
@@ -210,7 +261,14 @@ class ChildRepository private constructor(context: Context) {
                     api.postLocationCheckIn(
                         deviceId,
                         authHeader(),
-                        LocationCheckInRequest(latitude = latitude, longitude = longitude, note = note)
+                        LocationCheckInRequest(
+                            latitude = latitude,
+                            longitude = longitude,
+                            note = note,
+                            accuracyMeters = accuracyMeters,
+                            source = source,
+                            precision = precision
+                        )
                     )
                 }
                 response.body()?.let { Result.success(it) }

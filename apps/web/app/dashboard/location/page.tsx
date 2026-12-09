@@ -5,23 +5,35 @@ import dynamic from "next/dynamic";
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Edit2,
   ExternalLink,
+  History,
   MapPin,
   Maximize2,
   Monitor,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Smartphone,
   Trash2,
   X,
 } from "lucide-react";
-import { api, Family, FamilyPlace, GeocodeResult } from "@/lib/api";
+import { api, DeviceLocationHistory, Family, FamilyPlace, GeocodeResult, LocationHistoryStop } from "@/lib/api";
 import { formatPlatform, formatRelative } from "@/lib/format";
-import type { DraftPlacePreview, LocationInfo, MapFocusTarget } from "@/components/LocationMap";
+import {
+  getDeviceColor,
+  HistoryViewMode,
+  interpolateDeviceAtTime,
+  type DraftPlacePreview,
+  type LocationInfo,
+  type MapFocusTarget,
+} from "@/components/LocationMap";
+import LocationPlaybackBar from "@/components/LocationPlaybackBar";
 
 const LocationMap = dynamic(() => import("@/components/LocationMap"), {
   ssr: false,
@@ -65,12 +77,34 @@ export default function LocationPage() {
   const [notice, setNotice] = useState("");
 
   // Workspace UI state
+  const [pageMode, setPageMode] = useState<"live" | "history">("live");
   const [activeTab, setActiveTab] = useState<"devices" | "places">("devices");
   const [showDesktops, setShowDesktops] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
   const [focusPoint, setFocusPoint] = useState<MapFocusTarget | null>(null);
   const [fitAllSeq, setFitAllSeq] = useState(0);
+
+  // History mode state
+  const [historyPreset, setHistoryPreset] = useState<"today" | "yesterday" | "7d" | "30d" | "custom">("today");
+  const [dayOffset, setDayOffset] = useState(0);
+  const [customFrom, setCustomFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [customTo, setCustomTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [historyDeviceIds, setHistoryDeviceIds] = useState<string[]>([]);
+  const [precisionFilter, setPrecisionFilter] = useState<"all" | "precise" | "approximate" | "check_in">("all");
+  const [includeGeoip, setIncludeGeoip] = useState(false);
+  const [historyViewMode, setHistoryViewMode] = useState<HistoryViewMode>("route");
+  const [historyDevices, setHistoryDevices] = useState<DeviceLocationHistory[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [retentionDays, setRetentionDays] = useState<number | null>(null);
+  const [showRetentionSettings, setShowRetentionSettings] = useState(false);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
+
+  // Playback state
+  const [playbackTs, setPlaybackTs] = useState<number | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
 
   // Add / Edit Place editor state
   const [editorMode, setEditorMode] = useState<"closed" | "add" | "edit">("closed");
@@ -120,6 +154,7 @@ export default function LocationPage() {
       ]);
       setFamily(fam);
       setPlaces(familyPlaces);
+      setRetentionDays(fam.location_history_retention_days ?? null);
 
       const memberNameById = new Map(fam.members.map((m) => [m.user_id, m.name]));
       const locs: LocationInfo[] = fam.devices.map((device) => ({
@@ -194,6 +229,205 @@ export default function LocationPage() {
     if (mobileLocations.length === 0) return enrichedLocations;
     return showDesktops ? enrichedLocations : mobileLocations;
   }, [enrichedLocations, mobileLocations, showDesktops]);
+
+  const deviceColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    (family?.devices || []).forEach((d, idx) => {
+      map[d.id] = getDeviceColor(d.id, idx);
+    });
+    return map;
+  }, [family]);
+
+  const historyRange = useMemo(() => {
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+    const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+    const now = new Date();
+
+    if (historyPreset === "custom") {
+      const s = new Date(`${customFrom}T00:00:00`);
+      const e = new Date(`${customTo}T23:59:59`);
+      return {
+        fromIso: (Number.isNaN(s.getTime()) ? startOfDay(now) : s).toISOString(),
+        toIso: (Number.isNaN(e.getTime()) ? endOfDay(now) : e).toISOString(),
+      };
+    }
+
+    if (historyPreset === "yesterday") {
+      const target = new Date(now);
+      target.setDate(now.getDate() - 1 + dayOffset);
+      return { fromIso: startOfDay(target).toISOString(), toIso: endOfDay(target).toISOString() };
+    }
+
+    if (historyPreset === "7d") {
+      const end = endOfDay(now);
+      const start = startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
+      return { fromIso: start.toISOString(), toIso: end.toISOString() };
+    }
+
+    if (historyPreset === "30d") {
+      const end = endOfDay(now);
+      const start = startOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29));
+      return { fromIso: start.toISOString(), toIso: end.toISOString() };
+    }
+
+    const target = new Date(now);
+    target.setDate(now.getDate() + dayOffset);
+    return { fromIso: startOfDay(target).toISOString(), toIso: endOfDay(target).toISOString() };
+  }, [historyPreset, dayOffset, customFrom, customTo]);
+
+  const loadHistory = useCallback(async () => {
+    if (!family) return;
+    setHistoryLoading(true);
+    try {
+      const res = await api.getFamilyLocationHistory(family.id, {
+        from_date: historyRange.fromIso,
+        to_date: historyRange.toIso,
+        device_ids: historyDeviceIds.length > 0 ? historyDeviceIds : undefined,
+        precision: precisionFilter,
+        include_geoip: includeGeoip,
+      });
+      setHistoryDevices(res.devices);
+      setRetentionDays(res.retention_days ?? null);
+      setIsPlaying(false);
+      setPlaybackTs(null);
+      setSelectedStopId(null);
+    } catch (err: any) {
+      setError(err.message || "Failed to load location history");
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [family, historyRange, historyDeviceIds, precisionFilter, includeGeoip]);
+
+  useEffect(() => {
+    if (pageMode === "history" && family) {
+      loadHistory();
+    }
+  }, [pageMode, family, loadHistory]);
+
+  const playbackBounds = useMemo(() => {
+    let min = Infinity;
+    let max = -Infinity;
+    const ticks: { timestampMs: number; label: string; isCheckIn?: boolean }[] = [];
+    for (const d of historyDevices) {
+      for (const p of d.points) {
+        const ts = Date.parse(p.timestamp);
+        if (ts < min) min = ts;
+        if (ts > max) max = ts;
+      }
+      for (const s of d.stops) {
+        ticks.push({
+          timestampMs: Date.parse(s.started_at),
+          label: `${d.person_name || d.device_name}: ${s.place_name || "Stop"}`,
+          isCheckIn: s.has_check_in,
+        });
+      }
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+      return null;
+    }
+    return { minTs: min, maxTs: max, ticks };
+  }, [historyDevices]);
+
+  useEffect(() => {
+    if (!isPlaying || !playbackBounds) return;
+    const { minTs, maxTs } = playbackBounds;
+    const span = maxTs - minTs;
+    // Play full range in ~20s at 1x speed
+    const virtualPerTickMs = Math.max(1000, (span / 200) * playbackSpeed);
+    const id = window.setInterval(() => {
+      setPlaybackTs((prev) => {
+        const cur = prev ?? minTs;
+        const next = cur + virtualPerTickMs;
+        if (next >= maxTs) {
+          setIsPlaying(false);
+          return maxTs;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isPlaying, playbackBounds, playbackSpeed]);
+
+  const activePlaybackLabels = useMemo(() => {
+    if (playbackTs == null) return [];
+    return historyDevices
+      .map((d) => {
+        const interp = interpolateDeviceAtTime(d, playbackTs);
+        if (!interp) return null;
+        return {
+          deviceId: d.device_id,
+          name: d.person_name || d.device_name,
+          color: deviceColorMap[d.device_id] || "#0f766e",
+          place: interp.placeName,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [historyDevices, playbackTs, deviceColorMap]);
+
+  const allTimelineStops = useMemo(() => {
+    const items: (LocationHistoryStop & { personName: string; color: string })[] = [];
+    for (const d of historyDevices) {
+      const personName = d.person_name || d.device_name;
+      const color = deviceColorMap[d.device_id] || "#0f766e";
+      for (const s of d.stops) {
+        items.push({ ...s, personName, color });
+      }
+    }
+    items.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
+    return items;
+  }, [historyDevices, deviceColorMap]);
+
+  const historySummaryTotals = useMemo(() => {
+    let dist = 0;
+    let stops = 0;
+    let points = 0;
+    for (const d of historyDevices) {
+      dist += d.summary.total_distance_meters;
+      stops += d.summary.stop_count;
+      points += d.summary.point_count;
+    }
+    return { dist, stops, points };
+  }, [historyDevices]);
+
+  async function handleSaveRetention(nextDays: number | null) {
+    if (!family) return;
+    setSavingRetention(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await api.updateFamilyLocationSettings(family.id, nextDays);
+      setRetentionDays(res.retention_days);
+      setNotice(
+        res.retention_days === 0
+          ? "Location history turned off (latest location will still update)."
+          : res.retention_days === null
+          ? "Location history retention set to Indefinite."
+          : `Location history retention set to ${res.retention_days} days.`
+      );
+      await loadHistory();
+    } catch (err: any) {
+      setError(err.message || "Failed to update retention");
+    } finally {
+      setSavingRetention(false);
+    }
+  }
+
+  async function handleClearHistory() {
+    if (!family) return;
+    if (!confirm("Clear saved location history? Each device's latest position will still be preserved.")) return;
+    setSavingRetention(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await api.clearFamilyLocationHistory(family.id);
+      setNotice(`Cleared ${res.deleted} historical location point(s).`);
+      await loadHistory();
+    } catch (err: any) {
+      setError(err.message || "Failed to clear history");
+    } finally {
+      setSavingRetention(false);
+    }
+  }
 
   const draftPlace = useMemo<DraftPlacePreview | null>(() => {
     if (editorMode === "closed") return null;
@@ -483,12 +717,68 @@ export default function LocationPage() {
             See where family devices are and configure shared arrival/departure geofences.
           </p>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          <button type="button" className="secondary" onClick={() => load()} style={{ padding: "0.45rem 0.8rem" }}>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+          <div
+            role="tablist"
+            aria-label="Location view mode"
+            style={{
+              display: "inline-flex",
+              background: "var(--bg)",
+              border: "1px solid var(--border)",
+              borderRadius: "0.55rem",
+              padding: "0.18rem",
+            }}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pageMode === "live"}
+              onClick={() => {
+                setPageMode("live");
+                setIsPlaying(false);
+                setPlaybackTs(null);
+              }}
+              style={{
+                padding: "0.35rem 0.75rem",
+                fontSize: "0.84rem",
+                borderRadius: "0.42rem",
+                background: pageMode === "live" ? "var(--primary)" : "transparent",
+                color: pageMode === "live" ? "#ffffff" : "var(--muted)",
+              }}
+            >
+              <MapPin size={14} />
+              Live
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pageMode === "history"}
+              onClick={() => {
+                setPageMode("history");
+                setEditorMode("closed");
+              }}
+              style={{
+                padding: "0.35rem 0.75rem",
+                fontSize: "0.84rem",
+                borderRadius: "0.42rem",
+                background: pageMode === "history" ? "var(--primary)" : "transparent",
+                color: pageMode === "history" ? "#ffffff" : "var(--muted)",
+              }}
+            >
+              <History size={14} />
+              History
+            </button>
+          </div>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => (pageMode === "history" ? loadHistory() : load())}
+            style={{ padding: "0.45rem 0.8rem" }}
+          >
             <RefreshCw size={15} />
             Refresh
           </button>
-          {family && family.devices.length > 0 && editorMode === "closed" && (
+          {pageMode === "live" && family && family.devices.length > 0 && editorMode === "closed" && (
             <button type="button" onClick={openAddEditor} style={{ padding: "0.45rem 0.85rem" }}>
               <Plus size={15} />
               Add Place
@@ -505,30 +795,259 @@ export default function LocationPage() {
           <p style={{ color: "var(--muted)", margin: 0 }}>No devices paired yet. Pair a device to see its location.</p>
         </div>
       ) : (
+        <>
+          {pageMode === "history" && (
+            <div className="card" style={{ marginBottom: "0.85rem", padding: "0.75rem 1rem" }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem", alignItems: "center", justifyContent: "space-between" }}>
+                {/* Date Range Controls */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem", alignItems: "center" }}>
+                  {(["today", "yesterday", "7d", "30d", "custom"] as const).map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={historyPreset === preset ? "" : "secondary"}
+                      onClick={() => {
+                        setHistoryPreset(preset);
+                        setDayOffset(0);
+                      }}
+                      style={{ padding: "0.3rem 0.65rem", fontSize: "0.8rem" }}
+                    >
+                      {preset === "today" ? "Today" : preset === "yesterday" ? "Yesterday" : preset === "custom" ? "Custom" : preset}
+                    </button>
+                  ))}
+                  {(historyPreset === "today" || historyPreset === "yesterday") && (
+                    <div style={{ display: "inline-flex", gap: "0.2rem", marginLeft: "0.2rem" }}>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setDayOffset((d) => d - 1)}
+                        title="Previous day"
+                        style={{ padding: "0.28rem 0.45rem" }}
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={historyPreset === "today" ? dayOffset >= 0 : dayOffset >= 1}
+                        onClick={() => setDayOffset((d) => d + 1)}
+                        title="Next day"
+                        style={{ padding: "0.28rem 0.45rem" }}
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                  {historyPreset === "custom" && (
+                    <div style={{ display: "inline-flex", gap: "0.35rem", alignItems: "center", marginLeft: "0.25rem" }}>
+                      <input
+                        type="date"
+                        value={customFrom}
+                        onChange={(e) => setCustomFrom(e.target.value)}
+                        style={{ padding: "0.25rem 0.45rem", fontSize: "0.8rem", width: "auto" }}
+                      />
+                      <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>to</span>
+                      <input
+                        type="date"
+                        value={customTo}
+                        onChange={(e) => setCustomTo(e.target.value)}
+                        style={{ padding: "0.25rem 0.45rem", fontSize: "0.8rem", width: "auto" }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* View Mode + Precision + Settings */}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}>
+                  <div style={{ display: "inline-flex", border: "1px solid var(--border)", borderRadius: "0.45rem", overflow: "hidden" }}>
+                    {(["route", "points", "heatmap"] as const).map((vm) => (
+                      <button
+                        key={vm}
+                        type="button"
+                        onClick={() => setHistoryViewMode(vm)}
+                        style={{
+                          borderRadius: 0,
+                          padding: "0.28rem 0.6rem",
+                          fontSize: "0.78rem",
+                          background: historyViewMode === vm ? "var(--primary)" : "var(--card)",
+                          color: historyViewMode === vm ? "#fff" : "var(--text)",
+                        }}
+                      >
+                        {vm === "route" ? "Route" : vm === "points" ? "Points" : "Heatmap"}
+                      </button>
+                    ))}
+                  </div>
+
+                  <select
+                    aria-label="Precision filter"
+                    value={precisionFilter}
+                    onChange={(e) => setPrecisionFilter(e.target.value as any)}
+                    style={{ padding: "0.28rem 0.55rem", fontSize: "0.8rem", width: "auto" }}
+                  >
+                    <option value="all">All fixes</option>
+                    <option value="precise">Precise GPS only</option>
+                    <option value="approximate">Approximate only</option>
+                    <option value="check_in">Check-ins only</option>
+                  </select>
+
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem", margin: 0, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={includeGeoip}
+                      onChange={(e) => setIncludeGeoip(e.target.checked)}
+                      style={{ width: "auto" }}
+                    />
+                    Include IP
+                  </label>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setShowRetentionSettings((v) => !v)}
+                    style={{ padding: "0.3rem 0.6rem", fontSize: "0.78rem" }}
+                  >
+                    <Settings size={13} />
+                    Retention
+                  </button>
+                </div>
+              </div>
+
+              {/* Person / Device multi-select chips */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.6rem", alignItems: "center" }}>
+                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Devices:</span>
+                {family.devices.map((d) => {
+                  const selected = historyDeviceIds.length === 0 || historyDeviceIds.includes(d.id);
+                  const color = deviceColorMap[d.id] || "#0f766e";
+                  const member = family.members.find((m) => m.user_id === d.child_user_id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => {
+                        setHistoryDeviceIds((prev) => {
+                          if (prev.length === 0) return [d.id];
+                          if (prev.includes(d.id)) {
+                            const next = prev.filter((id) => id !== d.id);
+                            return next;
+                          }
+                          return [...prev, d.id];
+                        });
+                      }}
+                      style={{
+                        padding: "0.2rem 0.6rem",
+                        fontSize: "0.78rem",
+                        borderRadius: "999px",
+                        border: `1.5px solid ${selected ? color : "var(--border)"}`,
+                        background: selected ? "#f8fafc" : "transparent",
+                        color: selected ? "var(--text)" : "var(--muted)",
+                        opacity: selected ? 1 : 0.65,
+                      }}
+                    >
+                      <span style={{ width: 8, height: 8, borderRadius: "50%", background: color, display: "inline-block" }} />
+                      {member?.name || d.name}
+                    </button>
+                  );
+                })}
+                {historyDeviceIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setHistoryDeviceIds([])}
+                    style={{ padding: "0.18rem 0.5rem", fontSize: "0.74rem" }}
+                  >
+                    Show all
+                  </button>
+                )}
+              </div>
+
+              {showRetentionSettings && (
+                <div
+                  style={{
+                    marginTop: "0.7rem",
+                    paddingTop: "0.7rem",
+                    borderTop: "1px solid var(--border)",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "0.75rem",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <label htmlFor="retention-select" style={{ margin: 0, fontSize: "0.84rem", fontWeight: 600 }}>
+                      Keep location history:
+                    </label>
+                    <select
+                      id="retention-select"
+                      disabled={savingRetention}
+                      value={retentionDays === null ? "indefinite" : String(retentionDays)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        handleSaveRetention(val === "indefinite" ? null : Number(val));
+                      }}
+                      style={{ padding: "0.28rem 0.6rem", fontSize: "0.82rem", width: "auto" }}
+                    >
+                      <option value="indefinite">Indefinitely (default)</option>
+                      <option value="365">1 year</option>
+                      <option value="90">90 days</option>
+                      <option value="30">30 days</option>
+                      <option value="7">7 days</option>
+                      <option value="0">Off (keep latest location only)</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={savingRetention}
+                    onClick={handleClearHistory}
+                    style={{ padding: "0.3rem 0.65rem", fontSize: "0.8rem" }}
+                  >
+                    <Trash2 size={13} />
+                    Clear saved history
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
         <div className="location-workspace">
           {/* Map column */}
           <div className="card location-map-shell">
             <LocationMap
+              mode={pageMode}
               locations={visibleLocations}
               places={mapPlaces}
-              draftPlace={draftPlace}
+              draftPlace={pageMode === "live" ? draftPlace : null}
               focusPoint={focusPoint}
               selectedDeviceId={selectedDeviceId}
               selectedPlaceId={selectedPlaceId}
-              draftDraggable={editorMode !== "closed"}
+              draftDraggable={pageMode === "live" && editorMode !== "closed"}
               fitAllSeq={fitAllSeq}
-              onMapClick={(lat, lon) => {
-                if (editorMode === "closed") {
-                  openAddEditor();
-                }
-                setPlaceLat(lat.toFixed(5));
-                setPlaceLon(lon.toFixed(5));
-                setSelectedSearchLabel("");
-              }}
+              historyDevices={historyDevices}
+              historyViewMode={historyViewMode}
+              selectedStopId={selectedStopId}
+              playbackTimestampMs={playbackTs}
+              deviceColorMap={deviceColorMap}
+              onMapClick={
+                pageMode === "live"
+                  ? (lat, lon) => {
+                      if (editorMode === "closed") {
+                        openAddEditor();
+                      }
+                      setPlaceLat(lat.toFixed(5));
+                      setPlaceLon(lon.toFixed(5));
+                      setSelectedSearchLabel("");
+                    }
+                  : undefined
+              }
               onDraftDragEnd={(lat, lon) => {
                 setPlaceLat(lat.toFixed(5));
                 setPlaceLon(lon.toFixed(5));
                 setSelectedSearchLabel("");
+              }}
+              onSelectStop={(stop) => {
+                setSelectedStopId(stop.id);
+                setPlaybackTs(Date.parse(stop.started_at));
               }}
             />
 
@@ -544,7 +1063,7 @@ export default function LocationPage() {
                 flexWrap: "wrap",
               }}
             >
-              {desktopLocations.length > 0 && mobileLocations.length > 0 && (
+              {pageMode === "live" && desktopLocations.length > 0 && mobileLocations.length > 0 && (
                 <button
                   type="button"
                   className="secondary"
@@ -577,7 +1096,34 @@ export default function LocationPage() {
               </button>
             </div>
 
-            {editorMode !== "closed" && (
+            {pageMode === "history" && playbackBounds && (
+              <LocationPlaybackBar
+                minTs={playbackBounds.minTs}
+                maxTs={playbackBounds.maxTs}
+                currentTs={playbackTs ?? playbackBounds.minTs}
+                isPlaying={isPlaying}
+                speed={playbackSpeed}
+                ticks={playbackBounds.ticks}
+                activeLabels={activePlaybackLabels}
+                onPlayPause={() => {
+                  if (!isPlaying && (playbackTs == null || playbackTs >= playbackBounds.maxTs)) {
+                    setPlaybackTs(playbackBounds.minTs);
+                  }
+                  setIsPlaying((p) => !p);
+                }}
+                onSeek={(ts) => {
+                  setIsPlaying(false);
+                  setPlaybackTs(ts);
+                }}
+                onSpeedChange={setPlaybackSpeed}
+                onReset={() => {
+                  setIsPlaying(false);
+                  setPlaybackTs(null);
+                }}
+              />
+            )}
+
+            {pageMode === "live" && editorMode !== "closed" && (
               <div
                 style={{
                   position: "absolute",
@@ -603,6 +1149,122 @@ export default function LocationPage() {
 
           {/* Right tabbed panel */}
           <div className="card location-panel">
+            {pageMode === "history" ? (
+              <div style={{ padding: "1rem", overflowY: "auto", flex: 1 }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.75rem" }}>
+                  <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Timeline &amp; Stops</h2>
+                  {historyLoading && <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>Loading…</span>}
+                </div>
+
+                {retentionDays === 0 && (
+                  <div
+                    style={{
+                      background: "#fef3c7",
+                      color: "#92400e",
+                      borderRadius: "0.55rem",
+                      padding: "0.6rem 0.75rem",
+                      fontSize: "0.82rem",
+                      marginBottom: "0.75rem",
+                    }}
+                  >
+                    Location history is currently turned off. Only each device&apos;s latest location is kept.
+                  </div>
+                )}
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", marginBottom: "0.85rem" }}>
+                  <div style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem" }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Distance</div>
+                    <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>
+                      {historySummaryTotals.dist >= 1000
+                        ? `${(historySummaryTotals.dist / 1000).toFixed(1)} km`
+                        : `${Math.round(historySummaryTotals.dist)} m`}
+                    </div>
+                  </div>
+                  <div style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem" }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Stops</div>
+                    <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{historySummaryTotals.stops}</div>
+                  </div>
+                  <div style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem" }}>
+                    <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Points</div>
+                    <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{historySummaryTotals.points}</div>
+                  </div>
+                </div>
+
+                {allTimelineStops.length === 0 ? (
+                  <p style={{ color: "var(--muted)", fontSize: "0.86rem", margin: 0 }}>
+                    {historySummaryTotals.points > 0
+                      ? "Points recorded in this range, but no stops longer than 10 minutes or check-ins yet."
+                      : "No location history recorded in this date range."}
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+                    {allTimelineStops.map((stop) => {
+                      const isSelected = selectedStopId === stop.id;
+                      const mins = Math.max(1, Math.round(stop.duration_seconds / 60));
+                      const startStr = new Date(stop.started_at).toLocaleString([], {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      });
+                      return (
+                        <div
+                          key={stop.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => {
+                            setSelectedStopId(stop.id);
+                            setIsPlaying(false);
+                            setPlaybackTs(Date.parse(stop.started_at));
+                            setFocusPoint((prev) => ({
+                              latitude: stop.latitude,
+                              longitude: stop.longitude,
+                              zoom: 16,
+                              seq: (prev?.seq ?? 0) + 1,
+                            }));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              (e.currentTarget as HTMLDivElement).click();
+                            }
+                          }}
+                          style={{
+                            border: `1.5px solid ${isSelected ? stop.color : "var(--border)"}`,
+                            background: isSelected ? "#f0fdfa" : "var(--card)",
+                            borderRadius: "0.6rem",
+                            padding: "0.65rem 0.75rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", minWidth: 0 }}>
+                              <span style={{ width: 9, height: 9, borderRadius: "50%", background: stop.color, flexShrink: 0 }} />
+                              <strong style={{ fontSize: "0.9rem" }}>{stop.place_name || "Stop"}</strong>
+                              {stop.has_check_in && (
+                                <span className="badge badge-amber" style={{ textTransform: "none" }}>
+                                  Check-in
+                                </span>
+                              )}
+                            </div>
+                            <span style={{ fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap" }}>{mins}m</span>
+                          </div>
+                          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.2rem" }}>
+                            {stop.personName} · {startStr}
+                          </div>
+                          {stop.check_in_notes.length > 0 && (
+                            <div style={{ fontSize: "0.8rem", color: "#92400e", marginTop: "0.25rem" }}>
+                              “{stop.check_in_notes[0]}”
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+            <>
             {/* Tabs */}
             <div
               role="tablist"
@@ -1351,8 +2013,11 @@ export default function LocationPage() {
                 </form>
               )}
             </div>
+            </>
+            )}
           </div>
         </div>
+        </>
       )}
     </div>
   );

@@ -407,10 +407,16 @@ fun HomeScreen(
             }
 
             if (locationTracker.hasPermission()) {
-                val loc = withContext(Dispatchers.IO) { locationTracker.getCurrentOrLastLocation(preferFresh = true) }
-                if (loc != null) {
-                    repository.postLocation(loc.first, loc.second).onSuccess {
-                        SproutWorker.recordUploadedLocation(context, loc.first, loc.second)
+                val fix = withContext(Dispatchers.IO) { locationTracker.getCurrentOrLastLocationFix(preferFresh = true) }
+                if (fix != null) {
+                    repository.postLocation(
+                        latitude = fix.latitude,
+                        longitude = fix.longitude,
+                        accuracyMeters = fix.accuracyMeters,
+                        source = fix.source,
+                        precision = fix.precision
+                    ).onSuccess {
+                        SproutWorker.recordUploadedLocation(context, fix.latitude, fix.longitude)
                         results.add("Location updated")
                     }.onFailure {
                         results.add("Location failed: ${it.localizedMessage}")
@@ -437,17 +443,24 @@ fun HomeScreen(
         isCheckingIn = true
         checkInStatus = null
         scope.launch {
-            val loc = if (locationTracker.hasPermission()) {
+            val fix = if (locationTracker.hasPermission()) {
                 withContext(Dispatchers.IO) {
-                    runCatching { locationTracker.getCurrentOrLastLocation(preferFresh = true) }.getOrNull()
+                    runCatching { locationTracker.getCurrentOrLastLocationFix(preferFresh = true) }.getOrNull()
                 }
             } else {
                 null
             }
-            repository.postLocationCheckIn(loc?.first, loc?.second, note)
+            repository.postLocationCheckIn(
+                latitude = fix?.latitude,
+                longitude = fix?.longitude,
+                note = note,
+                accuracyMeters = fix?.accuracyMeters,
+                source = fix?.source,
+                precision = fix?.precision
+            )
                 .onSuccess { res ->
-                    if (loc != null) {
-                        SproutWorker.recordUploadedLocation(context, loc.first, loc.second)
+                    if (fix != null) {
+                        SproutWorker.recordUploadedLocation(context, fix.latitude, fix.longitude)
                     }
                     checkInStatus = res.summary ?: "Check-in sent to your family!"
                 }
@@ -649,6 +662,7 @@ fun HomeScreen(
             )
         } else {
             ChildActivityHome(
+                repository = repository,
                 blockedPackage = blockedPackage,
                 blockedReason = blockedReason,
                 internetPaused = ScreenTimeEvaluator.isInternetPaused(activePolicy.screenTime),
@@ -837,6 +851,7 @@ fun HomeScreen(
 
 @Composable
 private fun ChildActivityHome(
+    repository: ChildRepository,
     blockedPackage: String?,
     blockedReason: String? = null,
     internetPaused: Boolean = false,
@@ -867,6 +882,7 @@ private fun ChildActivityHome(
     val allCoreReady = (!webFilteringEnabled || isVpnActive) &&
         hasAccessibility && hasUsagePerm && hasParentPin && !privateDnsInfo.conflict
     var showCheckInDialog by rememberSaveable { mutableStateOf(false) }
+    var activityTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Screen Time, 1 = My Location
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -1125,6 +1141,46 @@ private fun ChildActivityHome(
                         onSendCheckIn(note)
                     }
                 )
+            }
+
+            // Screen Time vs My Location segmented switcher
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SproutSurfaceSubtle,
+                border = BorderStroke(1.dp, SproutBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp)
+            ) {
+                Row(modifier = Modifier.padding(4.dp)) {
+                    listOf("Screen Time" to 0, "My Location" to 1).forEach { (label, idx) ->
+                        val selected = activityTab == idx
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) SproutSurface else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { activityTab = idx }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activityTab == 1) {
+                LocationHistorySection(repository = repository)
+                Spacer(modifier = Modifier.height(16.dp))
+                return@Column
             }
 
             // Screen Time section header + segmented toggle

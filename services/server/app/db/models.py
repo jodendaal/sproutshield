@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
 )
@@ -37,6 +38,7 @@ class Family(Base):
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     name = Column(String, nullable=False)
+    location_history_retention_days = Column(Integer, nullable=True, default=None)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     members = relationship("FamilyMember", back_populates="family", cascade="all, delete-orphan")
@@ -116,6 +118,7 @@ class Policy(Base):
     ml_settings = Column(JSON, default=dict, nullable=False)
     web_filtering = Column(JSON, nullable=True, default=dict)
     screen_time = Column(JSON, nullable=True, default=dict)
+    location_settings = Column(JSON, nullable=True, default=dict)
     override_shared_web_filtering = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
@@ -162,11 +165,17 @@ class Alert(Base):
 
 class Location(Base):
     __tablename__ = "locations"
+    __table_args__ = (Index("ix_locations_device_timestamp", "device_id", "timestamp"),)
 
     id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     device_id = Column(String, ForeignKey("devices.id"), nullable=False)
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
+    source = Column(String, nullable=True)
+    precision = Column(String, nullable=True)
+    accuracy_meters = Column(Float, nullable=True)
+    place_name = Column(String, nullable=True)
+    note = Column(String, nullable=True)
     timestamp = Column(DateTime, default=utc_now, nullable=False)
 
     device = relationship("Device", back_populates="locations")

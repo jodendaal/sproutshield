@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SproutShield Location</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body, #map { height: 100%; width: 100%; margin: 0; padding: 0; background: #f1f5f9; font-family: 'Segoe UI', sans-serif; }
+    .offline-banner { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; text-align: center; padding: 20px; color: #475569; background: #f8fafc; z-index: 999; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="offline" class="offline-banner">Map tiles require an internet connection. Your stops timeline is shown below.</div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    if (typeof L === 'undefined') {
+      document.getElementById('offline').style.display = 'flex';
+    } else {
+      const COLORS = ['#0f766e', '#4f46e5', '#d97706', '#e11d48', '#059669', '#7c3aed'];
+      const map = L.map('map').setView([51.505, -0.09], 4);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      const placesLayer = L.layerGroup().addTo(map);
+      const historyLayer = L.layerGroup().addTo(map);
+      const accuracyLayer = L.layerGroup().addTo(map);
+      const playbackLayer = L.layerGroup().addTo(map);
+      let heatmapLayer = null;
+      let lastState = null;
+
+      class CanvasHeat extends L.Layer {
+        constructor(pts) { super(); this.pts = pts; this.canvas = null; }
+        onAdd(m) {
+          this.canvas = L.DomUtil.create('canvas');
+          this.canvas.style.position = 'absolute';
+          this.canvas.style.pointerEvents = 'none';
+          m.getPanes().overlayPane.appendChild(this.canvas);
+          m.on('moveend zoomend resize', this.redraw, this);
+          this.redraw();
+          return this;
+        }
+        onRemove(m) {
+          m.off('moveend zoomend resize', this.redraw, this);
+          if (this.canvas && this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
+          return this;
+        }
+        redraw() {
+          const m = this._map, c = this.canvas;
+          if (!m || !c) return;
+          const sz = m.getSize();
+          L.DomUtil.setPosition(c, m.containerPointToLayerPoint([0, 0]));
+          c.width = sz.x; c.height = sz.y;
+          const ctx = c.getContext('2d');
+          ctx.clearRect(0, 0, sz.x, sz.y);
+          for (const [lat, lon] of this.pts) {
+            const p = m.latLngToContainerPoint([lat, lon]);
+            const g = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, 26);
+            g.addColorStop(0, 'rgba(15,118,110,0.42)');
+            g.addColorStop(0.5, 'rgba(20,184,166,0.2)');
+            g.addColorStop(1, 'rgba(245,158,11,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 26, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      function interpolateAt(dev, ts) {
+        const pts = dev.points || [];
+        if (!pts.length) return null;
+        const times = pts.map(p => Date.parse(p.timestamp));
+        if (ts <= times[0]) return [pts[0].latitude, pts[0].longitude];
+        if (ts >= times[pts.length - 1]) return [pts[pts.length - 1].latitude, pts[pts.length - 1].longitude];
+        for (let i = 1; i < pts.length; i++) {
+          if (times[i] >= ts) {
+            const r = (ts - times[i - 1]) / Math.max(1, times[i] - times[i - 1]);
+            return [
+              pts[i - 1].latitude + (pts[i].latitude - pts[i - 1].latitude) * r,
+              pts[i - 1].longitude + (pts[i].longitude - pts[i - 1].longitude) * r
+            ];
+          }
+        }
+        return null;
+      }
+
+      function renderPlayback(ts) {
+        playbackLayer.clearLayers();
+        if (!lastState || ts == null) return;
+        (lastState.devices || []).forEach((dev, idx) => {
+          const pos = interpolateAt(dev, ts);
+          if (!pos) return;
+          const color = COLORS[idx % COLORS.length];
+          L.circleMarker(pos, {
+            radius: 8,
+            color: '#ffffff',
+            weight: 2.5,
+            fillColor: color,
+            fillOpacity: 1
+          }).addTo(playbackLayer).bindTooltip(dev.device_name, { permanent: false });
+        });
+      }
+
+      function renderState(state) {
+        lastState = state;
+        placesLayer.clearLayers();
+        historyLayer.clearLayers();
+        accuracyLayer.clearLayers();
+        if (heatmapLayer) { map.removeLayer(heatmapLayer); heatmapLayer = null; }
+
+        const bounds = [];
+        for (const place of (state.places || [])) {
+          L.circle([place.latitude, place.longitude], {
+            radius: place.radius_meters || 150,
+            color: '#0f766e',
+            weight: 2,
+            fillColor: '#14b8a6',
+            fillOpacity: 0.12
+          }).addTo(placesLayer).bindPopup(place.name);
+        }
+
+        const heatPts = [];
+        const viewMode = state.viewMode || 'route';
+        (state.devices || []).forEach((dev, idx) => {
+          const color = COLORS[idx % COLORS.length];
+          const pts = dev.points || [];
+          pts.forEach(p => { bounds.push([p.latitude, p.longitude]); heatPts.push([p.latitude, p.longitude]); });
+
+          if (viewMode === 'route' && pts.length > 0) {
+            let seg = [[pts[0].latitude, pts[0].longitude]];
+            for (let i = 1; i < pts.length; i++) {
+              const gap = Date.parse(pts[i].timestamp) - Date.parse(pts[i - 1].timestamp);
+              const c = [pts[i].latitude, pts[i].longitude];
+              if (gap > 45 * 60 * 1000) {
+                if (seg.length > 1) L.polyline(seg, { color, weight: 3.5, opacity: 0.85 }).addTo(historyLayer);
+                L.polyline([[pts[i - 1].latitude, pts[i - 1].longitude], c], { color: '#94a3b8', weight: 2, dashArray: '5 5' }).addTo(historyLayer);
+                seg = [c];
+              } else {
+                seg.push(c);
+              }
+            }
+            if (seg.length > 1) L.polyline(seg, { color, weight: 3.5, opacity: 0.85 }).addTo(historyLayer);
+
+            (dev.stops || []).forEach((stop, sIdx) => {
+              const icon = L.divIcon({
+                className: '',
+                html: `<div style="width:22px;height:22px;border-radius:50%;background:${stop.has_check_in ? '#d97706' : color};color:#fff;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">${stop.has_check_in ? '★' : (sIdx + 1)}</div>`,
+                iconSize: [22, 22],
+                iconAnchor: [11, 11]
+              });
+              const m = L.marker([stop.latitude, stop.longitude], { icon }).addTo(historyLayer);
+              m.bindPopup(`<strong>${stop.place_name || 'Stop'}</strong><br/>${Math.max(1, Math.round(stop.duration_seconds / 60))}m`);
+              m.on('click', () => {
+                if (window.chrome && window.chrome.webview) {
+                  window.chrome.webview.postMessage(JSON.stringify({ type: 'stopSelected', stopId: stop.id }));
+                }
+              });
+            });
+          } else if (viewMode === 'points') {
+            pts.forEach(p => {
+              const isApprox = p.precision === 'approximate';
+              const cm = L.circleMarker([p.latitude, p.longitude], {
+                radius: p.source === 'check_in' ? 6.5 : 4.5,
+                color: p.source === 'check_in' ? '#d97706' : color,
+                weight: 1.5,
+                fillColor: isApprox ? '#ffffff' : color,
+                fillOpacity: 0.9
+              }).addTo(historyLayer);
+              cm.bindPopup(`${new Date(p.timestamp).toLocaleString()} · ${p.precision}${p.accuracy_meters ? ' (±' + Math.round(p.accuracy_meters) + 'm)' : ''}`);
+              cm.on('click', () => {
+                accuracyLayer.clearLayers();
+                if (p.accuracy_meters > 0) {
+                  L.circle([p.latitude, p.longitude], { radius: p.accuracy_meters, color, weight: 1, dashArray: '4 4', fillOpacity: 0.08 }).addTo(accuracyLayer);
+                }
+              });
+            });
+          }
+        });
+
+        if (viewMode === 'heatmap' && heatPts.length > 0) {
+          heatmapLayer = new CanvasHeat(heatPts);
+          heatmapLayer.addTo(map);
+        }
+
+        if (state.focus) {
+          map.setView([state.focus.latitude, state.focus.longitude], 16, { animate: true });
+        } else if (bounds.length === 1) {
+          map.setView(bounds[0], 14);
+        } else if (bounds.length > 1) {
+          map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+        }
+        renderPlayback(state.playbackTs ?? null);
+      }
+
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.addEventListener('message', (event) => {
+          const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (msg.type === 'render') renderState(msg.payload);
+          else if (msg.type === 'playback') renderPlayback(msg.playbackTs);
+          else if (msg.type === 'focus') map.setView([msg.latitude, msg.longitude], 16, { animate: true });
+        });
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -20,10 +20,13 @@ from app.crud import (
 from app.db.models import AppUsage, Device, FamilyMember, FamilyPlace, PolicyProfile, PushSubscription, User
 from app.schemas import (
     FamilyCreate,
+    FamilyLocationSettingsOut,
+    FamilyLocationSettingsUpdate,
     FamilyOut,
     FamilyPlaceCreate,
     FamilyPlaceOut,
     FamilyPlaceUpdate,
+    LocationHistoryResponse,
     PolicyProfileCreate,
     PolicyProfileOut,
     PolicyProfileUpdate,
@@ -31,6 +34,15 @@ from app.schemas import (
     UsageEntriesResponse,
     UsageSummary,
     WebFilteringSettings,
+)
+from app.services.geofencing import resolve_effective_places
+from app.services.location_history import (
+    PrecisionFilter,
+    build_device_location_history,
+    classify_precision,
+    format_utc_iso,
+    get_latest_location,
+    prune_family_location_history,
 )
 from app.services.policy_profiles import (
     ensure_default_profiles,
@@ -41,14 +53,17 @@ from app.services.policy_profiles import (
 )
 
 
-def _last_location(device: Device) -> dict | None:
-    latest = device.locations[-1] if device.locations else None
+def _last_location(db: Session, device: Device) -> dict | None:
+    latest = get_latest_location(db, device.id)
     if not latest:
         return None
     return {
         "latitude": latest.latitude,
         "longitude": latest.longitude,
-        "updated_at": latest.timestamp.isoformat(),
+        "updated_at": format_utc_iso(latest.timestamp),
+        "source": latest.source,
+        "precision": latest.precision or classify_precision(latest.source, latest.accuracy_meters),
+        "accuracy_meters": latest.accuracy_meters,
     }
 
 
@@ -91,6 +106,7 @@ def get_family_details(
     return {
         "id": family.id,
         "name": family.name,
+        "location_history_retention_days": family.location_history_retention_days,
         "members": [
             {"id": m.id, "user_id": m.user_id, "role": m.role, "name": m.user.name, "email": m.user.email}
             for m in family.members
@@ -111,7 +127,7 @@ def get_family_details(
                     st := normalize_screen_time(d.policy.screen_time if d.policy else None)
                 ).internet_paused,
                 "pause_until": f"{st.pause_until.isoformat()}Z" if st.pause_until else None,
-                "last_location": _last_location(d),
+                "last_location": _last_location(db, d),
             }
             for d in family.devices
         ],
@@ -835,4 +851,131 @@ def delete_family_place(
     _bump_policy_versions_for_devices(family, affected)
     db.commit()
     return None
+
+
+@router.get("/{family_id}/locations/history", response_model=LocationHistoryResponse)
+def get_family_location_history(
+    family_id: str,
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    device_ids: str | None = None,
+    precision: PrecisionFilter = Query("all"),
+    include_geoip: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.db.models import Location, utc_now
+
+    family = _require_family_member(db, family_id, current_user.id)
+    now = utc_now()
+    start_dt = (
+        from_date.astimezone(UTC).replace(tzinfo=None)
+        if (from_date and from_date.tzinfo)
+        else (from_date or (now - timedelta(hours=24)))
+    )
+    end_dt = (
+        to_date.astimezone(UTC).replace(tzinfo=None)
+        if (to_date and to_date.tzinfo)
+        else (to_date or now)
+    )
+
+    if device_ids:
+        requested_ids = {d.strip() for d in device_ids.split(",") if d.strip()}
+        target_devices = [d for d in family.devices if d.id in requested_ids]
+    else:
+        mobile = [d for d in family.devices if (d.platform or "").lower() != "windows"]
+        target_devices = mobile if mobile else list(family.devices)
+
+    member_name_by_id = {m.user_id: (m.user.name if m.user else None) for m in family.members}
+
+    device_histories = []
+    all_places = []
+    seen_place_ids: set[str] = set()
+
+    for dev in target_devices:
+        places = resolve_effective_places(dev)
+        for p in places:
+            if p.id not in seen_place_ids:
+                seen_place_ids.add(p.id)
+                all_places.append(p)
+
+        rows = (
+            db.query(Location)
+            .filter(
+                Location.device_id == dev.id,
+                Location.timestamp >= start_dt,
+                Location.timestamp <= end_dt,
+            )
+            .order_by(Location.timestamp.asc())
+            .all()
+        )
+        person_name = member_name_by_id.get(dev.child_user_id) if dev.child_user_id else None
+        device_histories.append(
+            build_device_location_history(
+                device=dev,
+                rows=rows,
+                places=places,
+                person_name=person_name,
+                precision_filter=precision,
+                include_geoip=include_geoip,
+            )
+        )
+
+    return LocationHistoryResponse(
+        retention_days=family.location_history_retention_days,
+        from_date=format_utc_iso(start_dt),
+        to_date=format_utc_iso(end_dt),
+        devices=device_histories,
+        places=all_places,
+    )
+
+
+@router.put("/{family_id}/location-settings", response_model=FamilyLocationSettingsOut)
+def update_family_location_settings(
+    family_id: str,
+    payload: FamilyLocationSettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.db.models import utc_now
+
+    family = _require_family_parent(db, family_id, current_user.id)
+    family.location_history_retention_days = payload.retention_days
+
+    if payload.retention_days == 0:
+        prune_family_location_history(db, family, keep_latest_only=True)
+    elif payload.retention_days is not None and payload.retention_days > 0:
+        cutoff = utc_now() - timedelta(days=payload.retention_days)
+        prune_family_location_history(db, family, before_date=cutoff)
+
+    db.commit()
+    return FamilyLocationSettingsOut(retention_days=family.location_history_retention_days)
+
+
+@router.delete("/{family_id}/locations/history")
+def clear_family_location_history(
+    family_id: str,
+    device_id: str | None = None,
+    before_date: datetime | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_parent(db, family_id, current_user.id)
+    if device_id and all(d.id != device_id for d in family.devices):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found in family")
+
+    before_naive = (
+        before_date.astimezone(UTC).replace(tzinfo=None)
+        if (before_date and before_date.tzinfo)
+        else before_date
+    )
+    deleted = prune_family_location_history(
+        db,
+        family,
+        device_id=device_id,
+        before_date=before_naive,
+        keep_latest_only=(before_naive is None),
+    )
+    db.commit()
+    return {"deleted": deleted}
 

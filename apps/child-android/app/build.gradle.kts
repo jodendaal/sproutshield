@@ -102,6 +102,7 @@ dependencies {
     // Location & QR code scanner
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // Networking
     implementation("com.squareup.retrofit2:retrofit:2.11.0")

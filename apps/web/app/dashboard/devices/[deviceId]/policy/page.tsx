@@ -20,6 +20,7 @@ import {
   Family,
   LlmStatus,
   LlmTestResult,
+  LocationSettings,
   Policy,
   PolicyProfile,
   PolicyRule,
@@ -84,6 +85,7 @@ function buildPolicySnapshot(
   mlSettings: Policy["ml_settings"],
   webFiltering: WebFilteringSettings,
   screenTime: ScreenTimeSettings,
+  locationSettings: LocationSettings,
   overrideSharedWebFiltering: boolean
 ): string {
   return JSON.stringify({
@@ -91,6 +93,7 @@ function buildPolicySnapshot(
     mlSettings,
     webFiltering,
     screenTime,
+    locationSettings,
     overrideSharedWebFiltering,
   });
 }
@@ -111,6 +114,7 @@ export default function PolicyPage() {
   const [mlSettings, setMlSettings] = useState<Policy["ml_settings"]>(defaultMlSettings);
   const [webFiltering, setWebFiltering] = useState<WebFilteringSettings>(defaultWebFiltering);
   const [screenTime, setScreenTime] = useState<ScreenTimeSettings>(defaultScreenTime);
+  const [locationSettings, setLocationSettings] = useState<LocationSettings>({ high_detail_trail: false });
   const [locationRules, setLocationRules] = useState<Record<string, unknown>[]>([]);
   const [pausingInternet, setPausingInternet] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
@@ -151,18 +155,20 @@ export default function PolicyPage() {
     };
     const loadedWf = { ...defaultWebFiltering, ...(policy.web_filtering || {}) };
     const loadedSt = { ...defaultScreenTime, ...(policy.screen_time || {}) };
+    const loadedLoc = { high_detail_trail: Boolean(policy.location_settings?.high_detail_trail) };
     const loadedOverride = Boolean(policy.override_shared_web_filtering);
 
     setRules(loadedRules);
     setMlSettings(loadedMl);
     setWebFiltering(loadedWf);
     setScreenTime(loadedSt);
+    setLocationSettings(loadedLoc);
     setLocationRules(policy.location_rules || []);
     setPolicyProfileId(policy.policy_profile_id ?? null);
     setPolicyProfile(policy.policy_profile ?? null);
     setOverrideSharedWebFiltering(loadedOverride);
     setLlmStatus(status);
-    setSavedSnapshot(buildPolicySnapshot(loadedRules, loadedMl, loadedWf, loadedSt, loadedOverride));
+    setSavedSnapshot(buildPolicySnapshot(loadedRules, loadedMl, loadedWf, loadedSt, loadedLoc, loadedOverride));
   }, [deviceId]);
 
   useEffect(() => {
@@ -210,8 +216,8 @@ export default function PolicyPage() {
   }, [deviceId, loadPolicyState]);
 
   const currentSnapshot = useMemo(
-    () => buildPolicySnapshot(rules, mlSettings, webFiltering, screenTime, overrideSharedWebFiltering),
-    [rules, mlSettings, webFiltering, screenTime, overrideSharedWebFiltering]
+    () => buildPolicySnapshot(rules, mlSettings, webFiltering, screenTime, locationSettings, overrideSharedWebFiltering),
+    [rules, mlSettings, webFiltering, screenTime, locationSettings, overrideSharedWebFiltering]
   );
   const isDirty = savedSnapshot !== null && currentSnapshot !== savedSnapshot;
 
@@ -339,9 +345,10 @@ export default function PolicyPage() {
         ml_settings: nextMl,
         web_filtering: webFiltering,
         screen_time: screenTime,
+        location_settings: locationSettings,
         override_shared_web_filtering: overrideSharedWebFiltering,
       });
-      setSavedSnapshot(buildPolicySnapshot(rules, nextMl, webFiltering, screenTime, overrideSharedWebFiltering));
+      setSavedSnapshot(buildPolicySnapshot(rules, nextMl, webFiltering, screenTime, locationSettings, overrideSharedWebFiltering));
       setSavedMessage("Device policy saved.");
     } catch (err: any) {
       setError(err.message);
@@ -1214,6 +1221,30 @@ export default function PolicyPage() {
               Parent Settings.
             </p>
           </div>
+
+          {devicePlatform.toLowerCase() !== "windows" && (
+            <div style={{ marginTop: "1.5rem", paddingTop: "1.25rem", borderTop: "1px solid var(--border)", maxWidth: 520 }}>
+              <h3 style={{ marginTop: 0, marginBottom: "0.4rem", fontSize: "1.02rem" }}>Location Tracking</h3>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={locationSettings.high_detail_trail}
+                  onChange={(e) => {
+                    setLocationSettings({ high_detail_trail: e.target.checked });
+                    setSavedMessage("");
+                  }}
+                  style={{ width: "auto", marginTop: "0.2rem" }}
+                />
+                <div>
+                  <div style={{ fontWeight: 600 }}>High-detail location trail</div>
+                  <div style={{ color: "var(--muted)", fontSize: "0.84rem", marginTop: "0.15rem" }}>
+                    Records finer route breadcrumbs (every ~15m / 2 min while moving) instead of the default
+                    battery-friendly cadence. Uses slightly more battery during trips.
+                  </div>
+                </div>
+              </label>
+            </div>
+          )}
         </div>
       )}
 

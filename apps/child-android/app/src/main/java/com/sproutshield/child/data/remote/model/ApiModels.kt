@@ -41,7 +41,12 @@ data class PolicyResponse(
     @SerializedName("location_rules") val locationRules: List<Map<String, Any>>? = null,
     @SerializedName("ml_settings") val mlSettings: MlSettingsDto? = null,
     @SerializedName("web_filtering") val webFiltering: WebFilteringSettingsDto? = null,
-    @SerializedName("screen_time") val screenTime: ScreenTimeSettingsDto? = null
+    @SerializedName("screen_time") val screenTime: ScreenTimeSettingsDto? = null,
+    @SerializedName("location_settings") val locationSettings: LocationSettingsDto? = null
+)
+
+data class LocationSettingsDto(
+    @SerializedName("high_detail_trail") val highDetailTrail: Boolean? = null
 )
 
 data class ScheduleRoutineDto(
@@ -150,13 +155,19 @@ data class DeviceTriageResponse(
 
 data class LocationRequest(
     val latitude: Double,
-    val longitude: Double
+    val longitude: Double,
+    @SerializedName("accuracy_meters") val accuracyMeters: Float? = null,
+    val source: String? = null,
+    val precision: String? = null
 )
 
 data class LocationCheckInRequest(
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val note: String? = null
+    val note: String? = null,
+    @SerializedName("accuracy_meters") val accuracyMeters: Float? = null,
+    val source: String? = null,
+    val precision: String? = null
 )
 
 data class LocationCheckInResponse(
@@ -216,4 +227,63 @@ data class UpdateManifestDto(
     val sha256: String? = null,
     @SerializedName("release_url") val releaseUrl: String? = null,
     @SerializedName("release_notes") val releaseNotes: String? = null
+)
+
+data class LocationHistoryPointDto(
+    val id: String,
+    val latitude: Double,
+    val longitude: Double,
+    val timestamp: String,
+    val source: String = "gps",
+    val precision: String = "unknown",
+    @SerializedName("accuracy_meters") val accuracyMeters: Float? = null,
+    @SerializedName("place_name") val placeName: String? = null,
+    val note: String? = null
+)
+
+data class LocationHistoryStopDto(
+    val id: String,
+    @SerializedName("device_id") val deviceId: String,
+    val latitude: Double,
+    val longitude: Double,
+    @SerializedName("place_name") val placeName: String? = null,
+    @SerializedName("started_at") val startedAt: String,
+    @SerializedName("ended_at") val endedAt: String,
+    @SerializedName("duration_seconds") val durationSeconds: Int = 0,
+    @SerializedName("point_count") val pointCount: Int = 0,
+    @SerializedName("has_check_in") val hasCheckIn: Boolean = false,
+    @SerializedName("check_in_notes") val checkInNotes: List<String> = emptyList()
+)
+
+data class LocationHistorySummaryDto(
+    @SerializedName("total_distance_meters") val totalDistanceMeters: Double = 0.0,
+    @SerializedName("stop_count") val stopCount: Int = 0,
+    @SerializedName("point_count") val pointCount: Int = 0,
+    @SerializedName("moving_seconds") val movingSeconds: Int = 0
+)
+
+data class DeviceLocationHistoryDto(
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("device_name") val deviceName: String,
+    @SerializedName("person_name") val personName: String? = null,
+    val platform: String = "android",
+    val points: List<LocationHistoryPointDto> = emptyList(),
+    val stops: List<LocationHistoryStopDto> = emptyList(),
+    val summary: LocationHistorySummaryDto = LocationHistorySummaryDto()
+)
+
+data class SavedPlaceDto(
+    val id: String,
+    val name: String,
+    val latitude: Double,
+    val longitude: Double,
+    @SerializedName("radius_meters") val radiusMeters: Double = 150.0
+)
+
+data class LocationHistoryResponseDto(
+    @SerializedName("retention_days") val retentionDays: Int? = null,
+    @SerializedName("from_date") val fromDate: String = "",
+    @SerializedName("to_date") val toDate: String = "",
+    val devices: List<DeviceLocationHistoryDto> = emptyList(),
+    val places: List<SavedPlaceDto> = emptyList()
 )

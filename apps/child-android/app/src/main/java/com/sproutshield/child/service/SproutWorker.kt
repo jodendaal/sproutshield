@@ -286,12 +286,20 @@ class SproutWorker(
         internal const val IDLE_WARM_BACKOFF_MS = 30L * 60L * 1000L
         internal const val IDLE_MAX_BACKOFF_MS = 60L * 60L * 1000L
         internal const val ACTIVE_SCREEN_LOCATION_INTERVAL_MS = 5L * 60L * 1000L
+        internal const val HIGH_DETAIL_ACTIVE_INTERVAL_MS = 2L * 60L * 1000L
         internal const val WIFI_TRANSITION_COOLDOWN_MS = 2L * 60L * 1000L
         internal const val CELL_INTERACTIVE_TRANSITION_COOLDOWN_MS = 3L * 60L * 1000L
         internal const val CELL_LOCKED_TRANSITION_COOLDOWN_MS = 15L * 60L * 1000L
         private const val LOCATION_HEARTBEAT_MS = 60L * 60L * 1000L // 1 hour
         private const val MIN_LOCATION_DISPLACEMENT_METERS = 30.0
+        private const val HIGH_DETAIL_DISPLACEMENT_METERS = 15.0
         private val locationSyncMutex = Mutex()
+
+        internal fun effectiveDisplacementMeters(highDetailTrail: Boolean): Double =
+            if (highDetailTrail) HIGH_DETAIL_DISPLACEMENT_METERS else MIN_LOCATION_DISPLACEMENT_METERS
+
+        internal fun effectiveActiveLocationIntervalMs(highDetailTrail: Boolean): Long =
+            if (highDetailTrail) HIGH_DETAIL_ACTIVE_INTERVAL_MS else ACTIVE_SCREEN_LOCATION_INTERVAL_MS
 
         internal fun computeIdleSyncIntervalMs(stationaryStreak: Int): Long = when {
             stationaryStreak <= 0 -> IDLE_ACTIVE_INTERVAL_MS
@@ -374,8 +382,9 @@ class SproutWorker(
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().putLong(KEY_LAST_LOC_CHECKED_AT, System.currentTimeMillis()).apply()
 
-            val coords = try {
-                tracker.getCurrentOrLastLocation(preferFresh = preferFresh, highAccuracy = false)
+            val highDetail = PolicyCache.current().locationSettings.highDetailTrail
+            val fix = try {
+                tracker.getCurrentOrLastLocationFix(preferFresh = preferFresh, highAccuracy = highDetail)
             } catch (e: Exception) {
                 Log.e(TAG, "Location read failed", e)
                 null
@@ -386,20 +395,27 @@ class SproutWorker(
             val lastLat = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LAT, 0f).toDouble() else null
             val lastLon = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LON, 0f).toDouble() else null
             val lastSentAt = prefs.getLong(KEY_LAST_LOC_SENT_AT, 0L)
+            val minDisp = effectiveDisplacementMeters(highDetail)
 
             val movedOrFirst = lastLat == null || lastLon == null || lastSentAt <= 0L ||
-                distanceMeters(lastLat, lastLon, coords.first, coords.second) >= MIN_LOCATION_DISPLACEMENT_METERS
+                distanceMeters(lastLat, lastLon, fix.latitude, fix.longitude) >= minDisp
 
-            if (!shouldUploadLocation(coords.first, coords.second, now, lastLat, lastLon, lastSentAt)) {
-                Log.d(TAG, "Location unchanged (<30m) and within heartbeat; skipping upload")
+            if (!shouldUploadLocation(fix.latitude, fix.longitude, now, lastLat, lastLon, lastSentAt, minDisp)) {
+                Log.d(TAG, "Location unchanged (<${minDisp.toInt()}m) and within heartbeat; skipping upload")
                 return@withLock LocationSyncOutcome.SKIPPED_STATIONARY
             }
 
             var outcome = LocationSyncOutcome.UNAVAILABLE
-            ChildRepository.getInstance(appContext).postLocation(coords.first, coords.second).onSuccess {
+            ChildRepository.getInstance(appContext).postLocation(
+                latitude = fix.latitude,
+                longitude = fix.longitude,
+                accuracyMeters = fix.accuracyMeters,
+                source = fix.source,
+                precision = fix.precision
+            ).onSuccess {
                 val editor = prefs.edit()
-                    .putFloat(KEY_LAST_LOC_LAT, coords.first.toFloat())
-                    .putFloat(KEY_LAST_LOC_LON, coords.second.toFloat())
+                    .putFloat(KEY_LAST_LOC_LAT, fix.latitude.toFloat())
+                    .putFloat(KEY_LAST_LOC_LON, fix.longitude.toFloat())
                     .putLong(KEY_LAST_LOC_SENT_AT, now)
                 if (movedOrFirst) {
                     editor.putInt(KEY_IDLE_STATIONARY_STREAK, 0)
@@ -451,11 +467,12 @@ class SproutWorker(
             nowMs: Long,
             lastLat: Double?,
             lastLon: Double?,
-            lastSentAtMs: Long
+            lastSentAtMs: Long,
+            minDisplacementMeters: Double = MIN_LOCATION_DISPLACEMENT_METERS
         ): Boolean {
             if (lastLat == null || lastLon == null || lastSentAtMs <= 0L) return true
             if (nowMs - lastSentAtMs >= LOCATION_HEARTBEAT_MS) return true
-            return distanceMeters(lastLat, lastLon, lat, lon) >= MIN_LOCATION_DISPLACEMENT_METERS
+            return distanceMeters(lastLat, lastLon, lat, lon) >= minDisplacementMeters
         }
 
         internal fun shouldEnqueueVersionCheckIn(

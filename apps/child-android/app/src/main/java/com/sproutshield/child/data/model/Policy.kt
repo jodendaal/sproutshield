@@ -23,7 +23,8 @@ data class Policy(
     val locationRules: List<LocationRule> = emptyList(),
     val mlSettings: MlSettings = MlSettings(),
     val webFiltering: WebFilteringSettings = WebFilteringSettings(),
-    val screenTime: ScreenTimeSettings = ScreenTimeSettings()
+    val screenTime: ScreenTimeSettings = ScreenTimeSettings(),
+    val locationSettings: LocationSettings = LocationSettings()
 ) {
     private val _blockedPackages: Set<String> by lazy {
         appRules
@@ -156,6 +157,10 @@ data class ScheduleRoutine(
     val allowedApps: Set<String> = emptySet(),
     val blockedCategories: Set<String> = emptySet(),
     val blockedDomains: Set<String> = emptySet()
+)
+
+data class LocationSettings(
+    val highDetailTrail: Boolean = false
 )
 
 data class AppDailyLimit(
@@ -403,6 +408,10 @@ fun PolicyResponse.toPolicy(): Policy {
         )
     } ?: ScreenTimeSettings()
 
+    val parsedLocationSettings = locationSettings?.let { dto ->
+        LocationSettings(highDetailTrail = dto.highDetailTrail ?: false)
+    } ?: LocationSettings()
+
     return Policy(
         version = version,
         appRules = parsedAppRules,
@@ -411,7 +420,8 @@ fun PolicyResponse.toPolicy(): Policy {
         locationRules = parsedLocationRules,
         mlSettings = parsedMlSettings,
         webFiltering = parsedWebFiltering,
-        screenTime = parsedScreenTime
+        screenTime = parsedScreenTime,
+        locationSettings = parsedLocationSettings
     )
 }
 

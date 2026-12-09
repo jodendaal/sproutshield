@@ -71,6 +71,22 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         return Task.FromResult(true);
     }
 
+    public Task<LocationHistoryResponse?> GetLocationHistoryAsync(
+        string deviceId,
+        DateTime? fromDate = null,
+        DateTime? toDate = null,
+        string? targetDeviceId = null,
+        string precision = "all",
+        bool includeGeoIp = false,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<LocationHistoryResponse?>(new LocationHistoryResponse
+        {
+            FromDate = (fromDate ?? DateTime.UtcNow.AddDays(-1)).ToString("O"),
+            ToDate = (toDate ?? DateTime.UtcNow).ToString("O"),
+        });
+    }
+
     public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>
         CheckInAsync(deviceId, null, cancellationToken);
 

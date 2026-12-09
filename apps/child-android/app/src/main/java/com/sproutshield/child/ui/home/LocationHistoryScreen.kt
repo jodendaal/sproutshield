@@ -1,0 +1,734 @@
+package com.sproutshield.child.ui.home
+
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.sproutshield.child.BuildConfig
+import com.sproutshield.child.data.remote.model.DeviceLocationHistoryDto
+import com.sproutshield.child.data.remote.model.LocationHistoryPointDto
+import com.sproutshield.child.data.remote.model.LocationHistoryStopDto
+import com.sproutshield.child.data.remote.model.SavedPlaceDto
+import com.sproutshield.child.data.repository.ChildRepository
+import com.sproutshield.child.ui.components.SproutSectionCard
+import com.sproutshield.child.ui.theme.SproutBorder
+import com.sproutshield.child.ui.theme.SproutPrimary
+import com.sproutshield.child.ui.theme.SproutPrimaryContainer
+import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Overlay
+import org.osmdroid.views.overlay.Polygon
+import org.osmdroid.views.overlay.Polyline
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private enum class HistoryRangePreset(val label: String) {
+    TODAY("Today"),
+    YESTERDAY("Yesterday"),
+    DAYS_7("7d"),
+    DAYS_30("30d"),
+    CUSTOM("Custom")
+}
+
+private enum class HistoryMapViewMode(val label: String) {
+    ROUTE("Route"),
+    POINTS("Points"),
+    HEATMAP("Heatmap")
+}
+
+private enum class HistoryPrecisionOption(val apiValue: String, val label: String) {
+    ALL("all", "All"),
+    PRECISE("precise", "Precise"),
+    APPROX("approximate", "Approx"),
+    CHECK_IN("check_in", "Check-ins")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocationHistorySection(
+    repository: ChildRepository,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
+    }
+
+    var rangePreset by remember { mutableStateOf(HistoryRangePreset.TODAY) }
+    var dayOffset by remember { mutableIntStateOf(0) }
+    var customStartMs by remember { mutableStateOf<Long?>(null) }
+    var customEndMs by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    var precisionOption by remember { mutableStateOf(HistoryPrecisionOption.ALL) }
+    var viewMode by remember { mutableStateOf(HistoryMapViewMode.ROUTE) }
+    var selectedDeviceId by remember { mutableStateOf<String?>(null) }
+
+    var devices by remember { mutableStateOf<List<DeviceLocationHistoryDto>>(emptyList()) }
+    var places by remember { mutableStateOf<List<SavedPlaceDto>>(emptyList()) }
+    var retentionDays by remember { mutableStateOf<Int?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    var selectedStop by remember { mutableStateOf<LocationHistoryStopDto?>(null) }
+    var playbackTsMs by remember { mutableStateOf<Long?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableIntStateOf(1) }
+    var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
+
+    fun computeUtcWindow(): Pair<String, String> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val (startDate, endDate) = when (rangePreset) {
+            HistoryRangePreset.TODAY -> {
+                val d = today.plusDays(dayOffset.toLong())
+                d to d
+            }
+            HistoryRangePreset.YESTERDAY -> {
+                val d = today.minusDays(1).plusDays(dayOffset.toLong())
+                d to d
+            }
+            HistoryRangePreset.DAYS_7 -> today.minusDays(6) to today
+            HistoryRangePreset.DAYS_30 -> today.minusDays(29) to today
+            HistoryRangePreset.CUSTOM -> {
+                val s = customStartMs?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: today
+                val e = customEndMs?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() } ?: s
+                s to e
+            }
+        }
+        val fromIso = DateTimeFormatter.ISO_INSTANT.format(startDate.atStartOfDay(zone).toInstant())
+        val toIso = DateTimeFormatter.ISO_INSTANT.format(endDate.plusDays(1).atStartOfDay(zone).minusSeconds(1).toInstant())
+        return fromIso to toIso
+    }
+
+    fun loadHistory() {
+        scope.launch {
+            isLoading = true
+            errorMsg = null
+            val (fromIso, toIso) = computeUtcWindow()
+            repository.getLocationHistory(
+                fromDate = fromIso,
+                toDate = toIso,
+                targetDeviceId = selectedDeviceId,
+                precision = precisionOption.apiValue
+            ).onSuccess { res ->
+                devices = res.devices
+                places = res.places
+                retentionDays = res.retentionDays
+                isPlaying = false
+                playbackTsMs = null
+                selectedStop = null
+            }.onFailure { err ->
+                errorMsg = err.localizedMessage ?: "Failed to load location history"
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(rangePreset, dayOffset, customStartMs, customEndMs, precisionOption, selectedDeviceId) {
+        loadHistory()
+    }
+
+    val playbackBounds = remember(devices) {
+        var minTs = Long.MAX_VALUE
+        var maxTs = Long.MIN_VALUE
+        for (d in devices) {
+            for (p in d.points) {
+                val t = parseInstantMs(p.timestamp) ?: continue
+                if (t < minTs) minTs = t
+                if (t > maxTs) maxTs = t
+            }
+        }
+        if (minTs == Long.MAX_VALUE || maxTs <= minTs) null else minTs to maxTs
+    }
+
+    LaunchedEffect(isPlaying, playbackBounds, playbackSpeed) {
+        val bounds = playbackBounds ?: return@LaunchedEffect
+        if (!isPlaying) return@LaunchedEffect
+        val span = (bounds.second - bounds.first).coerceAtLeast(1L)
+        val step = ((span / 180L) * playbackSpeed).coerceAtLeast(1000L)
+        while (isPlaying) {
+            delay(100L)
+            val current = playbackTsMs ?: bounds.first
+            val next = current + step
+            if (next >= bounds.second) {
+                playbackTsMs = bounds.second
+                isPlaying = false
+            } else {
+                playbackTsMs = next
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Date Range Selector
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HistoryRangePreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = rangePreset == preset,
+                    onClick = {
+                        if (preset == HistoryRangePreset.CUSTOM) {
+                            showDatePicker = true
+                        } else {
+                            rangePreset = preset
+                            dayOffset = 0
+                        }
+                    },
+                    label = { Text(preset.label) }
+                )
+            }
+            if (rangePreset == HistoryRangePreset.TODAY || rangePreset == HistoryRangePreset.YESTERDAY) {
+                OutlinedButton(
+                    onClick = { dayOffset -= 1 },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
+                ) { Text("‹ Prev") }
+                OutlinedButton(
+                    onClick = { dayOffset += 1 },
+                    enabled = if (rangePreset == HistoryRangePreset.TODAY) dayOffset < 0 else dayOffset < 1,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
+                ) { Text("Next ›") }
+            }
+        }
+
+        // Device Filter (only if this person has > 1 device)
+        if (devices.size > 1 || selectedDeviceId != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = selectedDeviceId == null,
+                    onClick = { selectedDeviceId = null },
+                    label = { Text("All my devices") }
+                )
+                devices.forEach { dev ->
+                    FilterChip(
+                        selected = selectedDeviceId == dev.deviceId,
+                        onClick = { selectedDeviceId = if (selectedDeviceId == dev.deviceId) null else dev.deviceId },
+                        label = { Text(dev.deviceName) }
+                    )
+                }
+            }
+        }
+
+        // View Mode + Precision Filter
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            HistoryMapViewMode.entries.forEach { vm ->
+                FilterChip(
+                    selected = viewMode == vm,
+                    onClick = { viewMode = vm },
+                    label = { Text(vm.label) }
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            HistoryPrecisionOption.entries.forEach { opt ->
+                FilterChip(
+                    selected = precisionOption == opt,
+                    onClick = { precisionOption = opt },
+                    label = { Text(opt.label) }
+                )
+            }
+        }
+
+        if (retentionDays == 0) {
+            SproutSectionCard(
+                containerColor = Color(0xFFFEF3C7),
+                borderColor = Color(0xFFFCD34D),
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.padding(bottom = 10.dp)
+            ) {
+                Text(
+                    text = "Location history is turned off by your family settings. Only your latest location is stored.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF92400E)
+                )
+            }
+        }
+
+        errorMsg?.let { err ->
+            Text(
+                text = err,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
+
+        // Map Card
+        SproutSectionCard(
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .padding(bottom = 12.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        MapView(ctx).apply {
+                            setTileSource(TileSourceFactory.MAPNIK)
+                            setMultiTouchControls(true)
+                            controller.setZoom(14.0)
+                        }
+                    },
+                    update = { mapView ->
+                        renderOsmHistoryMap(
+                            mapView = mapView,
+                            devices = devices,
+                            places = places,
+                            viewMode = viewMode,
+                            selectedStopId = selectedStop?.id,
+                            playbackTsMs = playbackTsMs,
+                            focusPoint = mapFocusPoint,
+                            onStopTapped = { stop ->
+                                selectedStop = stop
+                                isPlaying = false
+                                playbackTsMs = parseInstantMs(stop.startedAt)
+                            }
+                        )
+                    }
+                )
+
+                if (isLoading) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                    ) {
+                        Text(
+                            text = "Loading history…",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Playback Bar
+        playbackBounds?.let { (minTs, maxTs) ->
+            val currentTs = (playbackTsMs ?: minTs).coerceIn(minTs, maxTs)
+            SproutSectionCard(
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.padding(bottom = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            if (!isPlaying && (playbackTsMs == null || playbackTsMs!! >= maxTs)) {
+                                playbackTsMs = minTs
+                            }
+                            isPlaying = !isPlaying
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(if (isPlaying) "Pause" else "Play")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            playbackSpeed = when (playbackSpeed) {
+                                1 -> 2
+                                2 -> 5
+                                5 -> 10
+                                else -> 1
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("${playbackSpeed}x")
+                    }
+                    Text(
+                        text = formatShortTime(currentTs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = SproutPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Slider(
+                    value = ((currentTs - minTs).toFloat() / (maxTs - minTs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f),
+                    onValueChange = { frac ->
+                        isPlaying = false
+                        playbackTsMs = minTs + ((maxTs - minTs) * frac).toLong()
+                    }
+                )
+            }
+        }
+
+        // Summary + Stops Timeline
+        val totalDist = devices.sumOf { it.summary.totalDistanceMeters }
+        val totalStops = devices.sumOf { it.summary.stopCount }
+        val totalPoints = devices.sumOf { it.summary.pointCount }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MetricBox(
+                label = "Distance",
+                value = if (totalDist >= 1000) "${"%.1f".format(totalDist / 1000.0)} km" else "${totalDist.roundToInt()} m",
+                modifier = Modifier.weight(1f)
+            )
+            MetricBox(label = "Stops", value = totalStops.toString(), modifier = Modifier.weight(1f))
+            MetricBox(label = "Points", value = totalPoints.toString(), modifier = Modifier.weight(1f))
+        }
+
+        val allStops = remember(devices) {
+            devices.flatMap { dev -> dev.stops.map { it to dev.deviceName } }
+                .sortedByDescending { parseInstantMs(it.first.startedAt) ?: 0L }
+        }
+
+        SproutSectionCard(contentPadding = PaddingValues(14.dp)) {
+            Text(
+                text = "Stops & Check-ins",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            if (allStops.isEmpty()) {
+                Text(
+                    text = if (totalPoints > 0) {
+                        "Location points recorded, but no stops longer than 10 minutes or check-ins in this range."
+                    } else {
+                        "No location history recorded in this range."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    allStops.forEach { (stop, devName) ->
+                        val isSelected = selectedStop?.id == stop.id
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) SproutPrimaryContainer else SproutSurfaceSubtle,
+                            border = BorderStroke(1.dp, if (isSelected) SproutPrimary else SproutBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedStop = stop
+                                    isPlaying = false
+                                    playbackTsMs = parseInstantMs(stop.startedAt)
+                                    mapFocusPoint = GeoPoint(stop.latitude, stop.longitude)
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stop.placeName ?: "Stop",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${max(1, stop.durationSeconds / 60)}m",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = SproutPrimary
+                                    )
+                                }
+                                Text(
+                                    text = "$devName · ${formatShortDateTime(stop.startedAt)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                stop.checkInNotes.firstOrNull()?.let { note ->
+                                    Text(
+                                        text = "“$note”",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF92400E),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDateRangePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        customStartMs = pickerState.selectedStartDateMillis
+                        customEndMs = pickerState.selectedEndDateMillis ?: pickerState.selectedStartDateMillis
+                        rangePreset = HistoryRangePreset.CUSTOM
+                        showDatePicker = false
+                    }
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            }
+        ) {
+            DateRangePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun MetricBox(label: String, value: String, modifier: Modifier = Modifier) {
+    SproutSectionCard(modifier = modifier, contentPadding = PaddingValues(10.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SproutPrimary)
+    }
+}
+
+private fun renderOsmHistoryMap(
+    mapView: MapView,
+    devices: List<DeviceLocationHistoryDto>,
+    places: List<SavedPlaceDto>,
+    viewMode: HistoryMapViewMode,
+    selectedStopId: String?,
+    playbackTsMs: Long?,
+    focusPoint: GeoPoint?,
+    onStopTapped: (LocationHistoryStopDto) -> Unit
+) {
+    mapView.overlays.clear()
+    val allPoints = mutableListOf<GeoPoint>()
+
+    // Saved places circles
+    for (place in places) {
+        val center = GeoPoint(place.latitude, place.longitude)
+        val circle = Polygon(mapView).apply {
+            points = Polygon.pointsAsCircle(center, place.radiusMeters)
+            fillPaint.color = AndroidColor.argb(28, 20, 184, 166)
+            outlinePaint.color = AndroidColor.rgb(15, 118, 110)
+            outlinePaint.strokeWidth = 3f
+            title = place.name
+        }
+        mapView.overlays.add(circle)
+    }
+
+    val heatPoints = mutableListOf<GeoPoint>()
+
+    devices.forEachIndexed { idx, dev ->
+        val color = if (idx % 2 == 0) AndroidColor.rgb(15, 118, 110) else AndroidColor.rgb(79, 70, 229)
+        val pts = dev.points
+        pts.forEach { p ->
+            val gp = GeoPoint(p.latitude, p.longitude)
+            allPoints.add(gp)
+            heatPoints.add(gp)
+        }
+
+        if (viewMode == HistoryMapViewMode.ROUTE && pts.isNotEmpty()) {
+            val line = Polyline(mapView).apply {
+                setPoints(pts.map { GeoPoint(it.latitude, it.longitude) })
+                outlinePaint.color = color
+                outlinePaint.strokeWidth = 8f
+            }
+            mapView.overlays.add(line)
+
+            dev.stops.forEachIndexed { stopIdx, stop ->
+                val marker = Marker(mapView).apply {
+                    position = GeoPoint(stop.latitude, stop.longitude)
+                    title = stop.placeName ?: "Stop ${stopIdx + 1}"
+                    snippet = "${max(1, stop.durationSeconds / 60)}m · ${formatShortDateTime(stop.startedAt)}"
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    setOnMarkerClickListener { m, _ ->
+                        m.showInfoWindow()
+                        onStopTapped(stop)
+                        true
+                    }
+                }
+                mapView.overlays.add(marker)
+            }
+        } else if (viewMode == HistoryMapViewMode.POINTS) {
+            pts.forEach { p ->
+                val marker = Marker(mapView).apply {
+                    position = GeoPoint(p.latitude, p.longitude)
+                    title = if (p.precision == "approximate") "Approximate (±${p.accuracyMeters?.roundToInt() ?: 0}m)" else "Precise GPS"
+                    snippet = formatShortDateTime(p.timestamp)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
+                mapView.overlays.add(marker)
+            }
+        }
+
+        if (playbackTsMs != null && pts.isNotEmpty()) {
+            interpolateAndroidPoint(pts, playbackTsMs)?.let { gp ->
+                val pbMarker = Marker(mapView).apply {
+                    position = gp
+                    title = dev.deviceName
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                }
+                mapView.overlays.add(pbMarker)
+            }
+        }
+    }
+
+    if (viewMode == HistoryMapViewMode.HEATMAP && heatPoints.isNotEmpty()) {
+        mapView.overlays.add(OsmHeatmapOverlay(heatPoints))
+    }
+
+    if (focusPoint != null) {
+        mapView.controller.animateTo(focusPoint)
+    } else if (allPoints.isNotEmpty()) {
+        val box = BoundingBox.fromGeoPoints(allPoints)
+        mapView.post {
+            runCatching { mapView.zoomToBoundingBox(box, false, 64) }
+        }
+    }
+    mapView.invalidate()
+}
+
+private class OsmHeatmapOverlay(private val geoPoints: List<GeoPoint>) : Overlay() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val reusablePt = android.graphics.Point()
+
+    override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
+        if (shadow) return
+        val proj = mapView.projection
+        val radius = 56f
+        for (gp in geoPoints) {
+            proj.toPixels(gp, reusablePt)
+            val x = reusablePt.x.toFloat()
+            val y = reusablePt.y.toFloat()
+            paint.shader = RadialGradient(
+                x,
+                y,
+                radius,
+                intArrayOf(
+                    AndroidColor.argb(110, 15, 118, 110),
+                    AndroidColor.argb(55, 20, 184, 166),
+                    AndroidColor.argb(0, 245, 158, 11)
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(x, y, radius, paint)
+        }
+    }
+}
+
+private fun interpolateAndroidPoint(pts: List<LocationHistoryPointDto>, targetMs: Long): GeoPoint? {
+    if (pts.isEmpty()) return null
+    val times = pts.map { parseInstantMs(it.timestamp) ?: 0L }
+    if (targetMs <= times.first()) return GeoPoint(pts.first().latitude, pts.first().longitude)
+    if (targetMs >= times.last()) return GeoPoint(pts.last().latitude, pts.last().longitude)
+    for (i in 1 until pts.size) {
+        if (times[i] >= targetMs) {
+            val span = (times[i] - times[i - 1]).coerceAtLeast(1L)
+            val ratio = (targetMs - times[i - 1]).toDouble() / span.toDouble()
+            val lat = pts[i - 1].latitude + (pts[i].latitude - pts[i - 1].latitude) * ratio
+            val lon = pts[i - 1].longitude + (pts[i].longitude - pts[i - 1].longitude) * ratio
+            return GeoPoint(lat, lon)
+        }
+    }
+    return GeoPoint(pts.last().latitude, pts.last().longitude)
+}
+
+private fun parseInstantMs(iso: String): Long? =
+    runCatching { Instant.parse(iso).toEpochMilli() }.getOrNull()
+
+private fun formatShortTime(ms: Long): String {
+    val dt = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+    return dt.format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
+}
+
+private fun formatShortDateTime(iso: String): String {
+    val ms = parseInstantMs(iso) ?: return iso
+    return formatShortTime(ms)
+}

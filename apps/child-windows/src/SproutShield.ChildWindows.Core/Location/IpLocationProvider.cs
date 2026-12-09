@@ -39,6 +39,8 @@ public sealed class IpLocationProvider : ILocationProvider
                 {
                     Latitude = latProp.GetDouble(),
                     Longitude = lonProp.GetDouble(),
+                    Source = "geoip",
+                    Precision = "ip",
                 };
             }
         }

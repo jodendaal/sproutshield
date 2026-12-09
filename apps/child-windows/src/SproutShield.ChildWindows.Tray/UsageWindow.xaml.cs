@@ -1,12 +1,17 @@
+using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
+using SproutShield.ChildWindows.Core.Models;
 using SproutShield.ChildWindows.Core.Security;
 using Brush = System.Windows.Media.Brush;
 using Brushes = System.Windows.Media.Brushes;
+using Button = System.Windows.Controls.Button;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 using Rectangle = System.Windows.Shapes.Rectangle;
@@ -80,6 +85,20 @@ public partial class UsageWindow : Window
     private bool _blockedExpanded;
     private IReadOnlyList<SproutShield.ChildWindows.Core.Models.AppUsageDaily>? _lastDailyItems;
 
+    private bool _isLocationTab;
+    private string _locPreset = "today";
+    private int _locDayOffset;
+    private bool _webViewInitialized;
+    private bool _webViewUnavailable;
+    private bool _suppressLocFilterChange;
+    private LocationHistoryResponse? _lastLocationHistory;
+    private long _playbackMinMs;
+    private long _playbackMaxMs;
+    private long _playbackCurrentMs;
+    private int _playbackSpeed = 1;
+    private bool _isPlaying;
+    private readonly DispatcherTimer _playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+
     public UsageWindow(ISproutShieldApiClient apiClient, ICredentialStore credentialStore)
     {
         _apiClient = apiClient;
@@ -87,6 +106,9 @@ public partial class UsageWindow : Window
         InitializeComponent();
         VersionRun.Text = SproutShieldApiClient.ClientVersion;
         UpdateRangeButtonStyles();
+        UpdatePrimaryTabStyles();
+        UpdateLocPresetStyles();
+        _playbackTimer.Tick += PlaybackTimer_Tick;
         DailyBarCanvas.SizeChanged += (_, _) =>
         {
             if (_rangeDays > 1 && DailyUsageCard.Visibility == Visibility.Visible && _lastDailyItems is not null)
@@ -94,6 +116,8 @@ public partial class UsageWindow : Window
         };
         Closing += (_, e) =>
         {
+            _isPlaying = false;
+            _playbackTimer.Stop();
             e.Cancel = true;
             Hide();
         };
@@ -247,7 +271,354 @@ public partial class UsageWindow : Window
         await RefreshUsageAsync();
     }
 
-    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await RefreshUsageAsync(syncPolicy: true);
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLocationTab)
+            await RefreshLocationHistoryAsync();
+        else
+            await RefreshUsageAsync(syncPolicy: true);
+    }
+
+    private async void ScreenTimeTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isLocationTab = false;
+        _isPlaying = false;
+        _playbackTimer.Stop();
+        UpdatePrimaryTabStyles();
+        ScreenTimeScrollViewer.Visibility = Visibility.Visible;
+        LocationScrollViewer.Visibility = Visibility.Collapsed;
+        await RefreshUsageAsync();
+    }
+
+    private async void LocationTabButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isLocationTab = true;
+        UpdatePrimaryTabStyles();
+        ScreenTimeScrollViewer.Visibility = Visibility.Collapsed;
+        LocationScrollViewer.Visibility = Visibility.Visible;
+        await EnsureWebViewInitializedAsync();
+        await RefreshLocationHistoryAsync();
+    }
+
+    private void UpdatePrimaryTabStyles()
+    {
+        ApplySegmentStyle(ScreenTimeTabButton, !_isLocationTab);
+        ApplySegmentStyle(LocationTabButton, _isLocationTab);
+    }
+
+    private void UpdateLocPresetStyles()
+    {
+        ApplySegmentStyle(LocTodayBtn, _locPreset == "today");
+        ApplySegmentStyle(LocYesterdayBtn, _locPreset == "yesterday");
+        ApplySegmentStyle(Loc7dBtn, _locPreset == "7d");
+        ApplySegmentStyle(Loc30dBtn, _locPreset == "30d");
+        ApplySegmentStyle(LocCustomBtn, _locPreset == "custom");
+        LocDayStepperPanel.Visibility = (_locPreset == "today" || _locPreset == "yesterday") ? Visibility.Visible : Visibility.Collapsed;
+        LocCustomDatesPanel.Visibility = _locPreset == "custom" ? Visibility.Visible : Visibility.Collapsed;
+        LocNextDayBtn.IsEnabled = _locPreset == "today" ? _locDayOffset < 0 : _locDayOffset < 1;
+    }
+
+    private static void ApplySegmentStyle(Button btn, bool active)
+    {
+        btn.Background = active ? ActiveBg : InactiveBg;
+        btn.Foreground = active ? ActiveFg : InactiveFg;
+        btn.BorderBrush = active ? ActiveBorder : InactiveBorder;
+    }
+
+    private async Task EnsureWebViewInitializedAsync()
+    {
+        if (_webViewInitialized || _webViewUnavailable) return;
+        try
+        {
+            await LocationWebView.EnsureCoreWebView2Async();
+            var htmlPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "location-map.html");
+            if (File.Exists(htmlPath))
+            {
+                LocationWebView.Source = new Uri(htmlPath);
+                LocationWebView.NavigationCompleted += (_, _) =>
+                {
+                    if (_lastLocationHistory is not null)
+                        PostMapRender(_lastLocationHistory);
+                };
+            }
+            _webViewInitialized = true;
+        }
+        catch
+        {
+            _webViewUnavailable = true;
+            LocationWebView.Visibility = Visibility.Collapsed;
+            WebViewFallbackBanner.Visibility = Visibility.Visible;
+        }
+    }
+
+    private (DateTime fromUtc, DateTime toUtc) ComputeLocationWindow()
+    {
+        var today = DateTime.Today;
+        DateTime startLocal;
+        DateTime endLocal;
+        switch (_locPreset)
+        {
+            case "yesterday":
+                startLocal = today.AddDays(-1 + _locDayOffset);
+                endLocal = startLocal.AddDays(1).AddSeconds(-1);
+                break;
+            case "7d":
+                startLocal = today.AddDays(-6);
+                endLocal = today.AddDays(1).AddSeconds(-1);
+                break;
+            case "30d":
+                startLocal = today.AddDays(-29);
+                endLocal = today.AddDays(1).AddSeconds(-1);
+                break;
+            case "custom":
+                startLocal = (LocFromPicker.SelectedDate ?? today).Date;
+                endLocal = (LocToPicker.SelectedDate ?? startLocal).Date.AddDays(1).AddSeconds(-1);
+                break;
+            default:
+                startLocal = today.AddDays(_locDayOffset);
+                endLocal = startLocal.AddDays(1).AddSeconds(-1);
+                break;
+        }
+        return (startLocal.ToUniversalTime(), endLocal.ToUniversalTime());
+    }
+
+    private async Task RefreshLocationHistoryAsync()
+    {
+        try
+        {
+            var credentials = await _credentialStore.LoadAsync();
+            if (credentials is null)
+            {
+                LocStopsEmptyText.Visibility = Visibility.Visible;
+                LocStopsEmptyText.Text = "This PC is not paired yet.";
+                return;
+            }
+
+            _apiClient.SetAccessToken(credentials.AccessToken);
+            var (fromUtc, toUtc) = ComputeLocationWindow();
+            var precision = (LocPrecisionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "all";
+            var targetDevId = (LocDeviceCombo.SelectedItem as LocDeviceOption)?.DeviceId;
+
+            var res = await _apiClient.GetLocationHistoryAsync(
+                credentials.DeviceId,
+                fromUtc,
+                toUtc,
+                targetDeviceId: string.IsNullOrEmpty(targetDevId) ? null : targetDevId,
+                precision: precision);
+
+            _lastLocationHistory = res;
+            if (res is null) return;
+
+            LocOffBanner.Visibility = res.RetentionDays == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // Populate device filter dropdown if this person has > 1 device
+            if (LocDeviceCombo.Items.Count == 0 && res.Devices.Count > 1)
+            {
+                _suppressLocFilterChange = true;
+                LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = string.Empty, Label = "All my devices" });
+                foreach (var d in res.Devices)
+                    LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = d.DeviceId, Label = d.DeviceName });
+                LocDeviceCombo.SelectedIndex = 0;
+                LocDeviceCombo.Visibility = Visibility.Visible;
+                _suppressLocFilterChange = false;
+            }
+
+            var totalDist = res.Devices.Sum(d => d.Summary.TotalDistanceMeters);
+            var totalStops = res.Devices.Sum(d => d.Summary.StopCount);
+            var totalPoints = res.Devices.Sum(d => d.Summary.PointCount);
+
+            LocDistanceText.Text = totalDist >= 1000 ? $"{totalDist / 1000.0:0.1} km" : $"{Math.Round(totalDist)} m";
+            LocStopsCountText.Text = totalStops.ToString();
+            LocPointsCountText.Text = totalPoints.ToString();
+
+            var stopRows = res.Devices
+                .SelectMany(d => d.Stops.Select(s => new { Stop = s, DeviceName = d.DeviceName }))
+                .OrderByDescending(x => DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt) ? dt : DateTimeOffset.MinValue)
+                .Select(x =>
+                {
+                    var mins = Math.Max(1, x.Stop.DurationSeconds / 60);
+                    var startLabel = DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt)
+                        ? dt.ToLocalTime().ToString("MMM d, HH:mm")
+                        : x.Stop.StartedAt;
+                    var noteSuffix = x.Stop.CheckInNotes.Count > 0 ? $" · “{x.Stop.CheckInNotes[0]}”" : string.Empty;
+                    return new LocStopRow
+                    {
+                        Latitude = x.Stop.Latitude,
+                        Longitude = x.Stop.Longitude,
+                        StartedAt = x.Stop.StartedAt,
+                        Title = (x.Stop.PlaceName ?? "Stop") + (x.Stop.HasCheckIn ? " ★" : string.Empty),
+                        DurationLabel = $"{mins}m",
+                        Subtitle = $"{x.DeviceName} · {startLabel}{noteSuffix}",
+                    };
+                })
+                .ToList();
+
+            LocationStopsItemsControl.ItemsSource = stopRows;
+            LocStopsEmptyText.Visibility = stopRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (stopRows.Count == 0)
+            {
+                LocStopsEmptyText.Text = totalPoints > 0
+                    ? "Location points recorded, but no stops longer than 10 minutes or check-ins in this range."
+                    : "No location history recorded in this range.";
+            }
+
+            // Setup playback bounds
+            var allTimes = res.Devices
+                .SelectMany(d => d.Points)
+                .Select(p => DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L)
+                .Where(t => t > 0)
+                .ToList();
+
+            _isPlaying = false;
+            _playbackTimer.Stop();
+            LocPlayPauseBtn.Content = "▶ Play";
+
+            if (allTimes.Count >= 2 && allTimes.Max() > allTimes.Min())
+            {
+                _playbackMinMs = allTimes.Min();
+                _playbackMaxMs = allTimes.Max();
+                _playbackCurrentMs = _playbackMinMs;
+                LocPlaybackSlider.Value = 0;
+                LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
+                LocPlaybackCard.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LocPlaybackCard.Visibility = Visibility.Collapsed;
+            }
+
+            PostMapRender(res);
+        }
+        catch (Exception ex)
+        {
+            LocStopsEmptyText.Visibility = Visibility.Visible;
+            LocStopsEmptyText.Text = $"Could not load location history: {ex.Message}";
+        }
+    }
+
+    private void PostMapRender(LocationHistoryResponse res, double? focusLat = null, double? focusLon = null)
+    {
+        if (!_webViewInitialized || _webViewUnavailable || LocationWebView.CoreWebView2 is null) return;
+        var viewMode = (LocViewModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "route";
+        var payload = new
+        {
+            type = "render",
+            payload = new
+            {
+                viewMode,
+                devices = res.Devices,
+                places = res.Places,
+                playbackTs = (long?)null,
+                focus = focusLat.HasValue && focusLon.HasValue
+                    ? new { latitude = focusLat.Value, longitude = focusLon.Value }
+                    : null,
+            }
+        };
+        LocationWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+    }
+
+    private void PostMapPlayback(long tsMs)
+    {
+        if (!_webViewInitialized || _webViewUnavailable || LocationWebView.CoreWebView2 is null) return;
+        LocationWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "playback", playbackTs = tsMs }));
+    }
+
+    private async void LocTodayBtn_Click(object sender, RoutedEventArgs e) { _locPreset = "today"; _locDayOffset = 0; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private async void LocYesterdayBtn_Click(object sender, RoutedEventArgs e) { _locPreset = "yesterday"; _locDayOffset = 0; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private async void Loc7dBtn_Click(object sender, RoutedEventArgs e) { _locPreset = "7d"; _locDayOffset = 0; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private async void Loc30dBtn_Click(object sender, RoutedEventArgs e) { _locPreset = "30d"; _locDayOffset = 0; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private void LocCustomBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _locPreset = "custom";
+        LocFromPicker.SelectedDate ??= DateTime.Today;
+        LocToPicker.SelectedDate ??= DateTime.Today;
+        UpdateLocPresetStyles();
+    }
+
+    private async void LocPrevDay_Click(object sender, RoutedEventArgs e) { _locDayOffset -= 1; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private async void LocNextDay_Click(object sender, RoutedEventArgs e) { _locDayOffset += 1; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
+    private async void LocDatePicker_Changed(object sender, SelectionChangedEventArgs e) { if (_locPreset == "custom" && _isLocationTab) await RefreshLocationHistoryAsync(); }
+    private async void LocFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_suppressLocFilterChange && _isLocationTab) await RefreshLocationHistoryAsync(); }
+    private void LocViewMode_Changed(object sender, SelectionChangedEventArgs e) { if (_isLocationTab && _lastLocationHistory is not null) PostMapRender(_lastLocationHistory); }
+
+    private void LocPlayPauseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playbackMaxMs <= _playbackMinMs) return;
+        if (!_isPlaying && _playbackCurrentMs >= _playbackMaxMs)
+            _playbackCurrentMs = _playbackMinMs;
+        _isPlaying = !_isPlaying;
+        LocPlayPauseBtn.Content = _isPlaying ? "⏸ Pause" : "▶ Play";
+        if (_isPlaying) _playbackTimer.Start();
+        else _playbackTimer.Stop();
+    }
+
+    private void LocSpeedBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _playbackSpeed = _playbackSpeed switch { 1 => 2, 2 => 5, 5 => 10, _ => 1 };
+        LocSpeedBtn.Content = $"{_playbackSpeed}x";
+    }
+
+    private void LocPlaybackSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_playbackMaxMs <= _playbackMinMs) return;
+        var frac = Math.Clamp(e.NewValue / 1000.0, 0.0, 1.0);
+        _playbackCurrentMs = _playbackMinMs + (long)((_playbackMaxMs - _playbackMinMs) * frac);
+        LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
+        PostMapPlayback(_playbackCurrentMs);
+    }
+
+    private void PlaybackTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isPlaying || _playbackMaxMs <= _playbackMinMs) return;
+        var span = _playbackMaxMs - _playbackMinMs;
+        var step = Math.Max(1000L, (span / 180L) * _playbackSpeed);
+        var next = _playbackCurrentMs + step;
+        if (next >= _playbackMaxMs)
+        {
+            _playbackCurrentMs = _playbackMaxMs;
+            _isPlaying = false;
+            _playbackTimer.Stop();
+            LocPlayPauseBtn.Content = "▶ Play";
+        }
+        else
+        {
+            _playbackCurrentMs = next;
+        }
+        var frac = (double)(_playbackCurrentMs - _playbackMinMs) / span;
+        LocPlaybackSlider.Value = Math.Clamp(frac * 1000.0, 0.0, 1000.0);
+    }
+
+    private void LocStopRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is LocStopRow row && _webViewInitialized && !_webViewUnavailable && LocationWebView.CoreWebView2 is not null)
+        {
+            LocationWebView.CoreWebView2.PostWebMessageAsJson(
+                JsonSerializer.Serialize(new { type = "focus", latitude = row.Latitude, longitude = row.Longitude }));
+            if (DateTimeOffset.TryParse(row.StartedAt, out var dt) && _playbackMaxMs > _playbackMinMs)
+            {
+                var ms = Math.Clamp(dt.ToUnixTimeMilliseconds(), _playbackMinMs, _playbackMaxMs);
+                var frac = (double)(ms - _playbackMinMs) / (_playbackMaxMs - _playbackMinMs);
+                LocPlaybackSlider.Value = Math.Clamp(frac * 1000.0, 0.0, 1000.0);
+            }
+        }
+    }
+
+    private sealed class LocDeviceOption
+    {
+        public string DeviceId { get; init; } = string.Empty;
+        public string Label { get; init; } = string.Empty;
+        public override string ToString() => Label;
+    }
+
+    private sealed class LocStopRow
+    {
+        public double Latitude { get; init; }
+        public double Longitude { get; init; }
+        public string StartedAt { get; init; } = string.Empty;
+        public string Title { get; init; } = string.Empty;
+        public string DurationLabel { get; init; } = string.Empty;
+        public string Subtitle { get; init; } = string.Empty;
+    }
 
     private void ParentSettingsButton_Click(object sender, RoutedEventArgs e) => App.ShowSettings(requirePin: true);
 

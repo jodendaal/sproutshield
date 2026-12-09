@@ -133,6 +133,46 @@ export const api = {
   deleteFamilyPlace: (familyId: string, placeId: string) =>
     fetchJson(`/api/v1/families/${familyId}/places/${placeId}`, { method: "DELETE" }),
 
+  // Location History & Retention Settings
+  getFamilyLocationHistory: (
+    familyId: string,
+    params?: {
+      from_date?: string;
+      to_date?: string;
+      device_ids?: string[];
+      precision?: "all" | "precise" | "approximate" | "check_in" | "ip";
+      include_geoip?: boolean;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.from_date) qs.set("from_date", params.from_date);
+    if (params?.to_date) qs.set("to_date", params.to_date);
+    if (params?.device_ids && params.device_ids.length > 0) qs.set("device_ids", params.device_ids.join(","));
+    if (params?.precision) qs.set("precision", params.precision);
+    if (params?.include_geoip) qs.set("include_geoip", "true");
+    const suffix = qs.toString();
+    return fetchJson(`/api/v1/families/${familyId}/locations/history${suffix ? `?${suffix}` : ""}`) as Promise<
+      LocationHistoryResponse
+    >;
+  },
+  updateFamilyLocationSettings: (familyId: string, retentionDays: number | null) =>
+    fetchJson(`/api/v1/families/${familyId}/location-settings`, {
+      method: "PUT",
+      body: JSON.stringify({ retention_days: retentionDays }),
+    }) as Promise<{ retention_days: number | null }>,
+  clearFamilyLocationHistory: (
+    familyId: string,
+    params?: { device_id?: string; before_date?: string }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.device_id) qs.set("device_id", params.device_id);
+    if (params?.before_date) qs.set("before_date", params.before_date);
+    const suffix = qs.toString();
+    return fetchJson(`/api/v1/families/${familyId}/locations/history${suffix ? `?${suffix}` : ""}`, {
+      method: "DELETE",
+    }) as Promise<{ deleted: number }>;
+  },
+
   // Devices
   generatePairingCode: (data: {
     family_id: string;
@@ -586,6 +626,61 @@ export interface DevicePauseResponse {
   policy_version: number;
 }
 
+export interface LocationSettings {
+  high_detail_trail: boolean;
+}
+
+export interface LocationHistoryPoint {
+  id: string;
+  latitude: number;
+  longitude: number;
+  timestamp: string;
+  source: string;
+  precision: string;
+  accuracy_meters?: number | null;
+  place_name?: string | null;
+  note?: string | null;
+}
+
+export interface LocationHistoryStop {
+  id: string;
+  device_id: string;
+  latitude: number;
+  longitude: number;
+  place_name?: string | null;
+  started_at: string;
+  ended_at: string;
+  duration_seconds: number;
+  point_count: number;
+  has_check_in: boolean;
+  check_in_notes: string[];
+}
+
+export interface LocationHistorySummary {
+  total_distance_meters: number;
+  stop_count: number;
+  point_count: number;
+  moving_seconds: number;
+}
+
+export interface DeviceLocationHistory {
+  device_id: string;
+  device_name: string;
+  person_name?: string | null;
+  platform: string;
+  points: LocationHistoryPoint[];
+  stops: LocationHistoryStop[];
+  summary: LocationHistorySummary;
+}
+
+export interface LocationHistoryResponse {
+  retention_days: number | null;
+  from_date: string;
+  to_date: string;
+  devices: DeviceLocationHistory[];
+  places: SavedPlace[];
+}
+
 export interface Policy {
   version: number;
   rules: PolicyRule[];
@@ -596,6 +691,7 @@ export interface Policy {
   ml_settings: MlSettings;
   web_filtering?: WebFilteringSettings;
   screen_time?: ScreenTimeSettings;
+  location_settings?: LocationSettings;
   policy_profile_id?: string | null;
   override_shared_web_filtering?: boolean;
   policy_profile?: PolicyProfile | null;
@@ -604,6 +700,7 @@ export interface Policy {
 export interface Family {
   id: string;
   name: string;
+  location_history_retention_days?: number | null;
   members: { id: string; user_id: string; role: string; name: string; email: string }[];
   devices: {
     id: string;
@@ -618,7 +715,14 @@ export interface Family {
     protection_status?: ProtectionStatus | null;
     internet_paused?: boolean;
     pause_until?: string | null;
-    last_location?: { latitude: number; longitude: number; updated_at: string };
+    last_location?: {
+      latitude: number;
+      longitude: number;
+      updated_at: string;
+      source?: string | null;
+      precision?: string | null;
+      accuracy_meters?: number | null;
+    };
   }[];
 }
 

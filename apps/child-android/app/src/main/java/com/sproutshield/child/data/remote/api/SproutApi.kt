@@ -9,6 +9,7 @@ import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
 import com.sproutshield.child.data.remote.model.LocationCheckInRequest
 import com.sproutshield.child.data.remote.model.LocationCheckInResponse
+import com.sproutshield.child.data.remote.model.LocationHistoryResponseDto
 import com.sproutshield.child.data.remote.model.LocationRequest
 import com.sproutshield.child.data.remote.model.PairRequest
 import com.sproutshield.child.data.remote.model.PairResponse
@@ -46,6 +47,17 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Header("If-None-Match") ifNoneMatch: String? = null
     ): Response<PolicyResponse>
+
+    @GET("devices/{device_id}/location/history")
+    suspend fun getLocationHistory(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Query("from_date") fromDate: String? = null,
+        @Query("to_date") toDate: String? = null,
+        @Query("target_device_id") targetDeviceId: String? = null,
+        @Query("precision") precision: String = "all",
+        @Query("include_geoip") includeGeoip: Boolean = false
+    ): Response<LocationHistoryResponseDto>
 
     @POST("devices/{device_id}/location")
     suspend fun postLocation(

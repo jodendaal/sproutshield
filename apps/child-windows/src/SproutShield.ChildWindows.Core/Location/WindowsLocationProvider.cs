@@ -64,8 +64,29 @@ public sealed class WindowsLocationProvider : ILocationProvider
 
             var latitude = (double)(positionStruct.GetType().GetProperty("Latitude")?.GetValue(positionStruct) ?? 0.0);
             var longitude = (double)(positionStruct.GetType().GetProperty("Longitude")?.GetValue(positionStruct) ?? 0.0);
+            var accuracyObj = coordinate?.GetType().GetProperty("Accuracy")?.GetValue(coordinate);
+            double? accuracy = accuracyObj is double accVal && !double.IsNaN(accVal) ? accVal : null;
+            var posSource = coordinate?.GetType().GetProperty("PositionSource")?.GetValue(coordinate)?.ToString()?.ToLowerInvariant();
+            var source = posSource switch
+            {
+                "satellite" => "gps",
+                "wifi" => "wifi",
+                "cellular" => "network",
+                "ipaddress" => "geoip",
+                _ => "windows",
+            };
+            var precision = source == "geoip"
+                ? "ip"
+                : (accuracy is <= 50.0 ? "precise" : "approximate");
 
-            return new LocationUpdate { Latitude = latitude, Longitude = longitude };
+            return new LocationUpdate
+            {
+                Latitude = latitude,
+                Longitude = longitude,
+                AccuracyMeters = accuracy,
+                Source = source,
+                Precision = precision,
+            };
         }
         catch (Exception ex)
         {

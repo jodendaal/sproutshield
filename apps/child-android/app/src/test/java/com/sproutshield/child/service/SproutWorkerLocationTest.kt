@@ -185,4 +185,21 @@ class SproutWorkerLocationTest {
             )
         )
     }
+
+    @Test
+    fun `classifyPrecision distinguishes precise GPS from coarse network fixes`() {
+        assertEquals("precise", LocationTracker.classifyPrecision("gps", 12f))
+        assertEquals("precise", LocationTracker.classifyPrecision("fused", 45f))
+        assertEquals("approximate", LocationTracker.classifyPrecision("fused", 180f))
+        assertEquals("approximate", LocationTracker.classifyPrecision("network", null))
+        assertEquals("precise", LocationTracker.classifyPrecision("gps", null))
+    }
+
+    @Test
+    fun `highDetailTrail tightens displacement and active interval`() {
+        assertEquals(30.0, SproutWorker.effectiveDisplacementMeters(false), 0.01)
+        assertEquals(15.0, SproutWorker.effectiveDisplacementMeters(true), 0.01)
+        assertEquals(5L * 60_000L, SproutWorker.effectiveActiveLocationIntervalMs(false))
+        assertEquals(2L * 60_000L, SproutWorker.effectiveActiveLocationIntervalMs(true))
+    }
 }

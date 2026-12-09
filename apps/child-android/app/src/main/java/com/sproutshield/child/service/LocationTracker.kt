@@ -31,6 +31,14 @@ import kotlin.coroutines.resumeWithException
  * Wrapper around the Google Play Services Fused Location Provider with an active
  * `getCurrentLocation` request and framework `LocationManager` fallback.
  */
+data class LocationFix(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Float? = null,
+    val source: String? = null,
+    val precision: String = LocationTracker.classifyPrecision(source, accuracyMeters)
+)
+
 class LocationTracker(context: Context) {
 
     private val appContext = context.applicationContext
@@ -75,6 +83,14 @@ class LocationTracker(context: Context) {
         preferFresh: Boolean = true,
         highAccuracy: Boolean = true
     ): Pair<Double, Double>? {
+        return getCurrentOrLastLocationFix(preferFresh = preferFresh, highAccuracy = highAccuracy)
+            ?.let { Pair(it.latitude, it.longitude) }
+    }
+
+    suspend fun getCurrentOrLastLocationFix(
+        preferFresh: Boolean = true,
+        highAccuracy: Boolean = true
+    ): LocationFix? {
         if (!hasPermission()) return null
 
         val fallbackMaxAgeMs = if (highAccuracy) {
@@ -89,33 +105,37 @@ class LocationTracker(context: Context) {
             } else {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY
             }
-            requestCurrentLocation(
+            requestCurrentLocationFix(
                 priority = priority,
                 maxUpdateAgeMs = if (highAccuracy) 60_000L else 90_000L,
                 durationMs = if (highAccuracy) 10_000L else 5_000L
             )?.let { return it }
 
-            runCatching { getLastLocation(fallbackMaxAgeMs) }.getOrNull()?.let { return it }
-            return getFrameworkLastKnownLocation(fallbackMaxAgeMs)
+            runCatching { getLastLocationFix(fallbackMaxAgeMs) }.getOrNull()?.let { return it }
+            return getFrameworkLastKnownLocationFix(fallbackMaxAgeMs)
         }
 
-        runCatching { getLastLocation(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS) }.getOrNull()?.let { return it }
-        requestCurrentLocation(
+        runCatching { getLastLocationFix(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS) }.getOrNull()?.let { return it }
+        requestCurrentLocationFix(
             priority = Priority.PRIORITY_BALANCED_POWER_ACCURACY,
             maxUpdateAgeMs = 90_000L,
             durationMs = 5_000L
         )?.let { return it }
-        return getFrameworkLastKnownLocation(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS)
+        return getFrameworkLastKnownLocationFix(DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS)
     }
 
     /**
      * Try to get the last known location without starting active updates.
      * Returns null if no recent location is available or permission is missing.
      */
-    @SuppressLint("MissingPermission")
     suspend fun getLastLocation(
         maxAgeMs: Long = DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
-    ): Pair<Double, Double>? =
+    ): Pair<Double, Double>? = getLastLocationFix(maxAgeMs)?.let { Pair(it.latitude, it.longitude) }
+
+    @SuppressLint("MissingPermission")
+    suspend fun getLastLocationFix(
+        maxAgeMs: Long = DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
+    ): LocationFix? =
         suspendCancellableCoroutine { continuation ->
             if (!hasPermission()) {
                 continuation.resume(null)
@@ -123,21 +143,21 @@ class LocationTracker(context: Context) {
             }
             fusedClient.lastLocation
                 .addOnSuccessListener { location ->
-                    val coords = location?.takeIf {
+                    val fix = location?.takeIf {
                         isValidCoords(it.latitude, it.longitude) && isFreshEnough(it, maxAgeMs)
-                    }?.let { Pair(it.latitude, it.longitude) }
-                    continuation.resume(coords)
+                    }?.toLocationFix()
+                    continuation.resume(fix)
                 }
                 .addOnFailureListener { continuation.resumeWithException(it) }
                 .addOnCanceledListener { continuation.cancel() }
         }
 
     @SuppressLint("MissingPermission")
-    private suspend fun requestCurrentLocation(
+    private suspend fun requestCurrentLocationFix(
         priority: Int,
         maxUpdateAgeMs: Long,
         durationMs: Long
-    ): Pair<Double, Double>? {
+    ): LocationFix? {
         if (!hasPermission()) return null
         return withTimeoutOrNull(durationMs + 2_000L) {
             suspendCancellableCoroutine { continuation ->
@@ -151,10 +171,9 @@ class LocationTracker(context: Context) {
 
                 fusedClient.getCurrentLocation(request, cts.token)
                     .addOnSuccessListener { location ->
-                        val coords = location?.takeIf { isValidCoords(it.latitude, it.longitude) }
-                            ?.let { Pair(it.latitude, it.longitude) }
+                        val fix = location?.takeIf { isValidCoords(it.latitude, it.longitude) }?.toLocationFix()
                         if (continuation.isActive) {
-                            continuation.resume(coords)
+                            continuation.resume(fix)
                         }
                     }
                     .addOnFailureListener { exc ->
@@ -173,9 +192,9 @@ class LocationTracker(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun getFrameworkLastKnownLocation(
+    private fun getFrameworkLastKnownLocationFix(
         maxAgeMs: Long = DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS
-    ): Pair<Double, Double>? {
+    ): LocationFix? {
         if (!hasPermission()) return null
         val manager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return null
@@ -188,7 +207,19 @@ class LocationTracker(context: Context) {
                 best = loc
             }
         }
-        return best?.let { Pair(it.latitude, it.longitude) }
+        return best?.toLocationFix()
+    }
+
+    private fun Location.toLocationFix(): LocationFix {
+        val acc = if (hasAccuracy()) accuracy else null
+        val src = provider?.lowercase() ?: "fused"
+        return LocationFix(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = acc,
+            source = src,
+            precision = classifyPrecision(src, acc)
+        )
     }
 
     private fun isFreshEnough(location: Location, maxAgeMs: Long): Boolean =
@@ -240,6 +271,19 @@ class LocationTracker(context: Context) {
         private const val TAG = "LocationTracker"
         internal const val DEFAULT_BACKGROUND_CACHE_MAX_AGE_MS = 2L * 60_000L // 2 minutes
         internal const val DEFAULT_INTERACTIVE_CACHE_MAX_AGE_MS = 5L * 60_000L // 5 minutes
+
+        internal const val PRECISE_ACCURACY_THRESHOLD_METERS = 50f
+
+        fun classifyPrecision(provider: String?, accuracyMeters: Float?): String {
+            if (accuracyMeters != null && accuracyMeters >= 0f) {
+                return if (accuracyMeters <= PRECISE_ACCURACY_THRESHOLD_METERS) "precise" else "approximate"
+            }
+            return when (provider?.trim()?.lowercase()) {
+                "gps" -> "precise"
+                "network", "cell", "wifi" -> "approximate"
+                else -> "unknown"
+            }
+        }
 
         internal fun isLocationFresh(
             fixElapsedRealtimeNanos: Long,
