@@ -200,6 +200,7 @@ class ProtectionStatus(BaseModel):
     browser_doh_locked: bool = False
     nrpt_active: bool = False
     parent_pin_set: bool = False
+    location_services: Literal["active", "off", "no_permission", "unknown"] = "unknown"
     updated_at: str | None = None
 
 

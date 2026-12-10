@@ -3,8 +3,10 @@ package com.sproutshield.child.service
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.provider.Settings
+import androidx.core.location.LocationManagerCompat
 import com.sproutshield.child.admin.AdminReceiver
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.remote.model.ProtectionStatusRequest
@@ -59,6 +61,15 @@ object ProtectionMonitor {
         }
     }
 
+    fun getLocationServicesState(context: Context): String {
+        if (!LocationTracker(context).hasPermission()) {
+            return "no_permission"
+        }
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return "unknown"
+        return if (LocationManagerCompat.isLocationEnabled(manager)) "active" else "off"
+    }
+
     fun collectStatus(context: Context): ProtectionStatusRequest {
         val policy = PolicyCache.ensureLoaded(context)
         val vpnActive = SproutVpnService.isRunning
@@ -81,7 +92,8 @@ object ProtectionMonitor {
             alwaysOnVpn = false,
             browserDohLocked = false,
             nrptActive = false,
-            parentPinSet = storage.hasParentPin
+            parentPinSet = storage.hasParentPin,
+            locationServices = getLocationServicesState(context)
         )
     }
 }

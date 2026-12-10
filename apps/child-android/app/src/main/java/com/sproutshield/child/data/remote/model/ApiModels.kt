@@ -203,7 +203,8 @@ data class ProtectionStatusRequest(
     @SerializedName("always_on_vpn") val alwaysOnVpn: Boolean = false,
     @SerializedName("browser_doh_locked") val browserDohLocked: Boolean = false,
     @SerializedName("nrpt_active") val nrptActive: Boolean = false,
-    @SerializedName("parent_pin_set") val parentPinSet: Boolean = false
+    @SerializedName("parent_pin_set") val parentPinSet: Boolean = false,
+    @SerializedName("location_services") val locationServices: String = "unknown"
 )
 
 data class CheckInRequest(

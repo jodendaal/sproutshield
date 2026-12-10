@@ -165,6 +165,10 @@ export default function LocationPage() {
         latitude: device.last_location?.latitude || 0,
         longitude: device.last_location?.longitude || 0,
         updatedAt: device.last_location?.updated_at || null,
+        source: device.last_location?.source ?? null,
+        precision: device.last_location?.precision ?? null,
+        accuracyMeters: device.last_location?.accuracy_meters ?? null,
+        locationServices: device.protection_status?.location_services ?? null,
       }));
       setLocations(locs);
     } catch (err: any) {
@@ -195,7 +199,7 @@ export default function LocationPage() {
   const enrichedLocations = useMemo<LocationInfo[]>(() => {
     return locations.map((loc) => {
       const isDesktop = (loc.platform || "").toLowerCase() === "windows";
-      if (isDesktop || (loc.latitude === 0 && loc.longitude === 0)) {
+      if (isDesktop || loc.precision === "ip" || (loc.latitude === 0 && loc.longitude === 0)) {
         return { ...loc, currentPlaceName: null };
       }
       let bestName: string | null = null;
@@ -1371,7 +1375,7 @@ export default function LocationPage() {
                               <strong style={{ fontSize: "0.94rem" }}>
                                 {loc.personName || loc.name}
                               </strong>
-                              {isDesktop ? (
+                              {isDesktop || loc.precision === "ip" ? (
                                 <span
                                   className="badge"
                                   style={{ background: "#f1f5f9", color: "#475569", textTransform: "none" }}
@@ -1395,6 +1399,22 @@ export default function LocationPage() {
                                   style={{ background: "#fef3c7", color: "#92400e", textTransform: "none" }}
                                 >
                                   No GPS yet
+                                </span>
+                              )}
+                              {!isDesktop && loc.locationServices === "off" && (
+                                <span
+                                  className="badge"
+                                  style={{ background: "#fef3c7", color: "#92400e", textTransform: "none" }}
+                                >
+                                  Location off
+                                </span>
+                              )}
+                              {!isDesktop && loc.locationServices === "no_permission" && (
+                                <span
+                                  className="badge"
+                                  style={{ background: "#fef3c7", color: "#92400e", textTransform: "none" }}
+                                >
+                                  Location permission off
                                 </span>
                               )}
                             </div>

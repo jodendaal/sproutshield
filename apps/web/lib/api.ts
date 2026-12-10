@@ -571,6 +571,7 @@ export interface ProtectionStatus {
   browser_doh_locked?: boolean;
   nrpt_active?: boolean;
   parent_pin_set?: boolean;
+  location_services?: "active" | "off" | "no_permission" | "unknown";
   updated_at?: string | null;
 }
 

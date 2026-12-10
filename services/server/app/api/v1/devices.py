@@ -81,6 +81,10 @@ from app.services.training_feedback import record_triage_training_feedback
 router = APIRouter(prefix="/devices", tags=["devices"])
 
 
+def _is_mobile_platform(platform: str | None) -> bool:
+    return (platform or "").strip().lower() in {"android", "ios"}
+
+
 def _derive_typed_rules(rules: list[dict]) -> tuple[list[dict], list[dict]]:
     """Convert legacy generic rules into typed app_rules/web_rules for agents."""
     app_rules: list[dict] = []
@@ -817,6 +821,9 @@ def update_location(
     from app.db.models import Alert
 
     if payload.latitude == 0.0 and payload.longitude == 0.0:
+        if _is_mobile_platform(device.platform):
+            return {"received": True, "source": "disabled_for_mobile"}
+
         if not geoip_service.should_lookup_for_device(device.id):
             return {"received": True, "source": "throttled"}
 
@@ -1479,17 +1486,28 @@ def check_in(
         status_data["updated_at"] = now.isoformat()
         device.protection_status = status_data
 
-    latest = device.locations[-1] if device.locations else None
+    latest = get_latest_location(db, device.id)
     has_recent_location = (
         latest is not None
         and (now - latest.timestamp).total_seconds() < settings.ip_geo_min_interval_seconds
     )
-    if not has_recent_location and geoip_service.should_lookup_for_device(device.id):
+    if (
+        not _is_mobile_platform(device.platform)
+        and not has_recent_location
+        and geoip_service.should_lookup_for_device(device.id)
+    ):
         ip_loc = geoip_service.resolve_for_request(request, device.id)
         if ip_loc is not None:
-            from app.db.models import Location
-
-            db.add(Location(device_id=device.id, latitude=ip_loc.latitude, longitude=ip_loc.longitude))
+            enforce_device_location_retention(
+                db,
+                device,
+                ip_loc.latitude,
+                ip_loc.longitude,
+                source="geoip",
+                precision="ip",
+                accuracy_meters=None,
+                timestamp=now,
+            )
 
     policy_out = _serialize_policy(device, db)
     etag = _policy_etag(policy_out)

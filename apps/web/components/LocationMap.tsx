@@ -18,6 +18,7 @@ export interface LocationInfo {
   precision?: string | null;
   accuracyMeters?: number | null;
   source?: string | null;
+  locationServices?: "active" | "off" | "no_permission" | "unknown" | null;
 }
 
 export interface DraftPlacePreview {
@@ -566,7 +567,9 @@ export default function LocationMap({
         const isSelected = selectedDeviceId === loc.deviceId;
         const updated = loc.updatedAt ? formatRelative(loc.updatedAt) : "No timestamp";
         const precisionText =
-          loc.precision === "approximate" && loc.accuracyMeters
+          loc.precision === "ip"
+            ? "Approx. (IP)"
+            : loc.precision === "approximate" && loc.accuracyMeters
             ? `Approx. (±${Math.round(loc.accuracyMeters)}m)`
             : loc.precision === "precise"
             ? "Precise GPS"
@@ -575,11 +578,19 @@ export default function LocationMap({
             : loc.currentPlaceName
             ? `At ${loc.currentPlaceName}`
             : "Away";
-        const statusLine = isDesktop
-          ? "Approx. (IP)"
-          : loc.currentPlaceName
-          ? `At ${loc.currentPlaceName}`
-          : precisionText;
+        const baseStatusLine =
+          isDesktop || loc.precision === "ip"
+            ? "Approx. (IP)"
+            : loc.currentPlaceName
+            ? `At ${loc.currentPlaceName}`
+            : precisionText;
+        const locationOffNote =
+          !isDesktop && loc.locationServices === "off"
+            ? "Location off on device"
+            : !isDesktop && loc.locationServices === "no_permission"
+            ? "Location permission off"
+            : null;
+        const statusLine = locationOffNote ? `${locationOffNote} · Last: ${baseStatusLine}` : baseStatusLine;
         const popupHtml = loc.personName
           ? `<strong>${escapeHtml(loc.personName)}</strong> <span style="color:#6b7280">(${escapeHtml(loc.name)})</span><br/>${escapeHtml(statusLine)} · ${escapeHtml(updated)}`
           : `<strong>${escapeHtml(loc.name)}</strong><br/>${escapeHtml(statusLine)} · ${escapeHtml(updated)}`;
