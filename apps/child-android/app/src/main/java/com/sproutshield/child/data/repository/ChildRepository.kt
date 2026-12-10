@@ -16,6 +16,8 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.LocationBatchRequest
+import com.sproutshield.child.data.remote.model.LocationBatchResponse
 import com.sproutshield.child.data.remote.model.LocationCheckInRequest
 import com.sproutshield.child.data.remote.model.LocationCheckInResponse
 import com.sproutshield.child.data.remote.model.LocationHistoryResponseDto
@@ -190,7 +192,8 @@ class ChildRepository private constructor(context: Context) {
         longitude: Double,
         accuracyMeters: Float? = null,
         source: String? = null,
-        precision: String? = null
+        precision: String? = null,
+        recordedAt: String? = null
     ): Result<CheckInResponse> =
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
@@ -204,7 +207,8 @@ class ChildRepository private constructor(context: Context) {
                             longitude = longitude,
                             accuracyMeters = accuracyMeters,
                             source = source,
-                            precision = precision
+                            precision = precision,
+                            recordedAt = recordedAt
                         )
                     )
                 }
@@ -212,6 +216,28 @@ class ChildRepository private constructor(context: Context) {
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
                 Log.e(TAG, "postLocation failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Upload a batch of queued historical location fixes. */
+    suspend fun postLocationBatch(
+        points: List<LocationRequest>
+    ): Result<LocationBatchResponse> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = executeWithRefresh {
+                    api.postLocationBatch(
+                        deviceId,
+                        authHeader(),
+                        LocationBatchRequest(points = points)
+                    )
+                }
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "postLocationBatch failed", e)
                 Result.failure(e)
             }
         }

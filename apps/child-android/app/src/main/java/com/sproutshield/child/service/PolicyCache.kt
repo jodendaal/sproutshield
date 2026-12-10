@@ -58,6 +58,8 @@ object PolicyCache {
             Log.w(TAG, "Failed to persist policy snapshot", e)
         }
         _policy.value = policy
+        runCatching { GeofenceManager.syncGeofences(context, policy.locationRules) }
+        runCatching { BackgroundLocationManager.syncRegistration(context, policy.locationSettings.highDetailTrail) }
         return policy
     }
 

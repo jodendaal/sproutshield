@@ -181,3 +181,112 @@ def test_location_history_retention_off_and_clear_preserves_latest(client, db_se
     assert del_res.status_code == 200
     assert del_res.json()["deleted"] == 1
     assert db_session.query(Location).filter(Location.device_id == dev_id).count() == 1
+
+
+def test_location_recorded_at_and_batch_backfill_dedup_and_geofence_staleness(client, db_session):
+    from app.db.models import Alert
+
+    headers = _auth_header(client)
+    family_id = _create_family(client, headers)
+    pair, key = pair_test_device(client, headers, family_id, name="Connor Phone", platform="android")
+    dev_id = pair["device_id"]
+
+    # Configure a school geofence (notify on enter)
+    geo_res = client.put(
+        f"/api/v1/devices/{dev_id}/geofences",
+        json={
+            "places": [
+                {
+                    "id": "school",
+                    "name": "Connor School",
+                    "latitude": 51.2700,
+                    "longitude": -1.0900,
+                    "radius_meters": 350.0,
+                    "notify_on_enter": True,
+                    "notify_on_exit": True,
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert geo_res.status_code == 200
+
+    # 1. Single POST with explicit recorded_at stores that exact UTC timestamp
+    now = utc_now()
+    t_initial = (now - timedelta(hours=2)).replace(microsecond=0)
+    loc_path = f"/api/v1/devices/{dev_id}/location"
+    r_single = client.post(
+        loc_path,
+        json={
+            "latitude": 51.2600,
+            "longitude": -1.0800,
+            "accuracy_meters": 12.0,
+            "source": "gps",
+            "recorded_at": f"{t_initial.isoformat()}Z",
+        },
+        headers=key.auth_headers("POST", loc_path, pair["access_token"]),
+    )
+    assert r_single.status_code == 200
+    first_row = db_session.query(Location).filter(Location.device_id == dev_id).one()
+    assert first_row.timestamp == t_initial
+
+    # 2. Batch upload with out-of-order points:
+    #    - One stale arrival at school (40 min ago) -> updates geofence_state, suppresses Alert
+    #    - One recent exit from school (2 min ago) -> updates geofence_state, creates Alert
+    #    - One invalid (0, 0) point -> skipped
+    t_stale_enter = (now - timedelta(minutes=40)).replace(microsecond=0)
+    t_recent_exit = (now - timedelta(minutes=2)).replace(microsecond=0)
+    batch_path = f"/api/v1/devices/{dev_id}/locations/batch"
+    payload = {
+        "points": [
+            {
+                "latitude": 51.2600,
+                "longitude": -1.0800,
+                "accuracy_meters": 15.0,
+                "source": "gps",
+                "recorded_at": f"{t_recent_exit.isoformat()}Z",
+            },
+            {
+                "latitude": 0.0,
+                "longitude": 0.0,
+                "source": "gps",
+                "recorded_at": f"{(now - timedelta(minutes=30)).replace(microsecond=0).isoformat()}Z",
+            },
+            {
+                "latitude": 51.2700,
+                "longitude": -1.0900,
+                "accuracy_meters": 10.0,
+                "source": "gps",
+                "recorded_at": f"{t_stale_enter.isoformat()}Z",
+            },
+        ]
+    }
+    b_res = client.post(
+        batch_path,
+        json=payload,
+        headers=key.auth_headers("POST", batch_path, pair["access_token"]),
+    )
+    assert b_res.status_code == 200
+    assert b_res.json() == {"received": True, "accepted": 2, "skipped": 1}
+
+    # Retry same batch -> all 3 skipped idempotently
+    b_retry = client.post(
+        batch_path,
+        json=payload,
+        headers=key.auth_headers("POST", batch_path, pair["access_token"]),
+    )
+    assert b_retry.status_code == 200
+    assert b_retry.json() == {"received": True, "accepted": 0, "skipped": 3}
+
+    # Verify chronological order and geofence alert suppression for stale point
+    rows = (
+        db_session.query(Location)
+        .filter(Location.device_id == dev_id)
+        .order_by(Location.timestamp.asc())
+        .all()
+    )
+    assert [r.timestamp for r in rows] == [t_initial, t_stale_enter, t_recent_exit]
+
+    alerts = db_session.query(Alert).filter(Alert.device_id == dev_id, Alert.category == "geofence").all()
+    assert len(alerts) == 1
+    assert "left Connor School" in alerts[0].summary

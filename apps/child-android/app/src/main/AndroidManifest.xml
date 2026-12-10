@@ -133,6 +133,16 @@
             android:name=".service.UpdateInstallStatusReceiver"
             android:exported="false" />
 
+        <!-- OS-level geofence transitions (enter/exit saved places) -->
+        <receiver
+            android:name=".service.GeofenceBroadcastReceiver"
+            android:exported="false" />
+
+        <!-- Distance-based background location updates -->
+        <receiver
+            android:name=".service.BackgroundLocationReceiver"
+            android:exported="false" />
+
         <!-- FileProvider for in-app APK updates -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -7,6 +7,8 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.LocationBatchRequest
+import com.sproutshield.child.data.remote.model.LocationBatchResponse
 import com.sproutshield.child.data.remote.model.LocationCheckInRequest
 import com.sproutshield.child.data.remote.model.LocationCheckInResponse
 import com.sproutshield.child.data.remote.model.LocationHistoryResponseDto
@@ -118,6 +120,16 @@ class MockSproutApi : SproutApi {
         request: LocationRequest
     ): Response<CheckInResponse> {
         return Response.success(CheckInResponse(received = true))
+    }
+
+    override suspend fun postLocationBatch(
+        deviceId: String,
+        authHeader: String,
+        request: LocationBatchRequest
+    ): Response<LocationBatchResponse> {
+        return Response.success(
+            LocationBatchResponse(received = true, accepted = request.points.size, skipped = 0)
+        )
     }
 
     override suspend fun postLocationCheckIn(

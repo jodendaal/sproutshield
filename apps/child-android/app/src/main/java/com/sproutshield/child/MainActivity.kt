@@ -160,6 +160,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onSignOut = {
                             SproutVpnService.stop(this)
+                            runCatching { com.sproutshield.child.service.GeofenceManager.clear(this) }
+                            runCatching { com.sproutshield.child.service.BackgroundLocationManager.stop(this) }
                             PolicyCache.reset()
                             BlockedSiteTracker.getInstance(this).clear()
                             InteractiveFeedback.setEnabled(this, false)

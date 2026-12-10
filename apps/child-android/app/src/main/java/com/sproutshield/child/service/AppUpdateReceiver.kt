@@ -13,9 +13,11 @@ class AppUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             if (SecureStorage.getInstance(context).isPaired) {
-                PolicyCache.ensureLoaded(context)
+                val policy = PolicyCache.ensureLoaded(context)
                 SproutWorker.schedule(context)
                 runCatching { SproutVpnService.startIfEnabledAndPrepared(context) }
+                runCatching { GeofenceManager.syncGeofences(context, policy.locationRules, force = true) }
+                runCatching { BackgroundLocationManager.syncRegistration(context, policy.locationSettings.highDetailTrail, force = true) }
             }
         }
     }

@@ -158,7 +158,18 @@ data class LocationRequest(
     val longitude: Double,
     @SerializedName("accuracy_meters") val accuracyMeters: Float? = null,
     val source: String? = null,
-    val precision: String? = null
+    val precision: String? = null,
+    @SerializedName("recorded_at") val recordedAt: String? = null
+)
+
+data class LocationBatchRequest(
+    val points: List<LocationRequest>
+)
+
+data class LocationBatchResponse(
+    val received: Boolean = true,
+    val accepted: Int = 0,
+    val skipped: Int = 0
 )
 
 data class LocationCheckInRequest(

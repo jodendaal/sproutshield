@@ -131,7 +131,8 @@ data class LocationRule(
     val latitude: Double,
     val longitude: Double,
     val radiusMeters: Double,
-    val action: String
+    val action: String,
+    val id: String = ""
 )
 
 data class WebFilteringSettings(
@@ -322,13 +323,16 @@ fun PolicyResponse.toPolicy(): Policy {
             ?: map["radius"]?.toString()?.toDoubleOrNull()
             ?: 100.0
         if (lat != null && lon != null) {
+            val id = map["id"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "${lat}_${lon}_${radius}"
             parsedLocationRules.add(
                 LocationRule(
                     name = map["name"]?.toString() ?: "Unnamed",
                     latitude = lat,
                     longitude = lon,
                     radiusMeters = radius,
-                    action = map["action"]?.toString() ?: "alert"
+                    action = map["action"]?.toString() ?: "alert",
+                    id = id
                 )
             )
         }

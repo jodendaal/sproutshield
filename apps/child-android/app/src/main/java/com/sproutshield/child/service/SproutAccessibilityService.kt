@@ -137,7 +137,10 @@ class SproutAccessibilityService : AccessibilityService() {
                     lastLocationSyncAttemptAt,
                     SproutWorker.getLastLocationCheckedAt(this@SproutAccessibilityService)
                 )
-                if (now - lastLocCheck >= SproutWorker.ACTIVE_SCREEN_LOCATION_INTERVAL_MS &&
+                val activeLocIntervalMs = SproutWorker.effectiveActiveLocationIntervalMs(
+                    policy.locationSettings.highDetailTrail
+                )
+                if (now - lastLocCheck >= activeLocIntervalMs &&
                     SecureStorage.getInstance(this@SproutAccessibilityService).isPaired
                 ) {
                     lastLocationSyncAttemptAt = now

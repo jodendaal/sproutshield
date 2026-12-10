@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -34,6 +35,7 @@ import kotlin.math.sqrt
 internal enum class LocationSyncOutcome {
     UPLOADED_MOVED_OR_NEW,
     UPLOADED_HEARTBEAT,
+    QUEUED_OFFLINE,
     SKIPPED_STATIONARY,
     UNAVAILABLE
 }
@@ -75,9 +77,7 @@ class SproutWorker(
         }
 
         if (locationSyncOnly) {
-            if (hasUsableInternet(applicationContext)) {
-                syncLocationBestEffort(applicationContext, preferFresh = true)
-            }
+            syncLocationBestEffort(applicationContext, preferFresh = true)
             return@withContext Result.success()
         }
 
@@ -230,19 +230,19 @@ class SproutWorker(
             return
         }
 
+        val outcome = syncLocationBestEffort(applicationContext, preferFresh = false)
+        val movedOrFirst = outcome == LocationSyncOutcome.UPLOADED_MOVED_OR_NEW ||
+            outcome == LocationSyncOutcome.QUEUED_OFFLINE
+        val nextStreak = nextStationaryStreak(stationaryStreak, movedOrFirstFix = movedOrFirst)
+
         if (!hasUsableInternet(applicationContext)) {
-            val nextStreak = nextStationaryStreak(stationaryStreak, movedOrFirstFix = false)
             prefs.edit()
                 .putLong(KEY_LAST_IDLE_SYNC_AT, now)
                 .putInt(KEY_IDLE_STATIONARY_STREAK, nextStreak)
                 .apply()
-            Log.d(TAG, "No validated internet while screen off; backing off idle streak to $nextStreak")
+            Log.d(TAG, "No validated internet while screen off; idle streak=$nextStreak")
             return
         }
-
-        val outcome = syncLocationBestEffort(applicationContext, preferFresh = false)
-        val movedOrFirst = outcome == LocationSyncOutcome.UPLOADED_MOVED_OR_NEW
-        val nextStreak = nextStationaryStreak(stationaryStreak, movedOrFirstFix = movedOrFirst)
 
         val lastIdlePolicySync = prefs.getLong(KEY_LAST_IDLE_POLICY_SYNC_AT, 0L)
         val editor = prefs.edit()
@@ -370,7 +370,7 @@ class SproutWorker(
             preferFresh: Boolean = true
         ): LocationSyncOutcome = locationSyncMutex.withLock {
             val appContext = context.applicationContext
-            if (!SecureStorage.getInstance(appContext).isPaired || !hasUsableInternet(appContext)) {
+            if (!SecureStorage.getInstance(appContext).isPaired) {
                 return@withLock LocationSyncOutcome.UNAVAILABLE
             }
             val tracker = LocationTracker(appContext)
@@ -390,7 +390,32 @@ class SproutWorker(
                 null
             } ?: return@withLock LocationSyncOutcome.UNAVAILABLE
 
-            val now = System.currentTimeMillis()
+            processLocationFixLocked(appContext, fix, System.currentTimeMillis(), forceUpload = false)
+        }
+
+        internal suspend fun handlePassiveOrGeofenceFix(
+            context: Context,
+            fix: LocationFix,
+            recordedAtMs: Long = System.currentTimeMillis(),
+            forceUpload: Boolean = false
+        ): LocationSyncOutcome = locationSyncMutex.withLock {
+            val appContext = context.applicationContext
+            if (!SecureStorage.getInstance(appContext).isPaired) {
+                return@withLock LocationSyncOutcome.UNAVAILABLE
+            }
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putLong(KEY_LAST_LOC_CHECKED_AT, System.currentTimeMillis()).apply()
+            processLocationFixLocked(appContext, fix, recordedAtMs, forceUpload)
+        }
+
+        private suspend fun processLocationFixLocked(
+            appContext: Context,
+            fix: LocationFix,
+            recordedAtMs: Long,
+            forceUpload: Boolean
+        ): LocationSyncOutcome {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val highDetail = PolicyCache.current().locationSettings.highDetailTrail
             val hasLast = prefs.contains(KEY_LAST_LOC_LAT) && prefs.contains(KEY_LAST_LOC_LON)
             val lastLat = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LAT, 0f).toDouble() else null
             val lastLon = if (hasLast) prefs.getFloat(KEY_LAST_LOC_LON, 0f).toDouble() else null
@@ -400,36 +425,58 @@ class SproutWorker(
             val movedOrFirst = lastLat == null || lastLon == null || lastSentAt <= 0L ||
                 distanceMeters(lastLat, lastLon, fix.latitude, fix.longitude) >= minDisp
 
-            if (!shouldUploadLocation(fix.latitude, fix.longitude, now, lastLat, lastLon, lastSentAt, minDisp)) {
+            val online = hasUsableInternet(appContext)
+            if (!forceUpload && !shouldUploadLocation(fix.latitude, fix.longitude, recordedAtMs, lastLat, lastLon, lastSentAt, minDisp)) {
+                if (online) {
+                    LocationQueue.getInstance(appContext).flush()
+                }
                 Log.d(TAG, "Location unchanged (<${minDisp.toInt()}m) and within heartbeat; skipping upload")
-                return@withLock LocationSyncOutcome.SKIPPED_STATIONARY
+                return LocationSyncOutcome.SKIPPED_STATIONARY
             }
 
-            var outcome = LocationSyncOutcome.UNAVAILABLE
-            ChildRepository.getInstance(appContext).postLocation(
-                latitude = fix.latitude,
-                longitude = fix.longitude,
-                accuracyMeters = fix.accuracyMeters,
-                source = fix.source,
-                precision = fix.precision
-            ).onSuccess {
-                val editor = prefs.edit()
-                    .putFloat(KEY_LAST_LOC_LAT, fix.latitude.toFloat())
-                    .putFloat(KEY_LAST_LOC_LON, fix.longitude.toFloat())
-                    .putLong(KEY_LAST_LOC_SENT_AT, now)
-                if (movedOrFirst) {
-                    editor.putInt(KEY_IDLE_STATIONARY_STREAK, 0)
+            val queue = LocationQueue.getInstance(appContext)
+            if (online) {
+                queue.flush()
+                var uploadedOutcome: LocationSyncOutcome? = null
+                ChildRepository.getInstance(appContext).postLocation(
+                    latitude = fix.latitude,
+                    longitude = fix.longitude,
+                    accuracyMeters = fix.accuracyMeters,
+                    source = fix.source,
+                    precision = fix.precision,
+                    recordedAt = Instant.ofEpochMilli(recordedAtMs).toString()
+                ).onSuccess {
+                    val editor = prefs.edit()
+                        .putFloat(KEY_LAST_LOC_LAT, fix.latitude.toFloat())
+                        .putFloat(KEY_LAST_LOC_LON, fix.longitude.toFloat())
+                        .putLong(KEY_LAST_LOC_SENT_AT, recordedAtMs)
+                    if (movedOrFirst) {
+                        editor.putInt(KEY_IDLE_STATIONARY_STREAK, 0)
+                    }
+                    editor.apply()
+                    uploadedOutcome = if (movedOrFirst) {
+                        LocationSyncOutcome.UPLOADED_MOVED_OR_NEW
+                    } else {
+                        LocationSyncOutcome.UPLOADED_HEARTBEAT
+                    }
+                }.onFailure { error ->
+                    Log.w(TAG, "Location upload failed; queueing offline", error)
                 }
-                editor.apply()
-                outcome = if (movedOrFirst) {
-                    LocationSyncOutcome.UPLOADED_MOVED_OR_NEW
-                } else {
-                    LocationSyncOutcome.UPLOADED_HEARTBEAT
+                if (uploadedOutcome != null) {
+                    return uploadedOutcome!!
                 }
-            }.onFailure { error ->
-                Log.e(TAG, "Location upload failed", error)
             }
-            outcome
+
+            queue.enqueue(fix, recordedAtMs)
+            val editor = prefs.edit()
+                .putFloat(KEY_LAST_LOC_LAT, fix.latitude.toFloat())
+                .putFloat(KEY_LAST_LOC_LON, fix.longitude.toFloat())
+                .putLong(KEY_LAST_LOC_SENT_AT, recordedAtMs)
+            if (movedOrFirst) {
+                editor.putInt(KEY_IDLE_STATIONARY_STREAK, 0)
+            }
+            editor.apply()
+            return LocationSyncOutcome.QUEUED_OFFLINE
         }
 
         fun enqueueNetworkTransitionLocationSync(context: Context) {

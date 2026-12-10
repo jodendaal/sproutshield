@@ -10,11 +10,20 @@ import android.os.PowerManager
 import android.os.SystemClock
 import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.service.AlertReporter
+import com.sproutshield.child.service.BackgroundLocationManager
+import com.sproutshield.child.service.GeofenceManager
+import com.sproutshield.child.service.LocationQueue
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.SproutVpnService
 import com.sproutshield.child.service.SproutWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class SproutApplication : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var lastValidatedNetworkHandle: Long = -1L
@@ -26,9 +35,11 @@ class SproutApplication : Application() {
         super.onCreate()
         // Load persisted policy synchronously and resume protection on process startup.
         if (SecureStorage.getInstance(this).isPaired) {
-            PolicyCache.ensureLoaded(this)
+            val policy = PolicyCache.ensureLoaded(this)
             SproutWorker.schedule(this)
             SproutVpnService.startIfEnabledAndPrepared(this)
+            runCatching { GeofenceManager.syncGeofences(this, policy.locationRules, force = true) }
+            runCatching { BackgroundLocationManager.syncRegistration(this, policy.locationSettings.highDetailTrail, force = true) }
         }
         registerNetworkCallback()
     }
@@ -43,6 +54,9 @@ class SproutApplication : Application() {
                 AlertReporter.getInstance(this@SproutApplication).flush()
                 if (SecureStorage.getInstance(this@SproutApplication).isPaired) {
                     SproutWorker.enqueueVersionCheckInIfNeeded(this@SproutApplication)
+                    appScope.launch {
+                        LocationQueue.getInstance(this@SproutApplication).flush()
+                    }
                 }
             }
 

@@ -1,7 +1,11 @@
 package com.sproutshield.child.service
 
+import com.sproutshield.child.data.model.LocationRule
+import com.sproutshield.child.data.model.toPolicy
+import com.sproutshield.child.data.remote.model.PolicyResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -201,5 +205,42 @@ class SproutWorkerLocationTest {
         assertEquals(15.0, SproutWorker.effectiveDisplacementMeters(true), 0.01)
         assertEquals(5L * 60_000L, SproutWorker.effectiveActiveLocationIntervalMs(false))
         assertEquals(2L * 60_000L, SproutWorker.effectiveActiveLocationIntervalMs(true))
+    }
+
+    @Test
+    fun `GeofenceManager computePlacesSignature is order-independent and detects changes`() {
+        val home = LocationRule("Home", 51.2600, -1.0800, 150.0, "alert", id = "home")
+        val school = LocationRule("School", 51.2700, -1.0900, 350.0, "alert", id = "school")
+
+        val sigA = GeofenceManager.computePlacesSignature(listOf(home, school))
+        val sigB = GeofenceManager.computePlacesSignature(listOf(school, home))
+        assertEquals(sigA, sigB)
+
+        val schoolMoved = school.copy(radiusMeters = 400.0)
+        val sigC = GeofenceManager.computePlacesSignature(listOf(home, schoolMoved))
+        assertNotEquals(sigA, sigC)
+        assertEquals("", GeofenceManager.computePlacesSignature(emptyList()))
+    }
+
+    @Test
+    fun `PolicyResponse toPolicy preserves LocationRule id`() {
+        val dto = PolicyResponse(
+            version = 3,
+            locationRules = listOf(
+                mapOf(
+                    "id" to "place-school-1",
+                    "name" to "Connor School",
+                    "latitude" to 51.2700,
+                    "longitude" to -1.0900,
+                    "radius_meters" to 350.0,
+                    "action" to "alert"
+                )
+            )
+        )
+        val policy = dto.toPolicy()
+        assertEquals(1, policy.locationRules.size)
+        assertEquals("place-school-1", policy.locationRules[0].id)
+        assertEquals("Connor School", policy.locationRules[0].name)
+        assertEquals(350.0, policy.locationRules[0].radiusMeters, 0.01)
     }
 }

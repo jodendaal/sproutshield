@@ -210,17 +210,7 @@ class LocationTracker(context: Context) {
         return best?.toLocationFix()
     }
 
-    private fun Location.toLocationFix(): LocationFix {
-        val acc = if (hasAccuracy()) accuracy else null
-        val src = provider?.lowercase() ?: "fused"
-        return LocationFix(
-            latitude = latitude,
-            longitude = longitude,
-            accuracyMeters = acc,
-            source = src,
-            precision = classifyPrecision(src, acc)
-        )
-    }
+    private fun Location.toLocationFix(): LocationFix? = fromAndroidLocation(this)
 
     private fun isFreshEnough(location: Location, maxAgeMs: Long): Boolean =
         isLocationFresh(
@@ -300,6 +290,19 @@ class LocationTracker(context: Context) {
                 return (nowWallTimeMs - fixWallTimeMs) <= maxAgeMs
             }
             return false
+        }
+
+        fun fromAndroidLocation(location: Location): LocationFix? {
+            if (!isValidCoords(location.latitude, location.longitude)) return null
+            val acc = if (location.hasAccuracy()) location.accuracy else null
+            val src = location.provider?.lowercase() ?: "fused"
+            return LocationFix(
+                latitude = location.latitude,
+                longitude = location.longitude,
+                accuracyMeters = acc,
+                source = src,
+                precision = classifyPrecision(src, acc)
+            )
         }
 
         private fun isValidCoords(lat: Double, lon: Double): Boolean {

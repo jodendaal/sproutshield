@@ -383,6 +383,53 @@ class LocationUpdate(BaseModel):
     accuracy_meters: float | None = Field(None, ge=0.0, le=100000.0)
     source: str | None = Field(None, max_length=32)
     precision: Literal["precise", "approximate", "ip"] | None = None
+    recorded_at: datetime | None = None
+
+
+class LocationBatchRequest(BaseModel):
+    points: list[LocationUpdate] = Field(..., min_length=1, max_length=200)
+
+
+class LocationBatchResponse(BaseModel):
+    received: bool = True
+    accepted: int
+    skipped: int
+
+
+STALE_GEOFENCE_NOTIFICATION_SECONDS = 900
+MAX_HISTORICAL_LOCATION_AGE_DAYS = 30
+
+
+def _resolve_recorded_at(recorded_at: datetime | None, now: datetime) -> datetime:
+    if recorded_at is None:
+        return now
+    dt = recorded_at.astimezone(UTC).replace(tzinfo=None) if recorded_at.tzinfo is not None else recorded_at
+    if dt > now + timedelta(minutes=5):
+        return now
+    return dt
+
+
+def _schedule_alert_notifications(
+    background_tasks: BackgroundTasks,
+    db: Session,
+    device: Device,
+    created_alerts: list,
+) -> None:
+    for alert in created_alerts:
+        db.refresh(alert)
+        background_tasks.add_task(
+            notification_service.notify_alert,
+            AlertNotification(
+                alert_id=alert.id,
+                device_id=device.id,
+                device_name=device.name,
+                category=alert.category,
+                severity=alert.severity,
+                summary=alert.summary,
+                confidence=alert.confidence,
+                family_id=device.family_id,
+            ),
+        )
 
 
 def _generate_pairing_code() -> str:
@@ -790,6 +837,7 @@ def update_location(
         return {"received": True, "source": ip_loc.source}
 
     now = utc_now()
+    ts = _resolve_recorded_at(payload.recorded_at, now)
     src = (payload.source or "gps").strip().lower() or "gps"
     prec = classify_precision(src, payload.accuracy_meters, payload.precision)
     places = resolve_effective_places(device)
@@ -804,45 +852,114 @@ def update_location(
         precision=prec,
         accuracy_meters=payload.accuracy_meters,
         place_name=matched.name if matched else None,
-        timestamp=now,
+        timestamp=ts,
     )
 
     if prec != "ip":
-        next_state, transitions = evaluate_geofences(device, payload.latitude, payload.longitude, now)
+        next_state, transitions = evaluate_geofences(device, payload.latitude, payload.longitude, ts)
         device.geofence_state = dict(next_state)
     else:
         transitions = []
 
+    is_recent = (now - ts).total_seconds() <= STALE_GEOFENCE_NOTIFICATION_SECONDS
     created_alerts: list[Alert] = []
-    for tr in transitions:
-        alert = Alert(
-            family_id=device.family_id,
-            device_id=device.id,
-            category="geofence",
-            severity=tr["severity"],
-            summary=tr["summary"],
-            details=tr["details"],
-        )
-        db.add(alert)
-        created_alerts.append(alert)
+    if is_recent:
+        for tr in transitions:
+            alert = Alert(
+                family_id=device.family_id,
+                device_id=device.id,
+                category="geofence",
+                severity=tr["severity"],
+                summary=tr["summary"],
+                details=tr["details"],
+            )
+            db.add(alert)
+            created_alerts.append(alert)
 
     db.commit()
-    for alert in created_alerts:
-        db.refresh(alert)
-        background_tasks.add_task(
-            notification_service.notify_alert,
-            AlertNotification(
-                alert_id=alert.id,
-                device_id=device.id,
-                device_name=device.name,
-                category=alert.category,
-                severity=alert.severity,
-                summary=alert.summary,
-                confidence=alert.confidence,
-                family_id=device.family_id,
-            ),
-        )
+    _schedule_alert_notifications(background_tasks, db, device, created_alerts)
     return {"received": True, "source": "device", "precision": prec}
+
+
+@router.post("/{device_id}/locations/batch", response_model=LocationBatchResponse)
+def upload_location_batch(
+    device_id: str,
+    payload: LocationBatchRequest,
+    background_tasks: BackgroundTasks,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    from app.db.models import Alert, Location
+
+    now = utc_now()
+    places = resolve_effective_places(device)
+    max_age_seconds = MAX_HISTORICAL_LOCATION_AGE_DAYS * 86400
+
+    valid_points: list[tuple[datetime, LocationUpdate]] = []
+    skipped = 0
+    for pt in payload.points:
+        if pt.latitude == 0.0 and pt.longitude == 0.0:
+            skipped += 1
+            continue
+        ts = _resolve_recorded_at(pt.recorded_at, now)
+        if (now - ts).total_seconds() > max_age_seconds:
+            skipped += 1
+            continue
+        valid_points.append((ts, pt))
+
+    valid_points.sort(key=lambda item: item[0])
+
+    accepted = 0
+    created_alerts: list[Alert] = []
+    for ts, pt in valid_points:
+        exists = (
+            db.query(Location.id)
+            .filter(Location.device_id == device.id, Location.timestamp == ts)
+            .first()
+        )
+        if exists is not None:
+            skipped += 1
+            continue
+
+        src = (pt.source or "gps").strip().lower() or "gps"
+        prec = classify_precision(src, pt.accuracy_meters, pt.precision)
+        matched = find_matching_place(pt.latitude, pt.longitude, places) if prec != "ip" else None
+
+        enforce_device_location_retention(
+            db,
+            device,
+            pt.latitude,
+            pt.longitude,
+            source=src,
+            precision=prec,
+            accuracy_meters=pt.accuracy_meters,
+            place_name=matched.name if matched else None,
+            timestamp=ts,
+        )
+
+        if prec != "ip":
+            next_state, transitions = evaluate_geofences(device, pt.latitude, pt.longitude, ts)
+            device.geofence_state = dict(next_state)
+            if (now - ts).total_seconds() <= STALE_GEOFENCE_NOTIFICATION_SECONDS:
+                for tr in transitions:
+                    alert = Alert(
+                        family_id=device.family_id,
+                        device_id=device.id,
+                        category="geofence",
+                        severity=tr["severity"],
+                        summary=tr["summary"],
+                        details=tr["details"],
+                    )
+                    db.add(alert)
+                    created_alerts.append(alert)
+
+        accepted += 1
+
+    db.commit()
+    _schedule_alert_notifications(background_tasks, db, device, created_alerts)
+    return LocationBatchResponse(received=True, accepted=accepted, skipped=skipped)
 
 
 @router.get("/{device_id}/geofences", response_model=list[SavedPlace])
