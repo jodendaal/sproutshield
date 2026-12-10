@@ -40,13 +40,14 @@ def client(db_session):
     from app.api import deps
     from app.core.geoip import geoip_service
     from app.core.notifications import notification_service
-    from app.core.security import nonce_replay_cache, pair_rate_limiter
+    from app.core.security import auth_rate_limiter, nonce_replay_cache, pair_rate_limiter
     from app.services.geocoding import geocoding_service
 
     geoip_service.reset()
     geocoding_service.reset()
     nonce_replay_cache.reset()
     pair_rate_limiter.reset()
+    auth_rate_limiter.reset()
     notification_service.reset()
     SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=db_session.get_bind())
     notification_service.set_session_factory(SessionFactory)
@@ -65,5 +66,6 @@ def client(db_session):
     geocoding_service.reset()
     nonce_replay_cache.reset()
     pair_rate_limiter.reset()
+    auth_rate_limiter.reset()
     notification_service.reset()
     notification_service.set_session_factory(None)

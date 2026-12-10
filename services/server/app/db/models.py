@@ -28,6 +28,7 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     name = Column(String, nullable=False)
+    token_version = Column(Integer, default=1, nullable=False)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     memberships = relationship("FamilyMember", back_populates="user", cascade="all, delete-orphan")

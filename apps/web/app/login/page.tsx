@@ -18,8 +18,8 @@ export default function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const data = await api.login(email, password);
-      localStorage.setItem("sproutshield_token", data.access_token);
+      await api.login(email, password);
+      localStorage.removeItem("sproutshield_token");
       router.push("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed");

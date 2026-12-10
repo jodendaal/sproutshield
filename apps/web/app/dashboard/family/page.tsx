@@ -43,20 +43,13 @@ export default function FamilyPage() {
   }
 
   useEffect(() => {
-    try {
-      const token = localStorage.getItem("sproutshield_token");
-      if (token && token.includes(".")) {
-        const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        if (typeof payload?.sub === "string") {
-          setCurrentUserId(payload.sub);
-        }
-      }
-    } catch {
-      /* ignore malformed token */
-    }
     async function load() {
       try {
-        const families: Family[] = await api.listFamilies();
+        const [me, families]: [{ id: string }, Family[]] = await Promise.all([
+          api.me(),
+          api.listFamilies(),
+        ]);
+        setCurrentUserId(me.id);
         if (families.length > 0) {
           localStorage.setItem("sproutshield_family_id", families[0].id);
           await refreshFamilyAndProfiles(families[0].id);

@@ -6,6 +6,9 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.sproutshield.child.BuildConfig
 import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 /**
  * Encrypted key-value storage for device credentials.
@@ -104,21 +107,20 @@ class SecureStorage(context: Context) {
         set(value) = prefs.edit().putString("alert_feedback", AlertFeedback.gson.toJson(value)).apply()
 
     fun setParentPin(pin: String) {
-        prefs.edit().putString(KEY_PARENT_PIN_HASH, hashPin(pin)).apply()
+        prefs.edit().putString(KEY_PARENT_PIN_HASH, ParentPinHasher.hash(pin)).apply()
     }
 
     fun verifyParentPin(pin: String): Boolean {
-        val stored = prefs.getString(KEY_PARENT_PIN_HASH, null) ?: return true
-        return stored == hashPin(pin)
+        val stored = prefs.getString(KEY_PARENT_PIN_HASH, null)
+        val (matched, needsUpgrade) = ParentPinHasher.verify(pin, stored)
+        if (matched && needsUpgrade) {
+            setParentPin(pin)
+        }
+        return matched
     }
 
     fun clearParentPin() {
         prefs.edit().remove(KEY_PARENT_PIN_HASH).apply()
-    }
-
-    private fun hashPin(pin: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("sproutshield-pin:$pin".toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
     }
 
     /** Store the result of a successful /devices/pair call synchronously. */
@@ -176,5 +178,76 @@ class SecureStorage(context: Context) {
                 instance ?: SecureStorage(context.applicationContext).also { instance = it }
             }
         }
+    }
+}
+
+internal object ParentPinHasher {
+    private const val PBKDF2_PREFIX = "pbkdf2$"
+    private const val PBKDF2_ITERATIONS = 120_000
+    private const val MIN_ITERATIONS = 10_000
+    private const val SALT_BYTES = 16
+    private const val KEY_LENGTH_BITS = 256
+    private const val ALGORITHM = "PBKDF2WithHmacSHA256"
+
+    private val rng = SecureRandom()
+
+    fun hash(pin: String): String {
+        val salt = ByteArray(SALT_BYTES)
+        rng.nextBytes(salt)
+        val derived = derive(pin, salt, PBKDF2_ITERATIONS)
+        return listOf("pbkdf2", PBKDF2_ITERATIONS.toString(), salt.toHex(), derived.toHex())
+            .joinToString("$")
+    }
+
+    /**
+     * Verifies [pin] against [stored].
+     * Returns `(matched, needsUpgrade)`. Fails closed (`false to false`) when [stored] is null/empty.
+     */
+    fun verify(pin: String, stored: String?): Pair<Boolean, Boolean> {
+        if (stored.isNullOrEmpty()) return false to false
+
+        if (stored.startsWith(PBKDF2_PREFIX)) {
+            val parts = stored.split("$")
+            if (parts.size != 4) return false to false
+            val iterations = parts[1].toIntOrNull() ?: return false to false
+            if (iterations < MIN_ITERATIONS) return false to false
+            val salt = hexToBytes(parts[2]) ?: return false to false
+            val expected = hexToBytes(parts[3]) ?: return false to false
+            val computed = derive(pin, salt, iterations)
+            return MessageDigest.isEqual(computed, expected) to false
+        }
+
+        // Legacy static-salt SHA-256 format — verify constant-time and signal transparent upgrade
+        val expectedLegacy = hexToBytes(stored) ?: return false to false
+        val computedLegacy = MessageDigest.getInstance("SHA-256")
+            .digest("sproutshield-pin:$pin".toByteArray())
+        return if (MessageDigest.isEqual(computedLegacy, expectedLegacy)) {
+            true to true
+        } else {
+            false to false
+        }
+    }
+
+    private fun derive(pin: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, KEY_LENGTH_BITS)
+        return try {
+            SecretKeyFactory.getInstance(ALGORITHM).generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private fun hexToBytes(hex: String): ByteArray? {
+        if (hex.isEmpty() || hex.length % 2 != 0) return null
+        val out = ByteArray(hex.length / 2)
+        for (i in out.indices) {
+            val hi = Character.digit(hex[i * 2], 16)
+            val lo = Character.digit(hex[i * 2 + 1], 16)
+            if (hi == -1 || lo == -1) return null
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return out
     }
 }

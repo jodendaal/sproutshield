@@ -1,9 +1,11 @@
 import base64
 import hashlib
+import math
 import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -143,8 +145,137 @@ class _PairRateLimiter:
             self._attempts.clear()
 
 
+class AuthRateLimiter:
+    """Thread-safe sliding-window rate limiter and temporary lockout for auth endpoints."""
+
+    def __init__(self, clock: Callable[[], float] | None = None, max_keys: int = 10_000) -> None:
+        self._clock = clock or time.monotonic
+        self._max_keys = max_keys
+        self._lock = threading.Lock()
+        self._login_ip_attempts: dict[str, list[float]] = {}
+        self._login_email_failures: dict[str, list[float]] = {}
+        self._login_email_lockouts: dict[str, float] = {}
+        self._register_ip_attempts: dict[str, list[float]] = {}
+        self._register_email_attempts: dict[str, list[float]] = {}
+
+    @staticmethod
+    def _normalize_email(email: str) -> str:
+        return email.strip().lower()
+
+    @staticmethod
+    def _prune_window(
+        store: dict[str, list[float]],
+        key: str,
+        now: float,
+        window_seconds: int,
+    ) -> list[float]:
+        cutoff = now - window_seconds
+        history = [ts for ts in store.get(key, []) if ts > cutoff]
+        if history:
+            store[key] = history
+        else:
+            store.pop(key, None)
+        return history
+
+    def _evict_oldest_history(self, store: dict[str, list[float]], key: str) -> None:
+        if key not in store and len(store) >= self._max_keys:
+            oldest_key = min(store, key=lambda k: store[k][-1] if store[k] else 0.0)
+            del store[oldest_key]
+
+    def _evict_oldest_lockout(self, key: str, now: float) -> None:
+        if key in self._login_email_lockouts or len(self._login_email_lockouts) < self._max_keys:
+            return
+        expired = [k for k, until in self._login_email_lockouts.items() if until <= now]
+        for k in expired:
+            del self._login_email_lockouts[k]
+        if len(self._login_email_lockouts) >= self._max_keys:
+            oldest_key = min(self._login_email_lockouts, key=self._login_email_lockouts.__getitem__)
+            del self._login_email_lockouts[oldest_key]
+
+    def check_login_allowed(self, client_ip: str, email: str) -> int | None:
+        now = self._clock()
+        norm_email = self._normalize_email(email)
+        with self._lock:
+            locked_until = self._login_email_lockouts.get(norm_email)
+            if locked_until is not None:
+                if locked_until > now:
+                    return max(1, math.ceil(locked_until - now))
+                del self._login_email_lockouts[norm_email]
+
+            ip_window = settings.auth_login_ip_window_seconds
+            history = self._prune_window(self._login_ip_attempts, client_ip, now, ip_window)
+            if len(history) >= settings.auth_login_ip_max_attempts:
+                return max(1, math.ceil(history[0] + ip_window - now))
+
+            self._evict_oldest_history(self._login_ip_attempts, client_ip)
+            history.append(now)
+            self._login_ip_attempts[client_ip] = history
+            return None
+
+    def record_login_failure(self, email: str) -> int | None:
+        now = self._clock()
+        norm_email = self._normalize_email(email)
+        with self._lock:
+            failures = self._prune_window(
+                self._login_email_failures,
+                norm_email,
+                now,
+                settings.auth_login_email_window_seconds,
+            )
+            self._evict_oldest_history(self._login_email_failures, norm_email)
+            failures.append(now)
+            if len(failures) >= settings.auth_login_email_max_failures:
+                lockout_seconds = settings.auth_login_lockout_seconds
+                self._evict_oldest_lockout(norm_email, now)
+                self._login_email_lockouts[norm_email] = now + lockout_seconds
+                self._login_email_failures.pop(norm_email, None)
+                return lockout_seconds
+            self._login_email_failures[norm_email] = failures
+            return None
+
+    def record_login_success(self, email: str) -> None:
+        norm_email = self._normalize_email(email)
+        with self._lock:
+            self._login_email_failures.pop(norm_email, None)
+            self._login_email_lockouts.pop(norm_email, None)
+
+    def check_register_allowed(self, client_ip: str, email: str) -> int | None:
+        now = self._clock()
+        norm_email = self._normalize_email(email)
+        with self._lock:
+            ip_window = settings.auth_register_ip_window_seconds
+            email_window = settings.auth_register_email_window_seconds
+            ip_history = self._prune_window(self._register_ip_attempts, client_ip, now, ip_window)
+            email_history = self._prune_window(self._register_email_attempts, norm_email, now, email_window)
+
+            retry_afters: list[int] = []
+            if len(ip_history) >= settings.auth_register_ip_max_attempts:
+                retry_afters.append(max(1, math.ceil(ip_history[0] + ip_window - now)))
+            if len(email_history) >= settings.auth_register_email_max_attempts:
+                retry_afters.append(max(1, math.ceil(email_history[0] + email_window - now)))
+            if retry_afters:
+                return max(retry_afters)
+
+            self._evict_oldest_history(self._register_ip_attempts, client_ip)
+            self._evict_oldest_history(self._register_email_attempts, norm_email)
+            ip_history.append(now)
+            email_history.append(now)
+            self._register_ip_attempts[client_ip] = ip_history
+            self._register_email_attempts[norm_email] = email_history
+            return None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._login_ip_attempts.clear()
+            self._login_email_failures.clear()
+            self._login_email_lockouts.clear()
+            self._register_ip_attempts.clear()
+            self._register_email_attempts.clear()
+
+
 nonce_replay_cache = _NonceReplayCache()
 pair_rate_limiter = _PairRateLimiter()
+auth_rate_limiter = AuthRateLimiter()
 
 
 def verify_device_proof(

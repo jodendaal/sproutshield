@@ -151,6 +151,7 @@ def test_get_device_usage_daily_parent_requires_parent_auth(client):
     _pair_device(client, other_headers, other_family, "Other PC", platform="windows")
 
     # No auth
+    client.cookies.clear()
     assert client.get(f"/api/v1/devices/{device_id}/usage/daily/parent").status_code == 401
 
     # Wrong family parent

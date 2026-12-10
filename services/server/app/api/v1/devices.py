@@ -471,7 +471,7 @@ def generate_pairing_code(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
     code = _generate_pairing_code()
-    expires_at = utc_now() + timedelta(hours=24)
+    expires_at = utc_now() + timedelta(minutes=settings.pairing_code_ttl_minutes)
 
     child_user_id = payload.child_user_id or None
     if child_user_id is not None and child_user_id not in member_ids:
@@ -663,7 +663,7 @@ def revoke_device(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
 
     code = _generate_pairing_code()
-    expires_at = utc_now() + timedelta(hours=24)
+    expires_at = utc_now() + timedelta(minutes=settings.pairing_code_ttl_minutes)
 
     device.revoked_at = utc_now()
     device.token_version = (device.token_version or 1) + 1

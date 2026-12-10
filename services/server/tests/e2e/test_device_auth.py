@@ -133,3 +133,48 @@ def test_pair_endpoint_rate_limited(client):
         json={"pairing_code": "ZZZZZZZZ", "device_name": "Probe", "public_key": key.public_key_b64},
     )
     assert blocked.status_code == 429
+
+
+def test_pairing_code_and_revoke_use_short_ttl(client):
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.config import settings
+
+    headers, family_id = _parent_auth(client, email="ttl@example.com")
+
+    before = datetime.now(UTC).replace(tzinfo=None)
+    code_res = client.post(
+        "/api/v1/devices/pairing-code",
+        json={"family_id": family_id, "name": "Phone", "platform": "android"},
+        headers=headers,
+    )
+    assert code_res.status_code == 201
+    expires_at = datetime.fromisoformat(code_res.json()["expires_at"])
+    expected_delta = timedelta(minutes=settings.pairing_code_ttl_minutes)
+    assert (
+        before + expected_delta - timedelta(seconds=10)
+        <= expires_at
+        <= before + expected_delta + timedelta(seconds=10)
+    )
+
+    key = TestDeviceKey()
+    pair_res = client.post(
+        "/api/v1/devices/pair",
+        json={
+            "pairing_code": code_res.json()["pairing_code"],
+            "device_name": "Phone",
+            "public_key": key.public_key_b64,
+        },
+    )
+    assert pair_res.status_code == 200
+    device_id = pair_res.json()["device_id"]
+
+    rev_before = datetime.now(UTC).replace(tzinfo=None)
+    rev_res = client.post(f"/api/v1/devices/{device_id}/revoke", headers=headers)
+    assert rev_res.status_code == 200
+    rev_expires = datetime.fromisoformat(rev_res.json()["expires_at"])
+    assert (
+        rev_before + expected_delta - timedelta(seconds=10)
+        <= rev_expires
+        <= rev_before + expected_delta + timedelta(seconds=10)
+    )

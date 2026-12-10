@@ -20,8 +20,8 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await api.register({ name, email, password });
-      const data = await api.login(email, password);
-      localStorage.setItem("sproutshield_token", data.access_token);
+      await api.login(email, password);
+      localStorage.removeItem("sproutshield_token");
       router.push("/dashboard");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed");
