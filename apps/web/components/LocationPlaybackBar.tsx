@@ -1,6 +1,6 @@
 "use client";
 
-import { FastForward, Pause, Play, RotateCcw } from "lucide-react";
+import { FastForward, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
 
 export interface PlaybackMarkerTick {
   timestampMs: number;
@@ -27,6 +27,10 @@ interface LocationPlaybackBarProps {
   onSeek: (ts: number) => void;
   onSpeedChange: (speed: number) => void;
   onReset: () => void;
+  onStepPrev?: () => void;
+  onStepNext?: () => void;
+  canStepPrev?: boolean;
+  canStepNext?: boolean;
 }
 
 const SPEEDS = [1, 2, 5, 10];
@@ -57,6 +61,10 @@ export default function LocationPlaybackBar({
   onSeek,
   onSpeedChange,
   onReset,
+  onStepPrev,
+  onStepNext,
+  canStepPrev = false,
+  canStepNext = false,
 }: LocationPlaybackBarProps) {
   const span = Math.max(1, maxTs - minTs);
   const spansMultipleDays = span > 24 * 60 * 60 * 1000;
@@ -88,6 +96,26 @@ export default function LocationPlaybackBar({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+        {onStepPrev && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={onStepPrev}
+            disabled={!canStepPrev}
+            title="Previous location"
+            aria-label="Previous location"
+            style={{
+              padding: "0.35rem 0.45rem",
+              fontSize: "0.76rem",
+              borderRadius: "0.55rem",
+              opacity: canStepPrev ? 1 : 0.45,
+              cursor: canStepPrev ? "pointer" : "not-allowed",
+            }}
+          >
+            <SkipBack size={13} />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onPlayPause}
@@ -104,6 +132,26 @@ export default function LocationPlaybackBar({
           {isPlaying ? <Pause size={14} /> : <Play size={14} />}
           {isPlaying ? "Pause" : "Play"}
         </button>
+
+        {onStepNext && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={onStepNext}
+            disabled={!canStepNext}
+            title="Next location"
+            aria-label="Next location"
+            style={{
+              padding: "0.35rem 0.45rem",
+              fontSize: "0.76rem",
+              borderRadius: "0.55rem",
+              opacity: canStepNext ? 1 : 0.45,
+              cursor: canStepNext ? "pointer" : "not-allowed",
+            }}
+          >
+            <SkipForward size={13} />
+          </button>
+        )}
 
         <button
           type="button"

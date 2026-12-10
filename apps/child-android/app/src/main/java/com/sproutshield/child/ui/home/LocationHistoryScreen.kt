@@ -149,6 +149,7 @@ fun LocationHistorySection(
     var isPlaying by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableIntStateOf(1) }
     var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
+    val mapCameraState = remember { OsmMapCameraState() }
 
     val activeFilterCount = (if (selectedDeviceId != null) 1 else 0) +
         (if (precisionOption != HistoryPrecisionOption.PRECISE) 1 else 0)
@@ -213,6 +214,13 @@ fun LocationHistorySection(
             }
         }
         if (minTs == Long.MAX_VALUE || maxTs <= minTs) null else minTs to maxTs
+    }
+
+    val stepTimestamps = remember(devices) {
+        devices.flatMap { it.points }
+            .mapNotNull { parseInstantMs(it.timestamp) }
+            .distinct()
+            .sorted()
     }
 
     LaunchedEffect(isPlaying, playbackBounds, playbackSpeed) {
@@ -385,6 +393,7 @@ fun LocationHistorySection(
                             selectedStopId = selectedStop?.id,
                             playbackTsMs = playbackTsMs,
                             focusPoint = mapFocusPoint,
+                            cameraState = mapCameraState,
                             onStopTapped = { stop ->
                                 selectedStop = stop
                                 isPlaying = false
@@ -445,6 +454,8 @@ fun LocationHistorySection(
         // Playback Bar
         playbackBounds?.let { (minTs, maxTs) ->
             val currentTs = (playbackTsMs ?: minTs).coerceIn(minTs, maxTs)
+            val prevTs = stepTimestamps.lastOrNull { it < currentTs }
+            val nextTs = stepTimestamps.firstOrNull { it > currentTs }
             SproutSectionCard(
                 contentPadding = PaddingValues(12.dp),
                 modifier = Modifier.padding(bottom = 12.dp)
@@ -452,19 +463,48 @@ fun LocationHistorySection(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    OutlinedButton(
+                        onClick = {
+                            prevTs?.let {
+                                isPlaying = false
+                                mapFocusPoint = null
+                                playbackTsMs = it
+                            }
+                        },
+                        enabled = prevTs != null,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("‹", fontWeight = FontWeight.Bold)
+                    }
                     FilledTonalButton(
                         onClick = {
+                            mapFocusPoint = null
                             if (!isPlaying && (playbackTsMs == null || playbackTsMs!! >= maxTs)) {
                                 playbackTsMs = minTs
                             }
                             isPlaying = !isPlaying
                         },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
                     ) {
                         Text(if (isPlaying) "Pause" else "Play")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            nextTs?.let {
+                                isPlaying = false
+                                mapFocusPoint = null
+                                playbackTsMs = it
+                            }
+                        },
+                        enabled = nextTs != null,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("›", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = {
@@ -491,6 +531,7 @@ fun LocationHistorySection(
                     value = ((currentTs - minTs).toFloat() / (maxTs - minTs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f),
                     onValueChange = { frac ->
                         isPlaying = false
+                        mapFocusPoint = null
                         playbackTsMs = minTs + ((maxTs - minTs) * frac).toLong()
                     }
                 )
@@ -749,6 +790,12 @@ private fun createCirclePinDrawable(
     return BitmapDrawable(context.resources, bitmap)
 }
 
+private class OsmMapCameraState {
+    var lastFittedDevices: List<DeviceLocationHistoryDto>? = null
+    var lastFocusPoint: GeoPoint? = null
+    var lastPannedPlaybackTs: Long? = null
+}
+
 private fun renderOsmHistoryMap(
     context: Context,
     mapView: MapView,
@@ -758,6 +805,7 @@ private fun renderOsmHistoryMap(
     selectedStopId: String?,
     playbackTsMs: Long?,
     focusPoint: GeoPoint?,
+    cameraState: OsmMapCameraState,
     onStopTapped: (LocationHistoryStopDto) -> Unit
 ) {
     mapView.overlays.clear()
@@ -777,6 +825,9 @@ private fun renderOsmHistoryMap(
     }
 
     val heatPoints = mutableListOf<GeoPoint>()
+
+    var exactPlaybackPoint: GeoPoint? = null
+    var fallbackPlaybackPoint: GeoPoint? = null
 
     devices.forEachIndexed { idx, dev ->
         val color = if (idx % 2 == 0) AndroidColor.rgb(15, 118, 110) else AndroidColor.rgb(79, 70, 229)
@@ -829,6 +880,12 @@ private fun renderOsmHistoryMap(
 
         if (playbackTsMs != null && pts.isNotEmpty()) {
             interpolateAndroidPoint(pts, playbackTsMs)?.let { gp ->
+                if (exactPlaybackPoint == null && pts.any { parseInstantMs(it.timestamp) == playbackTsMs }) {
+                    exactPlaybackPoint = gp
+                }
+                if (fallbackPlaybackPoint == null) {
+                    fallbackPlaybackPoint = gp
+                }
                 val pbMarker = Marker(mapView).apply {
                     position = gp
                     icon = createCirclePinDrawable(context, "●", AndroidColor.rgb(225, 29, 72), 22)
@@ -844,12 +901,28 @@ private fun renderOsmHistoryMap(
         mapView.overlays.add(OsmHeatmapOverlay(heatPoints))
     }
 
-    if (focusPoint != null) {
-        mapView.controller.animateTo(focusPoint)
-    } else if (allPoints.isNotEmpty()) {
+    if (devices !== cameraState.lastFittedDevices && allPoints.isNotEmpty()) {
+        cameraState.lastFittedDevices = devices
         val box = BoundingBox.fromGeoPoints(allPoints)
         mapView.post {
             runCatching { mapView.zoomToBoundingBox(box, false, 64) }
+        }
+    }
+
+    if (focusPoint != null && focusPoint != cameraState.lastFocusPoint) {
+        cameraState.lastFocusPoint = focusPoint
+        mapView.controller.animateTo(focusPoint)
+    } else if (focusPoint == null) {
+        cameraState.lastFocusPoint = null
+    }
+
+    if (playbackTsMs == null) {
+        cameraState.lastPannedPlaybackTs = null
+    } else if (playbackTsMs != cameraState.lastPannedPlaybackTs) {
+        val targetPlaybackPoint = exactPlaybackPoint ?: fallbackPlaybackPoint
+        if (targetPlaybackPoint != null) {
+            cameraState.lastPannedPlaybackTs = playbackTsMs
+            mapView.controller.animateTo(targetPlaybackPoint)
         }
     }
     mapView.invalidate()

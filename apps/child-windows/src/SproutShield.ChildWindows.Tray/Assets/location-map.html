@@ -88,12 +88,20 @@
         return null;
       }
 
-      function renderPlayback(ts) {
+      function renderPlayback(ts, shouldPan = false) {
         playbackLayer.clearLayers();
         if (!lastState || ts == null) return;
+        let exactTargetPos = null;
+        let fallbackTargetPos = null;
         (lastState.devices || []).forEach((dev, idx) => {
           const pos = interpolateAt(dev, ts);
           if (!pos) return;
+          if (!exactTargetPos && (dev.points || []).some(p => Date.parse(p.timestamp) === ts)) {
+            exactTargetPos = pos;
+          }
+          if (!fallbackTargetPos) {
+            fallbackTargetPos = pos;
+          }
           const color = COLORS[idx % COLORS.length];
           L.circleMarker(pos, {
             radius: 8,
@@ -103,6 +111,12 @@
             fillOpacity: 1
           }).addTo(playbackLayer).bindTooltip(dev.device_name, { permanent: false });
         });
+        if (shouldPan) {
+          const targetPos = exactTargetPos || fallbackTargetPos;
+          if (targetPos) {
+            map.panTo(targetPos, { animate: true, duration: 0.25 });
+          }
+        }
       }
 
       function renderState(state) {
@@ -200,7 +214,7 @@
         window.chrome.webview.addEventListener('message', (event) => {
           const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
           if (msg.type === 'render') renderState(msg.payload);
-          else if (msg.type === 'playback') renderPlayback(msg.playbackTs);
+          else if (msg.type === 'playback') renderPlayback(msg.playbackTs, true);
           else if (msg.type === 'focus') map.setView([msg.latitude, msg.longitude], 16, { animate: true });
         });
       }

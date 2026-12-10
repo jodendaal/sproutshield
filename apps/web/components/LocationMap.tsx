@@ -342,6 +342,7 @@ export default function LocationMap({
   const lastModeRef = useRef<"live" | "history">(mode);
   const lastBoundsRef = useRef<[number, number][]>([]);
   const expandedClusterKeyRef = useRef<string | null>(null);
+  const lastPannedPlaybackTsRef = useRef<number | null>(null);
 
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
@@ -778,6 +779,59 @@ export default function LocationMap({
     playbackTimestampMs,
     deviceColorMap,
   ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (mode !== "history" || playbackTimestampMs == null) {
+      lastPannedPlaybackTsRef.current = null;
+      return;
+    }
+
+    if (lastPannedPlaybackTsRef.current === playbackTimestampMs) {
+      return;
+    }
+
+    let target: { latitude: number; longitude: number } | null = null;
+
+    if (selectedDeviceId) {
+      const selectedDev = historyDevices.find((d) => d.device_id === selectedDeviceId);
+      if (selectedDev) {
+        const interp = interpolateDeviceAtTime(selectedDev, playbackTimestampMs);
+        if (interp) target = interp;
+      }
+    }
+
+    if (!target) {
+      const exactDev = historyDevices.find((d) =>
+        d.points.some((p) => Date.parse(p.timestamp) === playbackTimestampMs)
+      );
+      if (exactDev) {
+        const interp = interpolateDeviceAtTime(exactDev, playbackTimestampMs);
+        if (interp) target = interp;
+      }
+    }
+
+    if (!target) {
+      let fallback: { latitude: number; longitude: number } | null = null;
+      for (const dev of historyDevices) {
+        const interp = interpolateDeviceAtTime(dev, playbackTimestampMs);
+        if (!interp) continue;
+        if (!interp.dimmed) {
+          target = interp;
+          break;
+        }
+        if (!fallback) fallback = interp;
+      }
+      if (!target) target = fallback;
+    }
+
+    if (target) {
+      lastPannedPlaybackTsRef.current = playbackTimestampMs;
+      map.panTo([target.latitude, target.longitude], { animate: true, duration: 0.25 });
+    }
+  }, [mode, playbackTimestampMs, historyDevices, selectedDeviceId]);
 
   useEffect(() => {
     const draftLayer = draftLayerRef.current;

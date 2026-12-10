@@ -311,10 +311,13 @@ export default function LocationPage() {
   const playbackBounds = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
+    const timestampSet = new Set<number>();
     const ticks: { timestampMs: number; label: string; isCheckIn?: boolean }[] = [];
     for (const d of historyDevices) {
       for (const p of d.points) {
         const ts = Date.parse(p.timestamp);
+        if (!Number.isFinite(ts)) continue;
+        timestampSet.add(ts);
         if (ts < min) min = ts;
         if (ts > max) max = ts;
       }
@@ -329,7 +332,8 @@ export default function LocationPage() {
     if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
       return null;
     }
-    return { minTs: min, maxTs: max, ticks };
+    const stepTimestamps = Array.from(timestampSet).sort((a, b) => a - b);
+    return { minTs: min, maxTs: max, ticks, stepTimestamps };
   }, [historyDevices]);
 
   useEffect(() => {
@@ -1100,32 +1104,59 @@ export default function LocationPage() {
               </button>
             </div>
 
-            {pageMode === "history" && playbackBounds && (
-              <LocationPlaybackBar
-                minTs={playbackBounds.minTs}
-                maxTs={playbackBounds.maxTs}
-                currentTs={playbackTs ?? playbackBounds.minTs}
-                isPlaying={isPlaying}
-                speed={playbackSpeed}
-                ticks={playbackBounds.ticks}
-                activeLabels={activePlaybackLabels}
-                onPlayPause={() => {
-                  if (!isPlaying && (playbackTs == null || playbackTs >= playbackBounds.maxTs)) {
-                    setPlaybackTs(playbackBounds.minTs);
-                  }
-                  setIsPlaying((p) => !p);
-                }}
-                onSeek={(ts) => {
-                  setIsPlaying(false);
-                  setPlaybackTs(ts);
-                }}
-                onSpeedChange={setPlaybackSpeed}
-                onReset={() => {
-                  setIsPlaying(false);
-                  setPlaybackTs(null);
-                }}
-              />
-            )}
+            {pageMode === "history" && playbackBounds && (() => {
+              const currentTs = playbackTs ?? playbackBounds.minTs;
+              let prevStepTs: number | null = null;
+              let nextStepTs: number | null = null;
+              for (const ts of playbackBounds.stepTimestamps) {
+                if (ts < currentTs) {
+                  prevStepTs = ts;
+                } else if (ts > currentTs) {
+                  nextStepTs = ts;
+                  break;
+                }
+              }
+              return (
+                <LocationPlaybackBar
+                  minTs={playbackBounds.minTs}
+                  maxTs={playbackBounds.maxTs}
+                  currentTs={currentTs}
+                  isPlaying={isPlaying}
+                  speed={playbackSpeed}
+                  ticks={playbackBounds.ticks}
+                  activeLabels={activePlaybackLabels}
+                  canStepPrev={prevStepTs !== null}
+                  canStepNext={nextStepTs !== null}
+                  onStepPrev={() => {
+                    if (prevStepTs !== null) {
+                      setIsPlaying(false);
+                      setPlaybackTs(prevStepTs);
+                    }
+                  }}
+                  onStepNext={() => {
+                    if (nextStepTs !== null) {
+                      setIsPlaying(false);
+                      setPlaybackTs(nextStepTs);
+                    }
+                  }}
+                  onPlayPause={() => {
+                    if (!isPlaying && (playbackTs == null || playbackTs >= playbackBounds.maxTs)) {
+                      setPlaybackTs(playbackBounds.minTs);
+                    }
+                    setIsPlaying((p) => !p);
+                  }}
+                  onSeek={(ts) => {
+                    setIsPlaying(false);
+                    setPlaybackTs(ts);
+                  }}
+                  onSpeedChange={setPlaybackSpeed}
+                  onReset={() => {
+                    setIsPlaying(false);
+                    setPlaybackTs(null);
+                  }}
+                />
+              );
+            })()}
 
             {pageMode === "live" && editorMode !== "closed" && (
               <div

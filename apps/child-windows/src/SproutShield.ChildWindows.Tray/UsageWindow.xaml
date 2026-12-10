@@ -558,28 +558,39 @@
                             <Grid Margin="0,0,0,4">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="13,6" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                </Button>
-                                <Button x:Name="LocSpeedBtn" Grid.Column="1" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-                                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                </Button>
-                                <TextBlock x:Name="LocPlaybackTimeText" Grid.Column="2" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="LocPrevStepBtn" Style="{StaticResource StepIconButtonStyle}" ToolTip="Previous location" Click="LocPrevStepBtn_Click" Margin="0,0,6,0">
+                                        <Path Data="M9.5,3 L4.5,8 L9.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="14" Height="16" Stretch="None" />
+                                    </Button>
+                                    <Button x:Name="LocPlayPauseBtn" Content="▶ Play" Background="#DCFCE7" Foreground="#14532D" FontWeight="SemiBold" BorderThickness="0" Padding="13,6" Cursor="Hand" Click="LocPlayPauseBtn_Click" Margin="0,0,6,0">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <Button x:Name="LocNextStepBtn" Style="{StaticResource StepIconButtonStyle}" ToolTip="Next location" Click="LocNextStepBtn_Click" Margin="0,0,6,0">
+                                        <Path Data="M6.5,3 L11.5,8 L6.5,13" Stroke="#334155" StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="14" Height="16" Stretch="None" />
+                                    </Button>
+                                    <Button x:Name="LocSpeedBtn" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock x:Name="LocPlaybackTimeText" Grid.Column="1" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" VerticalAlignment="Center" HorizontalAlignment="Right" />
                             </Grid>
                             <Slider x:Name="LocPlaybackSlider" Minimum="0" Maximum="1000" ValueChanged="LocPlaybackSlider_ValueChanged" />
                         </StackPanel>

@@ -98,6 +98,8 @@ public partial class UsageWindow : Window
     private long _playbackCurrentMs;
     private int _playbackSpeed = 1;
     private bool _isPlaying;
+    private List<long> _playbackStepTimes = new();
+    private bool _suppressPlaybackSliderChange;
     private readonly DispatcherTimer _playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
     public UsageWindow(ISproutShieldApiClient apiClient, ICredentialStore credentialStore)
@@ -518,17 +520,17 @@ public partial class UsageWindow : Window
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
 
-            if (allTimes.Count >= 2 && allTimes.Max() > allTimes.Min())
+            _playbackStepTimes = allTimes.Distinct().OrderBy(t => t).ToList();
+            if (_playbackStepTimes.Count >= 2 && _playbackStepTimes[^1] > _playbackStepTimes[0])
             {
-                _playbackMinMs = allTimes.Min();
-                _playbackMaxMs = allTimes.Max();
-                _playbackCurrentMs = _playbackMinMs;
-                LocPlaybackSlider.Value = 0;
-                LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
+                _playbackMinMs = _playbackStepTimes[0];
+                _playbackMaxMs = _playbackStepTimes[^1];
+                SetPlaybackTime(_playbackMinMs, updateSlider: true, notifyMap: false);
                 LocPlaybackCard.Visibility = Visibility.Visible;
             }
             else
             {
+                _playbackStepTimes.Clear();
                 LocPlaybackCard.Visibility = Visibility.Collapsed;
             }
 
@@ -586,11 +588,94 @@ public partial class UsageWindow : Window
     private async void LocFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_suppressLocFilterChange && _isLocationTab) await RefreshLocationHistoryAsync(); }
     private void LocViewMode_Changed(object sender, SelectionChangedEventArgs e) { if (_isLocationTab && _lastLocationHistory is not null) PostMapRender(_lastLocationHistory); }
 
+    private void UpdatePlaybackStepButtons()
+    {
+        LocPrevStepBtn.IsEnabled = _playbackStepTimes.Any(t => t < _playbackCurrentMs);
+        LocNextStepBtn.IsEnabled = _playbackStepTimes.Any(t => t > _playbackCurrentMs);
+    }
+
+    private void SetPlaybackTime(long tsMs, bool updateSlider = true, bool notifyMap = true)
+    {
+        if (_playbackMaxMs <= _playbackMinMs) return;
+        _playbackCurrentMs = Math.Clamp(tsMs, _playbackMinMs, _playbackMaxMs);
+        LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
+        UpdatePlaybackStepButtons();
+
+        if (updateSlider)
+        {
+            var frac = (double)(_playbackCurrentMs - _playbackMinMs) / (_playbackMaxMs - _playbackMinMs);
+            _suppressPlaybackSliderChange = true;
+            try
+            {
+                LocPlaybackSlider.Value = Math.Clamp(frac * 1000.0, 0.0, 1000.0);
+            }
+            finally
+            {
+                _suppressPlaybackSliderChange = false;
+            }
+        }
+
+        if (notifyMap)
+        {
+            PostMapPlayback(_playbackCurrentMs);
+        }
+    }
+
+    private void LocPrevStepBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playbackMaxMs <= _playbackMinMs) return;
+        var hasPrev = false;
+        long prevTs = 0;
+        for (var i = _playbackStepTimes.Count - 1; i >= 0; i--)
+        {
+            if (_playbackStepTimes[i] < _playbackCurrentMs)
+            {
+                prevTs = _playbackStepTimes[i];
+                hasPrev = true;
+                break;
+            }
+        }
+        if (!hasPrev) return;
+
+        if (_isPlaying)
+        {
+            _isPlaying = false;
+            _playbackTimer.Stop();
+            LocPlayPauseBtn.Content = "▶ Play";
+        }
+        SetPlaybackTime(prevTs);
+    }
+
+    private void LocNextStepBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playbackMaxMs <= _playbackMinMs) return;
+        var hasNext = false;
+        long nextTs = 0;
+        for (var i = 0; i < _playbackStepTimes.Count; i++)
+        {
+            if (_playbackStepTimes[i] > _playbackCurrentMs)
+            {
+                nextTs = _playbackStepTimes[i];
+                hasNext = true;
+                break;
+            }
+        }
+        if (!hasNext) return;
+
+        if (_isPlaying)
+        {
+            _isPlaying = false;
+            _playbackTimer.Stop();
+            LocPlayPauseBtn.Content = "▶ Play";
+        }
+        SetPlaybackTime(nextTs);
+    }
+
     private void LocPlayPauseBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_playbackMaxMs <= _playbackMinMs) return;
         if (!_isPlaying && _playbackCurrentMs >= _playbackMaxMs)
-            _playbackCurrentMs = _playbackMinMs;
+            SetPlaybackTime(_playbackMinMs);
         _isPlaying = !_isPlaying;
         LocPlayPauseBtn.Content = _isPlaying ? "⏸ Pause" : "▶ Play";
         if (_isPlaying) _playbackTimer.Start();
@@ -605,11 +690,10 @@ public partial class UsageWindow : Window
 
     private void LocPlaybackSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_playbackMaxMs <= _playbackMinMs) return;
+        if (_suppressPlaybackSliderChange || _playbackMaxMs <= _playbackMinMs) return;
         var frac = Math.Clamp(e.NewValue / 1000.0, 0.0, 1.0);
-        _playbackCurrentMs = _playbackMinMs + (long)((_playbackMaxMs - _playbackMinMs) * frac);
-        LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
-        PostMapPlayback(_playbackCurrentMs);
+        var tsMs = _playbackMinMs + (long)((_playbackMaxMs - _playbackMinMs) * frac);
+        SetPlaybackTime(tsMs, updateSlider: false, notifyMap: true);
     }
 
     private void PlaybackTimer_Tick(object? sender, EventArgs e)
@@ -620,17 +704,15 @@ public partial class UsageWindow : Window
         var next = _playbackCurrentMs + step;
         if (next >= _playbackMaxMs)
         {
-            _playbackCurrentMs = _playbackMaxMs;
             _isPlaying = false;
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
+            SetPlaybackTime(_playbackMaxMs);
         }
         else
         {
-            _playbackCurrentMs = next;
+            SetPlaybackTime(next);
         }
-        var frac = (double)(_playbackCurrentMs - _playbackMinMs) / span;
-        LocPlaybackSlider.Value = Math.Clamp(frac * 1000.0, 0.0, 1000.0);
     }
 
     private void LocStopRow_Click(object sender, RoutedEventArgs e)
@@ -641,9 +723,13 @@ public partial class UsageWindow : Window
                 JsonSerializer.Serialize(new { type = "focus", latitude = row.Latitude, longitude = row.Longitude }));
             if (DateTimeOffset.TryParse(row.StartedAt, out var dt) && _playbackMaxMs > _playbackMinMs)
             {
-                var ms = Math.Clamp(dt.ToUnixTimeMilliseconds(), _playbackMinMs, _playbackMaxMs);
-                var frac = (double)(ms - _playbackMinMs) / (_playbackMaxMs - _playbackMinMs);
-                LocPlaybackSlider.Value = Math.Clamp(frac * 1000.0, 0.0, 1000.0);
+                if (_isPlaying)
+                {
+                    _isPlaying = false;
+                    _playbackTimer.Stop();
+                    LocPlayPauseBtn.Content = "▶ Play";
+                }
+                SetPlaybackTime(dt.ToUnixTimeMilliseconds());
             }
         }
     }
