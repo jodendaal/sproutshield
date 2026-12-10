@@ -123,19 +123,73 @@ public sealed class TraySettingsStore
         Save(settings);
     }
 
+    private const string Pbkdf2Prefix = "pbkdf2$";
+    private const int Pbkdf2Iterations = 120_000;
+    private const int MinPbkdf2Iterations = 10_000;
+    private const int SaltBytes = 16;
+    private const int KeyBytes = 32;
+
     public bool VerifyParentPin(string pin)
     {
         var stored = Load().ParentPinHash;
         if (string.IsNullOrWhiteSpace(stored))
+            return false;
+
+        if (stored.StartsWith(Pbkdf2Prefix, StringComparison.Ordinal))
+        {
+            var parts = stored.Split('$');
+            if (parts.Length != 4 ||
+                !int.TryParse(parts[1], out var iterations) ||
+                iterations < MinPbkdf2Iterations)
+            {
+                return false;
+            }
+
+            try
+            {
+                var salt = Convert.FromHexString(parts[2]);
+                var expected = Convert.FromHexString(parts[3]);
+                var computed = Rfc2898DeriveBytes.Pbkdf2(
+                    Encoding.UTF8.GetBytes(pin.Trim()),
+                    salt,
+                    iterations,
+                    HashAlgorithmName.SHA256,
+                    expected.Length);
+                return CryptographicOperations.FixedTimeEquals(computed, expected);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        // Legacy static-salt SHA-256 format — verify constant-time and transparently upgrade
+        try
+        {
+            var expectedLegacy = Convert.FromHexString(stored);
+            var computedLegacy = SHA256.HashData(Encoding.UTF8.GetBytes("sproutshield-pin-v1:" + pin.Trim()));
+            if (!CryptographicOperations.FixedTimeEquals(computedLegacy, expectedLegacy))
+                return false;
+
+            SetParentPin(pin);
             return true;
-        return string.Equals(stored, HashPin(pin), StringComparison.Ordinal);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     private static string HashPin(string pin)
     {
-        var bytes = Encoding.UTF8.GetBytes("sproutshield-pin-v1:" + pin.Trim());
-        var hash = SHA256.HashData(bytes);
-        return Convert.ToHexString(hash);
+        var salt = RandomNumberGenerator.GetBytes(SaltBytes);
+        var derived = Rfc2898DeriveBytes.Pbkdf2(
+            Encoding.UTF8.GetBytes(pin.Trim()),
+            salt,
+            Pbkdf2Iterations,
+            HashAlgorithmName.SHA256,
+            KeyBytes);
+        return string.Join('$', "pbkdf2", Pbkdf2Iterations.ToString(), Convert.ToHexString(salt), Convert.ToHexString(derived));
     }
 }
 

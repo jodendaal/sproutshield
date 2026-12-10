@@ -35,6 +35,21 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
     return user
 
 
+def bump_user_token_version(db: Session, user: User) -> User:
+    user.token_version = (user.token_version or 1) + 1
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def update_user_password(db: Session, user: User, new_password: str) -> User:
+    user.hashed_password = get_password_hash(new_password)
+    user.token_version = (user.token_version or 1) + 1
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def create_family(db: Session, name: str, owner_user_id: str) -> Family:
     family = Family(name=name)
     db.add(family)

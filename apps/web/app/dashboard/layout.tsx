@@ -91,7 +91,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const alertCount = useAlertCount();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  function logout() {
+  async function logout() {
+    await api.logout().catch(() => {});
     localStorage.removeItem("sproutshield_token");
     localStorage.removeItem("sproutshield_family_id");
     router.replace("/login");

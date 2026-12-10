@@ -22,22 +22,13 @@ function buildUrl(path: string): string {
   return `${base}${path}`;
 }
 
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("sproutshield_token");
-}
-
 async function fetchJson(path: string, options: RequestInit = {}) {
-  const token = getToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
 
-  const res = await fetch(buildUrl(path), { ...options, headers });
+  const res = await fetch(buildUrl(path), { ...options, headers, credentials: "include" });
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -61,6 +52,13 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ username: email, password }),
+    }),
+  me: () => fetchJson("/api/v1/auth/me") as Promise<{ id: string; email: string; name: string }>,
+  logout: () => fetchJson("/api/v1/auth/logout", { method: "POST" }) as Promise<{ ok: boolean }>,
+  changePassword: (current_password: string, new_password: string) =>
+    fetchJson("/api/v1/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
     }),
 
   // Families
@@ -370,16 +368,13 @@ export const api = {
       { method: "DELETE" }
     ) as Promise<{ removed: number }>,
   downloadTrainingFeedbackJsonl: async (familyId?: string, anonymized = false): Promise<void> => {
-    const token = getToken();
-    const headers: Record<string, string> = {};
-    if (token) headers["Authorization"] = `Bearer ${token}`;
     const params = new URLSearchParams();
     if (familyId) params.set("family_id", familyId);
     if (anonymized) params.set("anonymized", "true");
     const qs = params.toString();
     const res = await fetch(
       buildUrl(`/api/v1/llm/training-feedback/export${qs ? `?${qs}` : ""}`),
-      { headers }
+      { credentials: "include" }
     );
     if (!res.ok) {
       throw new Error(`Export failed (${res.status})`);
