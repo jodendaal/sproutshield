@@ -202,7 +202,10 @@ def test_mobile_devices_skip_server_ip_fallback_and_windows_checkin_tags_geoip(c
     zero_res = client.post(
         android_loc_path,
         json={"latitude": 0.0, "longitude": 0.0},
-        headers={**android_key.auth_headers("POST", android_loc_path, android_paired["access_token"]), "X-Forwarded-For": "8.8.8.8"},
+        headers={
+            **android_key.auth_headers("POST", android_loc_path, android_paired["access_token"]),
+            "X-Forwarded-For": "8.8.8.8",
+        },
     )
     assert zero_res.status_code == 200
     assert zero_res.json()["source"] == "disabled_for_mobile"
@@ -212,7 +215,10 @@ def test_mobile_devices_skip_server_ip_fallback_and_windows_checkin_tags_geoip(c
     checkin_res = client.post(
         android_checkin_path,
         json={"protection_status": {"web_shield": "active", "location_services": "off"}},
-        headers={**android_key.auth_headers("POST", android_checkin_path, android_paired["access_token"]), "X-Forwarded-For": "8.8.8.8"},
+        headers={
+            **android_key.auth_headers("POST", android_checkin_path, android_paired["access_token"]),
+            "X-Forwarded-For": "8.8.8.8",
+        },
     )
     assert checkin_res.status_code == 200
     assert len(calls) == 0
@@ -222,7 +228,10 @@ def test_mobile_devices_skip_server_ip_fallback_and_windows_checkin_tags_geoip(c
     win_res = client.post(
         win_checkin_path,
         json={},
-        headers={**win_key.auth_headers("POST", win_checkin_path, win_paired["access_token"]), "X-Forwarded-For": "8.8.8.8"},
+        headers={
+            **win_key.auth_headers("POST", win_checkin_path, win_paired["access_token"]),
+            "X-Forwarded-For": "8.8.8.8",
+        },
     )
     assert win_res.status_code == 200
     assert len(calls) == 1
