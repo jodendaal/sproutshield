@@ -113,7 +113,7 @@
         });
         if (shouldPan) {
           const targetPos = exactTargetPos || fallbackTargetPos;
-          if (targetPos) {
+          if (targetPos && !map.getBounds().pad(-0.18).contains(targetPos)) {
             map.panTo(targetPos, { animate: true, duration: 0.25 });
           }
         }

@@ -102,6 +102,9 @@ label {
 
 input[type="range"] {
   width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
   accent-color: var(--primary);
 }
 

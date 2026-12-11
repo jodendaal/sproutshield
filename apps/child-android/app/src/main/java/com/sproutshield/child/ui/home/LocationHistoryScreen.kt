@@ -99,7 +99,51 @@ internal const val DEFAULT_HISTORY_MAP_ZOOM = 14.0
 internal const val MAX_INITIAL_HISTORY_FIT_ZOOM = 14.0
 internal const val PLAYBACK_TICK_MS = 50L
 internal const val PLAYBACK_SEGMENTS_PER_SECOND_AT_1X = 1.0
+internal const val PLAYBACK_STATIONARY_RADIUS_METERS = 25.0
 private const val MIN_FIT_BOUNDING_SPAN_DEGREES = 1e-4
+
+private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val r = 6_371_000.0
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val sinLat = kotlin.math.sin(dLat / 2.0)
+    val sinLon = kotlin.math.sin(dLon / 2.0)
+    val a = sinLat * sinLat +
+        kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) * sinLon * sinLon
+    return 2.0 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
+}
+
+internal fun buildPlaybackStepTimestamps(
+    devices: List<DeviceLocationHistoryDto>,
+    stationaryRadiusMeters: Double = PLAYBACK_STATIONARY_RADIUS_METERS
+): List<Long> {
+    val timestampSet = linkedSetOf<Long>()
+    for (device in devices) {
+        val valid = device.points.mapNotNull { p ->
+            val ts = parseInstantMs(p.timestamp) ?: return@mapNotNull null
+            Triple(p.latitude, p.longitude, ts to (p.source.equals("check_in", ignoreCase = true)))
+        }
+        if (valid.isEmpty()) continue
+
+        var lastKept = valid[0]
+        timestampSet.add(lastKept.third.first)
+
+        for (i in 1 until valid.size) {
+            val curr = valid[i]
+            val isLast = i == valid.lastIndex
+            val distFromLast = haversineMeters(lastKept.first, lastKept.second, curr.first, curr.second)
+            val next = if (!isLast) valid[i + 1] else null
+            val nextMovesAway = next != null &&
+                haversineMeters(lastKept.first, lastKept.second, next.first, next.second) >= stationaryRadiusMeters
+
+            if (isLast || curr.third.second || distFromLast >= stationaryRadiusMeters || nextMovesAway) {
+                timestampSet.add(curr.third.first)
+                lastKept = curr
+            }
+        }
+    }
+    return timestampSet.sorted()
+}
 
 internal fun timestampAtPlaybackProgress(stepTimestamps: List<Long>, progress: Double): Long {
     if (stepTimestamps.isEmpty()) return 0L
@@ -345,11 +389,13 @@ fun LocationHistorySection(
         if (minTs == Long.MAX_VALUE || maxTs <= minTs) null else minTs to maxTs
     }
 
-    val stepTimestamps = remember(devices) {
-        devices.flatMap { it.points }
-            .mapNotNull { parseInstantMs(it.timestamp) }
-            .distinct()
-            .sorted()
+    val stepTimestamps = remember(devices, playbackBounds) {
+        val collapsed = buildPlaybackStepTimestamps(devices)
+        if (collapsed.size >= 2) {
+            collapsed
+        } else {
+            playbackBounds?.let { listOf(it.first, it.second) } ?: emptyList()
+        }
     }
 
     val playbackTsMs = remember(stepTimestamps, playbackProgress) {

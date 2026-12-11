@@ -1,6 +1,9 @@
 package com.sproutshield.child.ui.home
 
 import android.view.MotionEvent
+import com.sproutshield.child.data.remote.model.DeviceLocationHistoryDto
+import com.sproutshield.child.data.remote.model.LocationHistoryPointDto
+import com.sproutshield.child.data.remote.model.LocationHistorySummaryDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -134,5 +137,30 @@ class LocationHistoryScreenTest {
         assertEquals(0 to 1, getAdjacentPlaybackIndices(0.4, 3))
         assertEquals(0 to 2, getAdjacentPlaybackIndices(1.0, 3))
         assertEquals(2 to null, getAdjacentPlaybackIndices(3.0, 3))
+    }
+
+    @Test
+    fun `buildPlaybackStepTimestamps collapses stationary runs while keeping arrival departure check-in and moving points`() {
+        val dev = DeviceLocationHistoryDto(
+            deviceId = "d1",
+            deviceName = "Phone",
+            points = listOf(
+                LocationHistoryPointDto(id = "1", latitude = 51.50000, longitude = -0.10000, timestamp = "2026-12-11T10:00:00Z", source = "gps", precision = "precise"),
+                LocationHistoryPointDto(id = "2", latitude = 51.50002, longitude = -0.10002, timestamp = "2026-12-11T10:05:00Z", source = "gps", precision = "precise"),
+                LocationHistoryPointDto(id = "3", latitude = 51.50003, longitude = -0.10001, timestamp = "2026-12-11T10:10:00Z", source = "check_in", precision = "precise"),
+                LocationHistoryPointDto(id = "4", latitude = 51.50004, longitude = -0.10002, timestamp = "2026-12-11T10:15:00Z", source = "gps", precision = "precise"),
+                LocationHistoryPointDto(id = "5", latitude = 51.50004, longitude = -0.10003, timestamp = "2026-12-11T10:20:00Z", source = "gps", precision = "precise"),
+                LocationHistoryPointDto(id = "6", latitude = 51.50300, longitude = -0.10000, timestamp = "2026-12-11T10:25:00Z", source = "gps", precision = "precise")
+            ),
+            summary = LocationHistorySummaryDto()
+        )
+
+        val steps = buildPlaybackStepTimestamps(listOf(dev))
+        // Keeps: 1 (first), 3 (check-in), 5 (departure before moving to 6), 6 (last/moved)
+        assertEquals(4, steps.size)
+        assertEquals(java.time.Instant.parse("2026-12-11T10:00:00Z").toEpochMilli(), steps[0])
+        assertEquals(java.time.Instant.parse("2026-12-11T10:10:00Z").toEpochMilli(), steps[1])
+        assertEquals(java.time.Instant.parse("2026-12-11T10:20:00Z").toEpochMilli(), steps[2])
+        assertEquals(java.time.Instant.parse("2026-12-11T10:25:00Z").toEpochMilli(), steps[3])
     }
 }

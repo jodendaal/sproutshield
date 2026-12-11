@@ -76,7 +76,6 @@ export default function LocationPlaybackBar({
   const clampedTs = Math.min(maxTs, Math.max(minTs, currentTs));
   const maxIndex = Math.max(1, stepTimestamps.length - 1);
   const clampedProgress = Math.min(maxIndex, Math.max(0, progress));
-  const sliderStep = Math.max(0.005, Math.min(0.02, maxIndex / 500));
 
   function cycleSpeed() {
     const idx = SPEEDS.indexOf(speed);
@@ -196,7 +195,7 @@ export default function LocationPlaybackBar({
             type="range"
             min={0}
             max={maxIndex}
-            step={sliderStep}
+            step="any"
             value={clampedProgress}
             onChange={(e) => onSeekProgress(Number(e.target.value))}
             aria-label="Playback timeline"

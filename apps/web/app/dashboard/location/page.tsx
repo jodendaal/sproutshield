@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, DeviceLocationHistory, Family, FamilyPlace, GeocodeResult, LocationHistoryStop } from "@/lib/api";
+import { api, DeviceLocationHistory, Family, FamilyPlace, GeocodeResult, LocationHistoryPoint, LocationHistoryStop } from "@/lib/api";
 import { formatPlatform, formatRelative } from "@/lib/format";
 import {
   getDeviceColor,
@@ -36,6 +36,7 @@ import {
 import LocationPlaybackBar from "@/components/LocationPlaybackBar";
 import {
   advancePlaybackProgress,
+  buildPlaybackStepTimestamps,
   getAdjacentPlaybackIndices,
   PLAYBACK_TICK_MS,
   playbackProgressFromTimestamp,
@@ -107,6 +108,8 @@ export default function LocationPage() {
   const [showRetentionSettings, setShowRetentionSettings] = useState(false);
   const [savingRetention, setSavingRetention] = useState(false);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
+  const [historyListTab, setHistoryListTab] = useState<"stops" | "points">("stops");
+  const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
 
   // Playback state
   const [playbackProgress, setPlaybackProgress] = useState<number | null>(null);
@@ -190,6 +193,7 @@ export default function LocationPage() {
   }, [load]);
 
   useEffect(() => {
+    if (pageMode !== "live") return;
     const refreshSilently = () => {
       if (document.visibilityState === "visible") {
         load(true).catch(() => {});
@@ -201,7 +205,7 @@ export default function LocationPage() {
       clearInterval(intervalId);
       document.removeEventListener("visibilitychange", refreshSilently);
     };
-  }, [load]);
+  }, [load, pageMode]);
 
   const enrichedLocations = useMemo<LocationInfo[]>(() => {
     return locations.map((loc) => {
@@ -286,11 +290,13 @@ export default function LocationPage() {
     return { fromIso: startOfDay(target).toISOString(), toIso: endOfDay(target).toISOString() };
   }, [historyPreset, dayOffset, customFrom, customTo]);
 
+  const familyId = family?.id ?? null;
+
   const loadHistory = useCallback(async () => {
-    if (!family) return;
+    if (!familyId) return;
     setHistoryLoading(true);
     try {
-      const res = await api.getFamilyLocationHistory(family.id, {
+      const res = await api.getFamilyLocationHistory(familyId, {
         from_date: historyRange.fromIso,
         to_date: historyRange.toIso,
         device_ids: historyDeviceIds.length > 0 ? historyDeviceIds : undefined,
@@ -302,29 +308,28 @@ export default function LocationPage() {
       setIsPlaying(false);
       setPlaybackProgress(null);
       setSelectedStopId(null);
+      setSelectedPointId(null);
     } catch (err: any) {
       setError(err.message || "Failed to load location history");
     } finally {
       setHistoryLoading(false);
     }
-  }, [family, historyRange, historyDeviceIds, precisionFilter, includeGeoip]);
+  }, [familyId, historyRange, historyDeviceIds, precisionFilter, includeGeoip]);
 
   useEffect(() => {
-    if (pageMode === "history" && family) {
+    if (pageMode === "history" && familyId) {
       loadHistory();
     }
-  }, [pageMode, family, loadHistory]);
+  }, [pageMode, familyId, loadHistory]);
 
   const playbackBounds = useMemo(() => {
     let min = Infinity;
     let max = -Infinity;
-    const timestampSet = new Set<number>();
     const ticks: { timestampMs: number; label: string; isCheckIn?: boolean }[] = [];
     for (const d of historyDevices) {
       for (const p of d.points) {
         const ts = Date.parse(p.timestamp);
         if (!Number.isFinite(ts)) continue;
-        timestampSet.add(ts);
         if (ts < min) min = ts;
         if (ts > max) max = ts;
       }
@@ -339,7 +344,8 @@ export default function LocationPage() {
     if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
       return null;
     }
-    const stepTimestamps = Array.from(timestampSet).sort((a, b) => a - b);
+    const collapsed = buildPlaybackStepTimestamps(historyDevices);
+    const stepTimestamps = collapsed.length >= 2 ? collapsed : [min, max];
     return { minTs: min, maxTs: max, ticks, stepTimestamps };
   }, [historyDevices]);
 
@@ -358,15 +364,20 @@ export default function LocationPage() {
     const id = window.setInterval(() => {
       setPlaybackProgress((prev) => {
         const cur = prev ?? 0;
-        const { progress, finished } = advancePlaybackProgress(cur, maxIndex, playbackSpeed);
-        if (finished) {
-          setIsPlaying(false);
-        }
+        const { progress } = advancePlaybackProgress(cur, maxIndex, playbackSpeed);
         return progress;
       });
     }, PLAYBACK_TICK_MS);
     return () => window.clearInterval(id);
   }, [isPlaying, playbackBounds, playbackSpeed]);
+
+  useEffect(() => {
+    if (!isPlaying || !playbackBounds || playbackProgress == null) return;
+    const maxIndex = playbackBounds.stepTimestamps.length - 1;
+    if (playbackProgress >= maxIndex) {
+      setIsPlaying(false);
+    }
+  }, [isPlaying, playbackBounds, playbackProgress]);
 
   const activePlaybackLabels = useMemo(() => {
     if (playbackTs == null) return [];
@@ -394,6 +405,21 @@ export default function LocationPage() {
       }
     }
     items.sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
+    return items;
+  }, [historyDevices, deviceColorMap]);
+
+  const allTimelinePoints = useMemo(() => {
+    const items: (LocationHistoryPoint & { personName: string; color: string; tsMs: number })[] = [];
+    for (const d of historyDevices) {
+      const personName = d.person_name || d.device_name;
+      const color = deviceColorMap[d.device_id] || "#0f766e";
+      for (const p of d.points) {
+        const tsMs = Date.parse(p.timestamp);
+        if (!Number.isFinite(tsMs)) continue;
+        items.push({ ...p, personName, color, tsMs });
+      }
+    }
+    items.sort((a, b) => b.tsMs - a.tsMs);
     return items;
   }, [historyDevices, deviceColorMap]);
 
@@ -1235,18 +1261,151 @@ export default function LocationPage() {
                   </div>
                 </div>
 
-                {allTimelineStops.length === 0 ? (
+                <div
+                  role="tablist"
+                  aria-label="Timeline items"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "0.3rem",
+                    background: "var(--bg)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.55rem",
+                    padding: "0.2rem",
+                    marginBottom: "0.85rem",
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={historyListTab === "stops"}
+                    onClick={() => setHistoryListTab("stops")}
+                    style={{
+                      padding: "0.35rem 0.6rem",
+                      fontSize: "0.8rem",
+                      borderRadius: "0.42rem",
+                      background: historyListTab === "stops" ? "var(--primary)" : "transparent",
+                      color: historyListTab === "stops" ? "#ffffff" : "var(--muted)",
+                      fontWeight: historyListTab === "stops" ? 600 : 500,
+                    }}
+                  >
+                    Stops ({allTimelineStops.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={historyListTab === "points"}
+                    onClick={() => setHistoryListTab("points")}
+                    style={{
+                      padding: "0.35rem 0.6rem",
+                      fontSize: "0.8rem",
+                      borderRadius: "0.42rem",
+                      background: historyListTab === "points" ? "var(--primary)" : "transparent",
+                      color: historyListTab === "points" ? "#ffffff" : "var(--muted)",
+                      fontWeight: historyListTab === "points" ? 600 : 500,
+                    }}
+                  >
+                    All Points ({allTimelinePoints.length})
+                  </button>
+                </div>
+
+                {historyListTab === "stops" ? (
+                  allTimelineStops.length === 0 ? (
+                    <p style={{ color: "var(--muted)", fontSize: "0.86rem", margin: 0 }}>
+                      {historySummaryTotals.points > 0
+                        ? "Points recorded in this range, but no stops longer than 10 minutes or check-ins yet."
+                        : "No location history recorded in this date range."}
+                    </p>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+                      {allTimelineStops.map((stop) => {
+                        const isSelected = selectedStopId === stop.id;
+                        const mins = Math.max(1, Math.round(stop.duration_seconds / 60));
+                        const startStr = new Date(stop.started_at).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        });
+                        return (
+                          <div
+                            key={stop.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setSelectedStopId(stop.id);
+                              setSelectedPointId(null);
+                              setIsPlaying(false);
+                              if (playbackBounds) {
+                                setPlaybackProgress(
+                                  playbackProgressFromTimestamp(playbackBounds.stepTimestamps, Date.parse(stop.started_at))
+                                );
+                              }
+                              setFocusPoint((prev) => ({
+                                latitude: stop.latitude,
+                                longitude: stop.longitude,
+                                zoom: 16,
+                                seq: (prev?.seq ?? 0) + 1,
+                              }));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                (e.currentTarget as HTMLDivElement).click();
+                              }
+                            }}
+                            style={{
+                              border: `1.5px solid ${isSelected ? stop.color : "var(--border)"}`,
+                              background: isSelected ? "#f0fdfa" : "var(--card)",
+                              borderRadius: "0.6rem",
+                              padding: "0.65rem 0.75rem",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", minWidth: 0 }}>
+                                <span style={{ width: 9, height: 9, borderRadius: "50%", background: stop.color, flexShrink: 0 }} />
+                                <strong style={{ fontSize: "0.9rem" }}>{stop.place_name || "Stop"}</strong>
+                                {stop.has_check_in && (
+                                  <span className="badge badge-amber" style={{ textTransform: "none" }}>
+                                    Check-in
+                                  </span>
+                                )}
+                              </div>
+                              <span style={{ fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap" }}>{mins}m</span>
+                            </div>
+                            <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.2rem" }}>
+                              {stop.personName} · {startStr}
+                            </div>
+                            {stop.check_in_notes.length > 0 && (
+                              <div style={{ fontSize: "0.8rem", color: "#92400e", marginTop: "0.25rem" }}>
+                                “{stop.check_in_notes[0]}”
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : allTimelinePoints.length === 0 ? (
                   <p style={{ color: "var(--muted)", fontSize: "0.86rem", margin: 0 }}>
-                    {historySummaryTotals.points > 0
-                      ? "Points recorded in this range, but no stops longer than 10 minutes or check-ins yet."
-                      : "No location history recorded in this date range."}
+                    No location points recorded in this date range.
                   </p>
                 ) : (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
-                    {allTimelineStops.map((stop) => {
-                      const isSelected = selectedStopId === stop.id;
-                      const mins = Math.max(1, Math.round(stop.duration_seconds / 60));
-                      const startStr = new Date(stop.started_at).toLocaleString([], {
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    {allTimelinePoints.map((p) => {
+                      const isSelected = selectedPointId === p.id;
+                      const isCheckIn = (p.source || "").toLowerCase() === "check_in";
+                      const accLabel = p.accuracy_meters ? ` (±${Math.round(p.accuracy_meters)}m)` : "";
+                      const precisionLabel =
+                        p.precision === "precise"
+                          ? `Precise GPS${accLabel}`
+                          : p.precision === "approximate"
+                          ? `Approx.${accLabel}`
+                          : p.precision === "ip"
+                          ? "IP"
+                          : p.precision || "Location";
+                      const timeStr = new Date(p.tsMs).toLocaleString([], {
                         month: "short",
                         day: "numeric",
                         hour: "2-digit",
@@ -1254,20 +1413,21 @@ export default function LocationPage() {
                       });
                       return (
                         <div
-                          key={stop.id}
+                          key={p.id}
                           role="button"
                           tabIndex={0}
                           onClick={() => {
-                            setSelectedStopId(stop.id);
+                            setSelectedPointId(p.id);
+                            setSelectedStopId(null);
                             setIsPlaying(false);
                             if (playbackBounds) {
                               setPlaybackProgress(
-                                playbackProgressFromTimestamp(playbackBounds.stepTimestamps, Date.parse(stop.started_at))
+                                playbackProgressFromTimestamp(playbackBounds.stepTimestamps, p.tsMs)
                               );
                             }
                             setFocusPoint((prev) => ({
-                              latitude: stop.latitude,
-                              longitude: stop.longitude,
+                              latitude: p.latitude,
+                              longitude: p.longitude,
                               zoom: 16,
                               seq: (prev?.seq ?? 0) + 1,
                             }));
@@ -1279,31 +1439,35 @@ export default function LocationPage() {
                             }
                           }}
                           style={{
-                            border: `1.5px solid ${isSelected ? stop.color : "var(--border)"}`,
+                            border: `1.5px solid ${isSelected ? p.color : "var(--border)"}`,
                             background: isSelected ? "#f0fdfa" : "var(--card)",
                             borderRadius: "0.6rem",
-                            padding: "0.65rem 0.75rem",
+                            padding: "0.6rem 0.75rem",
                             cursor: "pointer",
                           }}
                         >
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", minWidth: 0 }}>
-                              <span style={{ width: 9, height: 9, borderRadius: "50%", background: stop.color, flexShrink: 0 }} />
-                              <strong style={{ fontSize: "0.9rem" }}>{stop.place_name || "Stop"}</strong>
-                              {stop.has_check_in && (
+                              <span style={{ width: 9, height: 9, borderRadius: "50%", background: p.color, flexShrink: 0 }} />
+                              <strong style={{ fontSize: "0.88rem" }}>
+                                {p.place_name || (isCheckIn ? "Check-in" : "Location point")}
+                              </strong>
+                              {isCheckIn && (
                                 <span className="badge badge-amber" style={{ textTransform: "none" }}>
                                   Check-in
                                 </span>
                               )}
                             </div>
-                            <span style={{ fontSize: "0.76rem", color: "var(--muted)", whiteSpace: "nowrap" }}>{mins}m</span>
+                            <span style={{ fontSize: "0.74rem", color: "var(--muted)", whiteSpace: "nowrap" }}>
+                              {timeStr}
+                            </span>
                           </div>
-                          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.2rem" }}>
-                            {stop.personName} · {startStr}
+                          <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.18rem" }}>
+                            {p.personName} · {precisionLabel}
                           </div>
-                          {stop.check_in_notes.length > 0 && (
+                          {p.note && (
                             <div style={{ fontSize: "0.8rem", color: "#92400e", marginTop: "0.25rem" }}>
-                              “{stop.check_in_notes[0]}”
+                              “{p.note}”
                             </div>
                           )}
                         </div>

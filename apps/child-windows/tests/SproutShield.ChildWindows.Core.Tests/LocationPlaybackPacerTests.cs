@@ -75,4 +75,21 @@ public class LocationPlaybackPacerTests
         Assert.Equal((0, 2), LocationPlaybackPacer.GetAdjacentIndices(1.0, 3));
         Assert.Equal((2, null), LocationPlaybackPacer.GetAdjacentIndices(3.0, 3));
     }
+
+    [Fact]
+    public void BuildStepTimestamps_CollapsesStationaryRunsWhilePreservingArrivalDepartureCheckInAndMovingPoints()
+    {
+        var points = new List<(double, double, long, bool)>
+        {
+            (51.50000, -0.10000, 1000L, false),
+            (51.50002, -0.10002, 2000L, false),
+            (51.50003, -0.10001, 3000L, true),
+            (51.50004, -0.10002, 4000L, false),
+            (51.50004, -0.10003, 5000L, false),
+            (51.50300, -0.10000, 6000L, false),
+        };
+
+        var steps = LocationPlaybackPacer.BuildStepTimestamps(new[] { points });
+        Assert.Equal(new List<long> { 1000L, 3000L, 5000L, 6000L }, steps);
+    }
 }

@@ -10,6 +10,62 @@ public static class LocationPlaybackPacer
 {
     public const int TickMs = 50;
     public const double SegmentsPerSecondAt1x = 1.0;
+    public const double StationaryRadiusMeters = 25.0;
+
+    private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+    {
+        const double r = 6_371_000.0;
+        var dLat = (lat2 - lat1) * Math.PI / 180.0;
+        var dLon = (lon2 - lon1) * Math.PI / 180.0;
+        var sinLat = Math.Sin(dLat / 2.0);
+        var sinLon = Math.Sin(dLon / 2.0);
+        var a = sinLat * sinLat +
+                Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) * sinLon * sinLon;
+        return 2.0 * r * Math.Atan2(Math.Sqrt(a), Math.Sqrt(Math.Max(0.0, 1.0 - a)));
+    }
+
+    public static List<long> BuildStepTimestamps(
+        IEnumerable<IEnumerable<(double Latitude, double Longitude, long TimestampMs, bool IsCheckIn)>> devicePointStreams,
+        double stationaryRadiusMeters = StationaryRadiusMeters)
+    {
+        var timestampSet = new HashSet<long>();
+        foreach (var stream in devicePointStreams)
+        {
+            var valid = new List<(double Latitude, double Longitude, long TimestampMs, bool IsCheckIn)>();
+            foreach (var pt in stream)
+            {
+                if (pt.TimestampMs > 0)
+                {
+                    valid.Add(pt);
+                }
+            }
+
+            if (valid.Count == 0) continue;
+
+            var lastKept = valid[0];
+            timestampSet.Add(lastKept.TimestampMs);
+
+            for (var i = 1; i < valid.Count; i++)
+            {
+                var curr = valid[i];
+                var isLast = i == valid.Count - 1;
+                var distFromLast = HaversineMeters(lastKept.Latitude, lastKept.Longitude, curr.Latitude, curr.Longitude);
+                var hasNext = !isLast;
+                var nextMovesAway = hasNext &&
+                    HaversineMeters(lastKept.Latitude, lastKept.Longitude, valid[i + 1].Latitude, valid[i + 1].Longitude) >= stationaryRadiusMeters;
+
+                if (isLast || curr.IsCheckIn || distFromLast >= stationaryRadiusMeters || nextMovesAway)
+                {
+                    timestampSet.Add(curr.TimestampMs);
+                    lastKept = curr;
+                }
+            }
+        }
+
+        var sorted = new List<long>(timestampSet);
+        sorted.Sort();
+        return sorted;
+    }
 
     public static long TimestampAtProgress(IReadOnlyList<long> stepTimestamps, double progress)
     {

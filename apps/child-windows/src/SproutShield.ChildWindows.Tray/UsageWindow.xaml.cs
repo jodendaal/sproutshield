@@ -645,7 +645,26 @@ public partial class UsageWindow : Window
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
 
-            _playbackStepTimes = allTimes.Distinct().OrderBy(t => t).ToList();
+            var collapsedSteps = LocationPlaybackPacer.BuildStepTimestamps(
+                res.Devices.Select(d => d.Points.Select(p => (
+                    p.Latitude,
+                    p.Longitude,
+                    DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L,
+                    string.Equals(p.Source, "check_in", StringComparison.OrdinalIgnoreCase)))));
+            if (collapsedSteps.Count >= 2)
+            {
+                _playbackStepTimes = collapsedSteps;
+            }
+            else if (allTimes.Count >= 2)
+            {
+                var minT = allTimes.Min();
+                var maxT = allTimes.Max();
+                _playbackStepTimes = maxT > minT ? new List<long> { minT, maxT } : new List<long>();
+            }
+            else
+            {
+                _playbackStepTimes = new List<long>();
+            }
             if (_playbackStepTimes.Count >= 2 && _playbackStepTimes[^1] > _playbackStepTimes[0])
             {
                 _playbackMinMs = _playbackStepTimes[0];

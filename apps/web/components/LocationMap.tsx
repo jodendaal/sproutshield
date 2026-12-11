@@ -850,7 +850,10 @@ export default function LocationMap({
 
     if (target) {
       lastPannedPlaybackTsRef.current = playbackTimestampMs;
-      map.panTo([target.latitude, target.longitude], { animate: true, duration: 0.25 });
+      const latLng: [number, number] = [target.latitude, target.longitude];
+      if (!map.getBounds().pad(-0.18).contains(latLng)) {
+        map.panTo(latLng, { animate: true, duration: 0.25 });
+      }
     }
   }, [mode, playbackTimestampMs, historyDevices, selectedDeviceId]);
 

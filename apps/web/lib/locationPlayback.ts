@@ -1,5 +1,64 @@
 export const PLAYBACK_TICK_MS = 50;
 export const PLAYBACK_SEGMENTS_PER_SECOND_AT_1X = 1;
+export const PLAYBACK_STATIONARY_RADIUS_METERS = 25;
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const r = 6_371_000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+export interface PlaybackPointInput {
+  latitude: number;
+  longitude: number;
+  timestamp: string;
+  source?: string | null;
+}
+
+export function buildPlaybackStepTimestamps(
+  devices: { points: PlaybackPointInput[] }[],
+  stationaryRadiusMeters: number = PLAYBACK_STATIONARY_RADIUS_METERS
+): number[] {
+  const timestampSet = new Set<number>();
+
+  for (const device of devices) {
+    const valid = device.points
+      .map((p) => ({
+        latitude: p.latitude,
+        longitude: p.longitude,
+        ts: Date.parse(p.timestamp),
+        isCheckIn: (p.source || "").toLowerCase() === "check_in",
+      }))
+      .filter((p) => Number.isFinite(p.ts));
+
+    if (valid.length === 0) continue;
+
+    let lastKept = valid[0];
+    timestampSet.add(lastKept.ts);
+
+    for (let i = 1; i < valid.length; i++) {
+      const curr = valid[i];
+      const isLast = i === valid.length - 1;
+      const distFromLast = haversineMeters(lastKept.latitude, lastKept.longitude, curr.latitude, curr.longitude);
+      const next = !isLast ? valid[i + 1] : null;
+      const nextMovesAway =
+        next !== null &&
+        haversineMeters(lastKept.latitude, lastKept.longitude, next.latitude, next.longitude) >= stationaryRadiusMeters;
+
+      if (isLast || curr.isCheckIn || distFromLast >= stationaryRadiusMeters || nextMovesAway) {
+        timestampSet.add(curr.ts);
+        lastKept = curr;
+      }
+    }
+  }
+
+  return Array.from(timestampSet).sort((a, b) => a - b);
+}
 
 export function timestampAtPlaybackProgress(stepTimestamps: number[], progress: number): number {
   if (stepTimestamps.length === 0) return 0;
