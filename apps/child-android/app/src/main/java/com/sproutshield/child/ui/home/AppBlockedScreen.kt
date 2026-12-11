@@ -1,6 +1,7 @@
 package com.sproutshield.child.ui.home
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,14 +18,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +48,8 @@ import com.sproutshield.child.ui.components.SproutStatusPill
 import com.sproutshield.child.ui.components.StatusTone
 import com.sproutshield.child.ui.theme.SproutBackground
 import com.sproutshield.child.ui.theme.SproutBorder
+import com.sproutshield.child.ui.theme.SproutPrimary
+import com.sproutshield.child.ui.theme.SproutSurface
 import com.sproutshield.child.ui.theme.SproutSurfaceSubtle
 import com.sproutshield.child.ui.theme.SproutTeal
 import com.sproutshield.child.ui.theme.SproutTextMuted
@@ -128,6 +139,11 @@ fun AppBlockedScreen(
     reasonCode: String?,
     reasonMessage: String?,
     isWeb: Boolean = false,
+    allowTimeRequests: Boolean = false,
+    isRequestingTime: Boolean = false,
+    timeRequestStatus: String? = null,
+    onRequestMoreTime: ((Int, String?) -> Unit)? = null,
+    onCheckApproval: (() -> Unit)? = null,
     onGoHome: () -> Unit,
     onOpenDashboard: () -> Unit,
     modifier: Modifier = Modifier
@@ -138,6 +154,13 @@ fun AppBlockedScreen(
         reasonMessage = reasonMessage,
         isWeb = isWeb
     )
+    val isTimeLimitBlock = !isWeb && reasonCode != null && (
+        reasonCode.startsWith("daily_app_limit:", ignoreCase = true) ||
+            reasonCode.equals("daily_device_limit", ignoreCase = true) ||
+            reasonCode.startsWith("schedule:", ignoreCase = true)
+        )
+    val canRequestMoreTime = allowTimeRequests && isTimeLimitBlock && onRequestMoreTime != null
+    var showRequestDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -226,32 +249,96 @@ fun AppBlockedScreen(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = "If you think this is a mistake or need more time, ask a parent or guardian to update your family policy.",
+                        text = timeRequestStatus
+                            ?: if (canRequestMoreTime) {
+                                "Need a bit more time? Send a quick request to a parent right from here."
+                            } else {
+                                "If you think this is a mistake or need more time, ask a parent or guardian to update your family policy."
+                            },
                         style = MaterialTheme.typography.bodySmall,
-                        color = SproutTextSecondary,
+                        color = if (timeRequestStatus != null) SproutPrimary else SproutTextSecondary,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                Button(
-                    onClick = onGoHome,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SproutTeal,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "Go to Home Screen",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (canRequestMoreTime) {
+                    Button(
+                        onClick = { showRequestDialog = true },
+                        enabled = !isRequestingTime,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SproutTeal,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = if (isRequestingTime) "Sending…" else "Request More Time for $appName",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (timeRequestStatus != null && onCheckApproval != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onCheckApproval,
+                            enabled = !isRequestingTime,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SproutPrimary)
+                        ) {
+                            Text(
+                                text = "Check if Approved",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = SproutPrimary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                if (canRequestMoreTime) {
+                    OutlinedButton(
+                        onClick = onGoHome,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, SproutBorder)
+                    ) {
+                        Text(
+                            text = "Go to Home Screen",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SproutTextPrimary
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onGoHome,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SproutTeal,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Go to Home Screen",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -262,7 +349,7 @@ fun AppBlockedScreen(
                         .fillMaxWidth()
                         .height(46.dp),
                     shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, SproutBorder)
+                    border = BorderStroke(1.dp, SproutBorder)
                 ) {
                     Text(
                         text = "Open SproutShield",
@@ -271,6 +358,79 @@ fun AppBlockedScreen(
                     )
                 }
             }
+        }
+
+        if (showRequestDialog && onRequestMoreTime != null) {
+            var selectedMinutes by rememberSaveable { mutableIntStateOf(15) }
+            var reason by rememberSaveable { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showRequestDialog = false },
+                containerColor = SproutSurface,
+                shape = RoundedCornerShape(18.dp),
+                title = {
+                    Text(
+                        text = "More time for $appName",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Choose how much extra time to ask a parent for:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SproutTextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(15, 30, 60).forEach { mins ->
+                                val selected = selectedMinutes == mins
+                                OutlinedButton(
+                                    onClick = { selectedMinutes = mins },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (selected) SproutPrimary else SproutBorder),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(36.dp)
+                                ) {
+                                    Text(
+                                        text = if (mins == 60) "1h" else "+${mins}m",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (selected) SproutPrimary else SproutTextSecondary
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = reason,
+                            onValueChange = { if (it.length <= 120) reason = it },
+                            label = { Text("Reason (optional)") },
+                            placeholder = { Text("e.g. Finishing a video") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showRequestDialog = false
+                            onRequestMoreTime(selectedMinutes, reason.trim().takeIf { it.isNotEmpty() })
+                        },
+                        enabled = !isRequestingTime,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Send Request")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRequestDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
         }
 
         // Subtle footer caption

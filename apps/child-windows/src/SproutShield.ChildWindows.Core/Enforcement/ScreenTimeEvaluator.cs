@@ -132,6 +132,13 @@ public static class ScreenTimeEvaluator
         var today = localNow.ToString("yyyy-MM-dd");
         if (usage is not null && string.Equals(usage.Date, today, StringComparison.Ordinal))
         {
+            var hasDeviceCap = st.DailyLimitMinutes is int cap && cap > 0;
+            var deviceBonusMinutes = activeGrants
+                .Where(g =>
+                    string.Equals(g.Scope, "device", StringComparison.OrdinalIgnoreCase) &&
+                    IsSameLocalDay(g, localNow))
+                .Sum(g => g.BonusMinutes);
+
             foreach (var limit in st.AppLimits)
             {
                 if (limit.DailyMinutes <= 0 || !AppTargetMatcher.Matches(limit.Target, processName))
@@ -153,7 +160,8 @@ public static class ScreenTimeEvaluator
                          string.Equals(g.Target, limit.Target, StringComparison.OrdinalIgnoreCase)))
                     .Sum(g => g.BonusMinutes);
 
-                if (usedSeconds >= (limit.DailyMinutes + appBonusMinutes) * 60)
+                var fallbackDeviceBonus = hasDeviceCap ? 0 : deviceBonusMinutes;
+                if (usedSeconds >= (limit.DailyMinutes + appBonusMinutes + fallbackDeviceBonus) * 60)
                     return new AppBlockDecision(true, $"daily_app_limit:{limit.Target}");
             }
 
@@ -161,13 +169,13 @@ public static class ScreenTimeEvaluator
                 dailyCap > 0 &&
                 isInteractiveUserWindow)
             {
-                var deviceBonusMinutes = activeGrants
+                var totalAppBonusMinutes = activeGrants
                     .Where(g =>
-                        string.Equals(g.Scope, "device", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(g.Scope, "app", StringComparison.OrdinalIgnoreCase) &&
                         IsSameLocalDay(g, localNow))
                     .Sum(g => g.BonusMinutes);
 
-                if (usage.TotalSeconds >= (dailyCap + deviceBonusMinutes) * 60)
+                if (usage.TotalSeconds >= (dailyCap + deviceBonusMinutes + totalAppBonusMinutes) * 60)
                     return new AppBlockDecision(true, "daily_device_limit");
             }
         }

@@ -309,10 +309,11 @@ public partial class UsageWindow : Window
 
         _apiClient.SetAccessToken(credentials.AccessToken);
 
+        Policy? currentPolicy = null;
         try
         {
-            var policy = await _apiClient.GetPolicyAsync(credentials.DeviceId);
-            if (policy?.ScreenTime is not null && !policy.ScreenTime.AllowTimeRequests)
+            currentPolicy = await _apiClient.GetPolicyAsync(credentials.DeviceId);
+            if (currentPolicy?.ScreenTime is not null && !currentPolicy.ScreenTime.AllowTimeRequests)
             {
                 RequestTimeButton.Visibility = Visibility.Collapsed;
                 System.Windows.MessageBox.Show(this, "Time requests are turned off by your family policy.", "SproutShield", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -324,17 +325,26 @@ public partial class UsageWindow : Window
             // Fall through and let server validate on submit.
         }
 
+        var appLimits = currentPolicy?.ScreenTime?.AppLimits ?? new List<AppDailyLimit>();
         var dialog = new Window
         {
             Title = "Request More Time",
             Width = 360,
-            Height = 250,
+            Height = appLimits.Count > 0 ? 310 : 250,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Owner = this,
             ResizeMode = ResizeMode.NoResize,
             Background = Brushes.White,
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
         };
+
+        var targetCombo = new System.Windows.Controls.ComboBox { Margin = new Thickness(0, 6, 0, 12), SelectedIndex = 0 };
+        targetCombo.Items.Add(new ComboBoxItem { Content = "All screen time", Tag = "__device__" });
+        foreach (var limit in appLimits)
+        {
+            var friendly = AppDisplayNames.TryGetValue(limit.Target, out var label) ? label : limit.Target;
+            targetCombo.Items.Add(new ComboBoxItem { Content = $"App: {friendly}", Tag = limit.Target });
+        }
 
         var minsCombo = new System.Windows.Controls.ComboBox { Margin = new Thickness(0, 6, 0, 12), SelectedIndex = 0 };
         minsCombo.Items.Add(new ComboBoxItem { Content = "+15 minutes", Tag = 15 });
@@ -363,6 +373,11 @@ public partial class UsageWindow : Window
         btnRow.Children.Add(sendBtn);
 
         var stack = new StackPanel { Margin = new Thickness(18) };
+        if (appLimits.Count > 0)
+        {
+            stack.Children.Add(new TextBlock { Text = "What do you need more time for?", FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(targetCombo);
+        }
         stack.Children.Add(new TextBlock { Text = "How much extra time do you need?", FontWeight = FontWeights.SemiBold });
         stack.Children.Add(minsCombo);
         stack.Children.Add(new TextBlock { Text = "Reason (optional):", FontWeight = FontWeights.SemiBold });
@@ -373,10 +388,14 @@ public partial class UsageWindow : Window
 
         if (!submitted) return;
 
+        var selectedTargetTag = (targetCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "__device__";
+        var reqScope = selectedTargetTag == "__device__" ? "device" : "app";
+        var reqTarget = selectedTargetTag == "__device__" ? null : selectedTargetTag;
         var requestedMinutes = (minsCombo.SelectedItem as ComboBoxItem)?.Tag is int m ? m : 15;
         var created = await _apiClient.PostTimeRequestAsync(credentials.DeviceId, new TimeRequestCreate
         {
-            Scope = "device",
+            Scope = reqScope,
+            Target = reqTarget,
             RequestedMinutes = requestedMinutes,
             Reason = string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
         });

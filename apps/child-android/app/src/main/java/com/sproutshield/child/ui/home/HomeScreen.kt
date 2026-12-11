@@ -492,13 +492,19 @@ fun HomeScreen(
         }
     }
 
-    fun sendTimeRequest(minutes: Int, reason: String?) {
+    fun sendTimeRequest(minutes: Int, reqScope: String, reqTarget: String?, reason: String?) {
         isRequestingTime = true
         timeRequestStatus = null
         scope.launch {
-            repository.requestMoreTime(requestedMinutes = minutes, scope = "device", reason = reason)
+            repository.requestMoreTime(
+                requestedMinutes = minutes,
+                scope = reqScope,
+                target = reqTarget,
+                reason = reason
+            )
                 .onSuccess { req ->
-                    timeRequestStatus = "Asked parent for +${req.requestedMinutes}m (pending)"
+                    val forLabel = reqTarget?.let { " for $it" } ?: ""
+                    timeRequestStatus = "Asked parent for +${req.requestedMinutes}m$forLabel (pending)"
                 }
                 .onFailure { err ->
                     timeRequestStatus = "Request failed: ${err.localizedMessage ?: "Try again"}"
@@ -728,6 +734,7 @@ fun HomeScreen(
                 checkInStatus = checkInStatus,
                 onSendCheckIn = ::sendFamilyCheckIn,
                 allowTimeRequests = activePolicy.screenTime.allowTimeRequests,
+                limitedAppTargets = activePolicy.screenTime.appLimits.map { it.target },
                 isRequestingTime = isRequestingTime,
                 timeRequestStatus = timeRequestStatus,
                 onRequestMoreTime = ::sendTimeRequest,
@@ -922,9 +929,10 @@ private fun ChildActivityHome(
     checkInStatus: String? = null,
     onSendCheckIn: (String?) -> Unit = {},
     allowTimeRequests: Boolean = true,
+    limitedAppTargets: List<String> = emptyList(),
     isRequestingTime: Boolean = false,
     timeRequestStatus: String? = null,
-    onRequestMoreTime: (Int, String?) -> Unit = { _, _ -> },
+    onRequestMoreTime: (Int, String, String?, String?) -> Unit = { _, _, _, _ -> },
     onCheckTimeRequestStatus: () -> Unit = {},
     updateManifest: UpdateManifestDto?,
     webFilteringEnabled: Boolean,
@@ -1324,10 +1332,11 @@ private fun ChildActivityHome(
                 if (showTimeRequestDialog) {
                     RequestMoreTimeDialog(
                         isSubmitting = isRequestingTime,
+                        limitedAppTargets = limitedAppTargets,
                         onDismiss = { showTimeRequestDialog = false },
-                        onSend = { mins, reason ->
+                        onSend = { mins, reqScope, reqTarget, reason ->
                             showTimeRequestDialog = false
-                            onRequestMoreTime(mins, reason)
+                            onRequestMoreTime(mins, reqScope, reqTarget, reason)
                         }
                     )
                 }
@@ -1865,11 +1874,22 @@ private fun FamilyCheckInDialog(
 @Composable
 private fun RequestMoreTimeDialog(
     isSubmitting: Boolean,
+    limitedAppTargets: List<String> = emptyList(),
     onDismiss: () -> Unit,
-    onSend: (Int, String?) -> Unit
+    onSend: (Int, String, String?, String?) -> Unit
 ) {
+    val context = LocalContext.current
     var selectedMinutes by rememberSaveable { mutableIntStateOf(15) }
+    var selectedTarget by rememberSaveable { mutableStateOf("__device__") }
     var reason by rememberSaveable { mutableStateOf("") }
+
+    fun friendlyTargetLabel(raw: String): String {
+        if (raw == "__device__") return "All screen time"
+        return runCatching {
+            val info = context.packageManager.getApplicationInfo(raw, 0)
+            context.packageManager.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
+        }.getOrNull() ?: raw.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1883,6 +1903,35 @@ private fun RequestMoreTimeDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (limitedAppTargets.isNotEmpty()) {
+                    Text(
+                        text = "What do you need more time for?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (listOf("__device__") + limitedAppTargets).forEach { target ->
+                            val selected = selectedTarget == target
+                            OutlinedButton(
+                                onClick = { selectedTarget = target },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, if (selected) SproutPrimary else SproutBorder),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp)
+                            ) {
+                                Text(
+                                    text = friendlyTargetLabel(target),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = "How much extra time do you need?",
                     style = MaterialTheme.typography.bodySmall,
@@ -1923,7 +1972,11 @@ private fun RequestMoreTimeDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSend(selectedMinutes, reason.trim().takeIf { it.isNotEmpty() }) },
+                onClick = {
+                    val reqScope = if (selectedTarget == "__device__") "device" else "app"
+                    val reqTarget = if (selectedTarget == "__device__") null else selectedTarget
+                    onSend(selectedMinutes, reqScope, reqTarget, reason.trim().takeIf { it.isNotEmpty() })
+                },
                 enabled = !isSubmitting,
                 shape = RoundedCornerShape(10.dp)
             ) {

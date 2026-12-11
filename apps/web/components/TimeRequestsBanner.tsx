@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Clock, X } from "lucide-react";
 import { api, TimeRequest } from "@/lib/api";
+import { formatFriendlyAppTarget } from "@/lib/webFilteringPresets";
 
 interface TimeRequestsBannerProps {
   requests: TimeRequest[];
@@ -10,7 +11,7 @@ interface TimeRequestsBannerProps {
 }
 
 function formatScopeLabel(req: TimeRequest): string {
-  if (req.scope === "app" && req.target) return `App: ${req.target}`;
+  if (req.scope === "app" && req.target) return `App: ${formatFriendlyAppTarget(req.target).label}`;
   if (req.scope === "schedule") return req.target ? `Schedule: ${req.target}` : "Current schedule";
   return "Daily screen time";
 }

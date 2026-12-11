@@ -5,6 +5,10 @@ import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
@@ -203,6 +207,13 @@ class SproutAccessibilityService : AccessibilityService() {
         if (packageName == selfPackageName || packageName == "com.android.systemui") return
         if (packageName in resolveDynamicExemptPackages()) return
 
+        // Enforce app/time blocks immediately when a blocked app resumes from PiP or navigates
+        // without firing TYPE_WINDOW_STATE_CHANGED (pure in-memory check, negligible CPU/battery).
+        val policy = PolicyCache.current()
+        if (policy.hasAnyAppEnforcement() && evaluateAndBlockIfNeeded(packageName)) {
+            return
+        }
+
         val now = System.currentTimeMillis()
         val needTextScan = ::screenTextAnalyzer.isInitialized && screenTextAnalyzer.canStartScan(packageName, now)
         if (!needTextScan) return
@@ -217,18 +228,23 @@ class SproutAccessibilityService : AccessibilityService() {
     }
 
     private fun blockApp(packageName: String, reasonCode: String? = null, userMessage: String? = null) {
-        // Short UI debounce so we don't relaunch the block screen multiple times per second.
+        // Short UI debounce so we don't relaunch the block screen multiple times per second,
+        // while still catching immediate re-entry / PiP expansion.
         val now = System.currentTimeMillis()
-        if (lastBlockedPackage == packageName && (now - lastBlockedAt) < 2_500L) return
+        if (lastBlockedPackage == packageName && (now - lastBlockedAt) < 800L) return
         lastBlockedPackage = packageName
         lastBlockedAt = now
 
         val appLabel = resolveAppLabel(packageName)
         val friendlyMessage = when {
             userMessage == null -> "$appLabel is blocked by your family's SproutShield policy."
-            userMessage.startsWith(packageName) -> appLabel + userMessage.removePrefix(packageName)
+            userMessage.contains(packageName, ignoreCase = true) ->
+                userMessage.replace(packageName, appLabel, ignoreCase = true)
             else -> userMessage
         }
+
+        // Request transient audio focus so video apps like YouTube pause playback even if they drop into PiP.
+        pauseBlockedMediaPlayback()
 
         val category = if (reasonCode?.startsWith("schedule:") == true || reasonCode?.startsWith("daily_") == true) {
             "screen_time"
@@ -270,6 +286,36 @@ class SproutAccessibilityService : AccessibilityService() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
             }
             startActivity(homeIntent)
+        }
+
+        // Follow up briefly with another transient audio focus grab in case the video app entered PiP on leave.
+        serviceScope.launch {
+            delay(400L)
+            pauseBlockedMediaPlayback()
+        }
+    }
+
+    private fun pauseBlockedMediaPlayback() {
+        runCatching {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .build()
+                audioManager.requestAudioFocus(request)
+                serviceScope.launch {
+                    delay(1_200L)
+                    runCatching { audioManager.abandonAudioFocusRequest(request) }
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
         }
     }
 
