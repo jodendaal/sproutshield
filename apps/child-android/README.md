@@ -78,7 +78,7 @@ app/src/main/java/com/sproutshield/child/
 
 2. Open `apps/child-android` in Android Studio (Ladybug or newer recommended).
 3. Sync Gradle.
-4. Select an Android 9+ (API 28+) device or emulator.
+4. Select an Android 8+ (API 26+) device or emulator.
 5. Click **Run**.
 
 ### Command line

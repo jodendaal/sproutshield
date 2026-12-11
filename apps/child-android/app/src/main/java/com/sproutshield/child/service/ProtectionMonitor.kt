@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.os.Build
 import android.provider.Settings
 import androidx.core.location.LocationManagerCompat
 import com.sproutshield.child.admin.AdminReceiver
@@ -46,6 +47,9 @@ object ProtectionMonitor {
     }
 
     fun inspectPrivateDns(context: Context): PrivateDnsInfo {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return PrivateDnsInfo(mode = "off", conflict = false)
+        }
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return PrivateDnsInfo(mode = "off", conflict = false)
         val network = cm.activeNetwork ?: return PrivateDnsInfo(mode = "off", conflict = false)

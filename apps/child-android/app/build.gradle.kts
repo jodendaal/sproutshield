@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.sproutshield.child"
-        minSdk = 28
+        minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
