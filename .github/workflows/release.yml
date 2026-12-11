@@ -21,6 +21,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -138,6 +140,15 @@ jobs:
           cd ../../release
           sha256sum * > SHA256SUMS.txt
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ./release/sproutshield-android.apk
+            ./release/sproutshield-android.aab
+            ./release/sproutshield-child-windows-release.zip
+            ./release/*.exe
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -157,6 +168,18 @@ jobs:
             - The Windows installer requires Administrator rights and installs the SproutShield Child Agent as a Windows Service.
             - The standalone zip is useful if you prefer to install the service manually.
             - See [docs/REAL_DEVICE_TEST.md](https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md) for setup instructions.
+
+            ## Verification & Windows SmartScreen
+            - **Windows SmartScreen:** The Windows installer and binaries are not yet Authenticode-signed, so Windows Defender SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway** to install.
+            - **SHA-256 Checksums:** Compare your download against `SHA256SUMS.txt`:
+              ```powershell
+              Get-FileHash sproutshield-child-agent-*.exe -Algorithm SHA256
+              ```
+            - **GitHub Build Provenance:** Verify the artifact was built directly by GitHub Actions from this repository:
+              ```bash
+              gh attestation verify sproutshield-child-agent-X.Y.Z-setup.exe -R sproutshield/sproutshield
+              ```
+            - See [CODE_SIGNING.md](https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md) for full details.
           prerelease: ${{ steps.resolve.outputs.prerelease == 'true' }}
           files: ./release/*
           fail_on_unmatched_files: true
