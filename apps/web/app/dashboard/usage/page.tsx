@@ -266,14 +266,14 @@ export default function UsagePage() {
           (r: PolicyRule) => r.type === "app" && r.action === "block" && r.target === processName
         );
         if (existing) {
-          router.push(`/dashboard/devices/${singleSelectedDeviceId}/policy`);
+          router.push(`/dashboard/devices/${singleSelectedDeviceId}/policy?tab=apps`);
           return;
         }
         await api.updateDevicePolicy(singleSelectedDeviceId, {
           ...policy,
           rules: [...(policy.rules || []), { type: "app", action: "block", target: processName, details: {} }],
         });
-        router.push(`/dashboard/devices/${singleSelectedDeviceId}/policy`);
+        router.push(`/dashboard/devices/${singleSelectedDeviceId}/policy?tab=apps`);
       } catch (err: any) {
         setError(err.message);
       } finally {

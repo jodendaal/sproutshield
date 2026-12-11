@@ -98,9 +98,9 @@ export default function DeviceUsagePage() {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "1rem" }}>
         <h1 style={{ margin: 0 }}>App usage: {device?.name || deviceId}</h1>
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <Link href={`/dashboard/devices/${deviceId}/policy`} className="button secondary" style={{ padding: "0.4rem 0.75rem" }}>
+          <Link href={`/dashboard/devices/${deviceId}/policy?tab=screen_time`} className="button secondary" style={{ padding: "0.4rem 0.75rem" }}>
             <Settings size={16} />
-            Policy
+            Screen time policy
           </Link>
           <Link href={`/dashboard/devices/${deviceId}/usage`} className="button" style={{ padding: "0.4rem 0.75rem" }}>
             <BarChart3 size={16} />

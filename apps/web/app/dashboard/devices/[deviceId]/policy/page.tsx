@@ -102,6 +102,23 @@ export default function PolicyPage() {
   const { deviceId } = useParams() as { deviceId: string };
 
   const [activeTab, setActiveTab] = useState<PolicyTab>("web");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const rawTab = new URLSearchParams(window.location.search).get("tab");
+    if (rawTab === "web" || rawTab === "screen_time" || rawTab === "apps" || rawTab === "risk" || rawTab === "updates") {
+      setActiveTab(rawTab);
+    }
+  }, []);
+
+  function selectTab(nextTab: PolicyTab) {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", nextTab);
+      window.history.replaceState({}, "", url.toString());
+    }
+  }
   const [familyId, setFamilyId] = useState("");
   const [deviceName, setDeviceName] = useState("");
   const [devicePlatform, setDevicePlatform] = useState("");
@@ -586,7 +603,7 @@ export default function PolicyPage() {
               role="tab"
               aria-selected={active}
               className={active ? "" : "secondary"}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               style={{ padding: "0.45rem 0.85rem", fontSize: "0.88rem" }}
             >
               {tab.icon}
