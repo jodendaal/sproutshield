@@ -19,6 +19,8 @@ import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.PolicyRuleDto
 import com.sproutshield.child.data.remote.model.RefreshTokenRequest
 import com.sproutshield.child.data.remote.model.RefreshTokenResponse
+import com.sproutshield.child.data.remote.model.TimeRequestCreateDto
+import com.sproutshield.child.data.remote.model.TimeRequestDto
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
@@ -148,6 +150,27 @@ class MockSproutApi : SproutApi {
             )
         )
     }
+
+    override suspend fun postTimeRequest(
+        deviceId: String,
+        authHeader: String,
+        request: TimeRequestCreateDto
+    ): Response<TimeRequestDto> = Response.success(
+        TimeRequestDto(
+            id = "mock-time-req-${alertCounter.incrementAndGet()}",
+            deviceId = deviceId,
+            scope = request.scope,
+            target = request.target,
+            requestedMinutes = request.requestedMinutes,
+            reason = request.reason,
+            status = "pending"
+        )
+    )
+
+    override suspend fun getRecentTimeRequests(
+        deviceId: String,
+        authHeader: String
+    ): Response<List<TimeRequestDto>> = Response.success(emptyList())
 
     override suspend fun checkIn(
         deviceId: String,

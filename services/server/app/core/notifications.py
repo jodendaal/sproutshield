@@ -59,12 +59,23 @@ def _build_web_push_payload(alert: AlertNotification) -> tuple[dict[str, Any], s
         title = f"SproutShield Check-In ({alert.device_name})"
     elif category_lower == "geofence":
         title = f"SproutShield Location ({alert.device_name})"
+    elif category_lower == "time_request":
+        title = f"SproutShield Time Request ({alert.device_name})"
     else:
         title = f"SproutShield {alert.severity.upper()}: {category_label} ({alert.device_name})"
 
     conf_suffix = f" ({round(alert.confidence * 100)}% confidence)" if alert.confidence is not None else ""
-    url = "/dashboard/location" if category_lower in {"geofence", "check_in"} else "/dashboard/alerts"
-    is_urgent = SEVERITY_RANK.get(alert.severity.lower(), 0) >= 3 or category_lower in {"check_in", "tamper"}
+    if category_lower in {"geofence", "check_in"}:
+        url = "/dashboard/location"
+    elif category_lower == "time_request":
+        url = "/dashboard/devices"
+    else:
+        url = "/dashboard/alerts"
+    is_urgent = SEVERITY_RANK.get(alert.severity.lower(), 0) >= 3 or category_lower in {
+        "check_in",
+        "tamper",
+        "time_request",
+    }
     urgency = "high" if is_urgent else "normal"
 
     payload: dict[str, Any] = {

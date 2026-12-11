@@ -33,6 +33,8 @@ export const defaultScreenTime: ScreenTimeSettings = {
   daily_limit_minutes: null,
   app_limits: [],
   schedules: [],
+  allow_time_requests: true,
+  time_grants: [],
 };
 
 const WEEKDAYS: { day: number; label: string }[] = [
@@ -219,6 +221,9 @@ interface ScreenTimeEditorProps {
   recentApps: string[];
   pausingInternet: boolean;
   onQuickPause: (paused: boolean, durationMinutes?: number | null) => Promise<void> | void;
+  onGrantBonusTime?: (minutes: number, scope?: "device" | "app" | "schedule", target?: string | null) => Promise<void> | void;
+  onRevokeBonusTime?: (grantId: string) => Promise<void> | void;
+  grantingBonusTime?: boolean;
   onChange: (next: ScreenTimeSettings) => void;
 }
 
@@ -228,6 +233,9 @@ export default function ScreenTimeEditor({
   recentApps,
   pausingInternet,
   onQuickPause,
+  onGrantBonusTime,
+  onRevokeBonusTime,
+  grantingBonusTime = false,
   onChange,
 }: ScreenTimeEditorProps) {
   const [appDrafts, setAppDrafts] = useState<Record<string, string>>({});
@@ -458,6 +466,116 @@ export default function ScreenTimeEditor({
             )}
           </div>
         </div>
+      </div>
+
+      {/* 1b. Bonus Time & Request More Time */}
+      <div className="card">
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "0.85rem" }}>
+          <div style={{ flex: "1 1 280px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+              <h2 style={{ margin: 0 }}>Extra Time &amp; Child Requests</h2>
+              <span className={`badge ${screenTime.allow_time_requests !== false ? "badge-green" : "badge-muted"}`}>
+                {screenTime.allow_time_requests !== false ? "Requests On" : "Requests Off"}
+              </span>
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: "0.88rem", margin: "0.3rem 0 0" }}>
+              Grant temporary bonus minutes for today without changing permanent limits, and choose whether{" "}
+              {deviceName || "this device"} can send &ldquo;Request more time&rdquo; prompts.
+            </p>
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.5rem",
+                marginTop: "0.7rem",
+                fontSize: "0.88rem",
+                fontWeight: 500,
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={screenTime.allow_time_requests !== false}
+                onChange={(e) =>
+                  onChange({
+                    ...screenTime,
+                    allow_time_requests: e.target.checked,
+                  })
+                }
+              />
+              Allow child to request more time (on by default; uncheck for strict limits)
+            </label>
+          </div>
+
+          {onGrantBonusTime && (
+            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", alignItems: "center" }}>
+              {[15, 30, 60].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  className="secondary"
+                  disabled={grantingBonusTime}
+                  onClick={() => onGrantBonusTime(mins, "device", null)}
+                >
+                  <Plus size={14} />
+                  {mins === 60 ? "1h" : `${mins}m`} today
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {(screenTime.time_grants || []).length > 0 && (
+          <div style={{ marginTop: "0.85rem", display: "grid", gap: "0.45rem" }}>
+            <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--muted)" }}>
+              Active temporary grants
+            </div>
+            {(screenTime.time_grants || []).map((grant) => (
+              <div
+                key={grant.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.6rem",
+                  padding: "0.5rem 0.7rem",
+                  borderRadius: "0.45rem",
+                  background: "var(--bg)",
+                  border: "1px solid var(--border)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                <div>
+                  <strong>+{grant.bonus_minutes}m</strong>{" "}
+                  <span>
+                    {grant.scope === "app" && grant.target
+                      ? `for ${grant.target}`
+                      : grant.scope === "schedule"
+                        ? grant.target
+                          ? `bypass for "${grant.target}"`
+                          : "schedule bypass"
+                        : "daily screen time"}
+                  </span>
+                  {grant.note && (
+                    <span style={{ color: "var(--muted)" }}> — {grant.note}</span>
+                  )}
+                </div>
+                {onRevokeBonusTime && (
+                  <button
+                    type="button"
+                    className="ghost-danger"
+                    style={{ padding: "0.25rem 0.5rem", fontSize: "0.8rem" }}
+                    disabled={grantingBonusTime}
+                    onClick={() => onRevokeBonusTime(grant.id)}
+                  >
+                    <X size={13} />
+                    Revoke
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 2. Recurring Screen Time Schedules / Routines */}

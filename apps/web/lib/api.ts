@@ -196,6 +196,43 @@ export const api = {
         duration_minutes: durationMinutes ?? null,
       }),
     }) as Promise<DevicePauseResponse>,
+  getFamilyTimeRequests: (familyId: string, status: "pending" | "all" = "pending") =>
+    fetchJson(`/api/v1/families/${familyId}/time-requests?status=${status}`) as Promise<TimeRequest[]>,
+  resolveTimeRequest: (
+    deviceId: string,
+    requestId: string,
+    action: "approve" | "deny",
+    grantedMinutes?: number | null,
+    note?: string | null
+  ) =>
+    fetchJson(`/api/v1/devices/${deviceId}/time-requests/${requestId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({
+        action,
+        granted_minutes: grantedMinutes ?? null,
+        note: note ?? null,
+      }),
+    }) as Promise<TimeRequest>,
+  grantBonusTime: (
+    deviceId: string,
+    bonusMinutes: number,
+    scope: "device" | "app" | "schedule" = "device",
+    target?: string | null,
+    note?: string | null
+  ) =>
+    fetchJson(`/api/v1/devices/${deviceId}/bonus-time`, {
+      method: "POST",
+      body: JSON.stringify({
+        scope,
+        target: target ?? null,
+        bonus_minutes: bonusMinutes,
+        note: note ?? null,
+      }),
+    }) as Promise<BonusTimeGrantResponse>,
+  revokeBonusTime: (deviceId: string, grantId: string) =>
+    fetchJson(`/api/v1/devices/${deviceId}/bonus-time/${grantId}`, {
+      method: "DELETE",
+    }) as Promise<{ revoked: boolean; policy_version: number }>,
   getDeviceLocation: (id: string) => fetchJson(`/api/v1/devices/${id}/location`),
   getDeviceGeofences: (id: string) =>
     fetchJson(`/api/v1/devices/${id}/geofences`) as Promise<SavedPlace[]>,
@@ -607,12 +644,47 @@ export interface AppDailyLimit {
   daily_minutes: number;
 }
 
+export interface TimeGrant {
+  id: string;
+  scope: "device" | "app" | "schedule";
+  target: string | null;
+  bonus_minutes: number;
+  granted_at: string;
+  expires_at: string;
+  note: string | null;
+}
+
 export interface ScreenTimeSettings {
   internet_paused: boolean;
   pause_until: string | null;
   daily_limit_minutes: number | null;
   app_limits: AppDailyLimit[];
   schedules: ScheduleRoutine[];
+  allow_time_requests?: boolean;
+  time_grants?: TimeGrant[];
+}
+
+export interface TimeRequest {
+  id: string;
+  device_id: string;
+  device_name: string | null;
+  family_id: string;
+  scope: "device" | "app" | "schedule";
+  target: string | null;
+  requested_minutes: number;
+  granted_minutes: number | null;
+  reason: string | null;
+  status: "pending" | "approved" | "denied" | "expired";
+  parent_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by_user_id: string | null;
+}
+
+export interface BonusTimeGrantResponse {
+  device_id: string;
+  grant: TimeGrant;
+  policy_version: number;
 }
 
 export interface DevicePauseResponse {

@@ -22,7 +22,7 @@ from app.core.security import (
     verify_device_proof,
 )
 from app.crud import get_family, update_device_child
-from app.db.models import Device, FamilyMember, PolicyProfile, User, utc_now
+from app.db.models import Device, FamilyMember, PolicyProfile, TimeRequest, User, utc_now
 from app.db.models import Policy as PolicyModel
 from app.schemas import (
     AlertPayload,
@@ -30,6 +30,8 @@ from app.schemas import (
     AppUsageDaily,
     AppUsageDailyApp,
     AppUsagePayload,
+    BonusTimeGrantRequest,
+    BonusTimeGrantResponse,
     CategoryRiskSetting,
     CheckInPayload,
     ChildCheckInRequest,
@@ -47,6 +49,10 @@ from app.schemas import (
     PolicyUpdatePayload,
     SavedPlace,
     ScreenTimeSettings,
+    TimeGrant,
+    TimeRequestCreate,
+    TimeRequestOut,
+    TimeRequestResolveRequest,
     WebFilteringSettings,
 )
 from app.services.geofencing import (
@@ -184,19 +190,38 @@ def _member_role_for_device(db: Session, device: Device) -> str | None:
     return member.role if member else None
 
 
+def _to_naive_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is not None:
+        return dt.astimezone(UTC).replace(tzinfo=None)
+    return dt
+
+
 def normalize_screen_time(raw: dict | ScreenTimeSettings | None) -> ScreenTimeSettings:
-    """Parse ScreenTimeSettings and auto-clear an expired pause_until."""
+    """Parse ScreenTimeSettings, auto-clear expired pause_until, and prune expired time_grants."""
     if raw is None:
         return ScreenTimeSettings()
     st = raw if isinstance(raw, ScreenTimeSettings) else ScreenTimeSettings(**raw)
-    pause_until = st.pause_until
-    if pause_until is not None and pause_until.tzinfo is not None:
-        pause_until = pause_until.astimezone(UTC).replace(tzinfo=None)
-    if st.internet_paused and pause_until is not None and pause_until <= utc_now():
-        return st.model_copy(update={"internet_paused": False, "pause_until": None})
-    if pause_until != st.pause_until:
-        return st.model_copy(update={"pause_until": pause_until})
-    return st
+    now = utc_now()
+    pause_until = _to_naive_utc(st.pause_until) if st.pause_until is not None else None
+    internet_paused = st.internet_paused
+    if internet_paused and pause_until is not None and pause_until <= now:
+        internet_paused = False
+        pause_until = None
+
+    active_grants: list[TimeGrant] = []
+    for grant in st.time_grants or []:
+        g_at = _to_naive_utc(grant.granted_at)
+        e_at = _to_naive_utc(grant.expires_at)
+        if e_at > now:
+            active_grants.append(grant.model_copy(update={"granted_at": g_at, "expires_at": e_at}))
+
+    return st.model_copy(
+        update={
+            "internet_paused": internet_paused,
+            "pause_until": pause_until,
+            "time_grants": active_grants,
+        }
+    )
 
 
 def dump_screen_time_json(st: ScreenTimeSettings) -> dict:
@@ -205,7 +230,60 @@ def dump_screen_time_json(st: ScreenTimeSettings) -> dict:
     data = normalized.model_dump(mode="json")
     if normalized.pause_until is not None:
         data["pause_until"] = normalized.pause_until.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if normalized.time_grants:
+        data["time_grants"] = [
+            {
+                **g.model_dump(mode="json"),
+                "granted_at": g.granted_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "expires_at": g.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            for g in normalized.time_grants
+        ]
     return data
+
+
+def _build_time_grant(
+    scope: Literal["device", "app", "schedule"],
+    target: str | None,
+    bonus_minutes: int,
+    note: str | None = None,
+) -> TimeGrant:
+    now = utc_now()
+    expires_at = (
+        now + timedelta(minutes=bonus_minutes)
+        if scope == "schedule"
+        else now + timedelta(hours=24)
+    )
+    cleaned_target = (target or "").strip() or None
+    cleaned_note = (note or "").strip() or None
+    return TimeGrant(
+        id=secrets.token_hex(8),
+        scope=scope,
+        target=cleaned_target,
+        bonus_minutes=bonus_minutes,
+        granted_at=now,
+        expires_at=expires_at,
+        note=cleaned_note,
+    )
+
+
+def _serialize_time_request(req: TimeRequest, device_name: str | None = None) -> TimeRequestOut:
+    return TimeRequestOut(
+        id=req.id,
+        device_id=req.device_id,
+        device_name=device_name or (req.device.name if req.device else None),
+        family_id=req.family_id,
+        scope=req.scope,
+        target=req.target,
+        requested_minutes=req.requested_minutes,
+        granted_minutes=req.granted_minutes,
+        reason=req.reason,
+        status=req.status,
+        parent_note=req.parent_note,
+        created_at=req.created_at,
+        resolved_at=req.resolved_at,
+        resolved_by_user_id=req.resolved_by_user_id,
+    )
 
 
 def _ensure_role_default_policy(db: Session, device: Device) -> PolicyModel:
@@ -1233,6 +1311,234 @@ def pause_device_internet(
         pause_until=next_st.pause_until,
         policy_version=policy.version,
     )
+
+
+@router.post("/{device_id}/time-requests", response_model=TimeRequestOut, status_code=status.HTTP_201_CREATED)
+def create_time_request(
+    device_id: str,
+    payload: TimeRequestCreate,
+    background_tasks: BackgroundTasks,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device mismatch")
+
+    record_device_contact(db, device)
+    policy = _ensure_role_default_policy(db, device)
+    current_st = normalize_screen_time(policy.screen_time)
+    if not current_st.allow_time_requests:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Time requests are disabled by family policy",
+        )
+
+    cleaned_target = (payload.target or "").strip() or None
+    cleaned_reason = (payload.reason or "").strip() or None
+
+    # Deduplicate: return existing pending request for the same scope/target within the last 6 hours.
+    cutoff = utc_now() - timedelta(hours=6)
+    existing = (
+        db.query(TimeRequest)
+        .filter(
+            TimeRequest.device_id == device.id,
+            TimeRequest.status == "pending",
+            TimeRequest.scope == payload.scope,
+            TimeRequest.target == cleaned_target,
+            TimeRequest.created_at >= cutoff,
+        )
+        .order_by(TimeRequest.created_at.desc())
+        .first()
+    )
+    if existing:
+        existing.requested_minutes = payload.requested_minutes
+        if cleaned_reason:
+            existing.reason = cleaned_reason
+        db.commit()
+        db.refresh(existing)
+        return _serialize_time_request(existing, device_name=device.name)
+
+    req = TimeRequest(
+        device_id=device.id,
+        family_id=device.family_id,
+        scope=payload.scope,
+        target=cleaned_target,
+        requested_minutes=payload.requested_minutes,
+        reason=cleaned_reason,
+        status="pending",
+    )
+    db.add(req)
+    db.commit()
+    db.refresh(req)
+
+    scope_desc = (
+        f"for {cleaned_target}"
+        if cleaned_target
+        else ("for this schedule" if payload.scope == "schedule" else "of screen time")
+    )
+    reason_suffix = f' — "{cleaned_reason}"' if cleaned_reason else ""
+    summary = f"Asked for +{payload.requested_minutes}m {scope_desc}{reason_suffix}."
+    background_tasks.add_task(
+        notification_service.notify_alert,
+        AlertNotification(
+            alert_id=req.id,
+            device_id=device.id,
+            device_name=device.name,
+            category="time_request",
+            severity="medium",
+            summary=summary,
+            family_id=device.family_id,
+        ),
+    )
+
+    return _serialize_time_request(req, device_name=device.name)
+
+
+@router.get("/{device_id}/time-requests/recent", response_model=list[TimeRequestOut])
+def list_recent_device_time_requests(
+    device_id: str,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Device mismatch")
+
+    cutoff = utc_now() - timedelta(hours=24)
+    rows = (
+        db.query(TimeRequest)
+        .filter(TimeRequest.device_id == device.id, TimeRequest.created_at >= cutoff)
+        .order_by(TimeRequest.created_at.desc())
+        .limit(10)
+        .all()
+    )
+    return [_serialize_time_request(r, device_name=device.name) for r in rows]
+
+
+@router.post("/{device_id}/time-requests/{request_id}/resolve", response_model=TimeRequestOut)
+def resolve_time_request(
+    device_id: str,
+    request_id: str,
+    payload: TimeRequestResolveRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    req = (
+        db.query(TimeRequest)
+        .filter(TimeRequest.id == request_id, TimeRequest.device_id == device.id)
+        .first()
+    )
+    if not req:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time request not found")
+
+    now = utc_now()
+    req.resolved_at = now
+    req.resolved_by_user_id = current_user.id
+    req.parent_note = (payload.note or "").strip() or None
+
+    if payload.action == "approve":
+        minutes = payload.granted_minutes or req.requested_minutes
+        req.status = "approved"
+        req.granted_minutes = minutes
+
+        policy = _ensure_role_default_policy(db, device)
+        current_st = normalize_screen_time(policy.screen_time)
+        grant = _build_time_grant(
+            scope=req.scope,
+            target=req.target,
+            bonus_minutes=minutes,
+            note=req.parent_note or req.reason,
+        )
+        next_grants = [*current_st.time_grants, grant]
+        next_st = current_st.model_copy(update={"time_grants": next_grants})
+        policy.version += 1
+        policy.screen_time = dump_screen_time_json(next_st)
+    else:
+        req.status = "denied"
+        req.granted_minutes = 0
+
+    db.commit()
+    db.refresh(req)
+    return _serialize_time_request(req, device_name=device.name)
+
+
+@router.post("/{device_id}/bonus-time", response_model=BonusTimeGrantResponse)
+def grant_bonus_time(
+    device_id: str,
+    payload: BonusTimeGrantRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    policy = _ensure_role_default_policy(db, device)
+    current_st = normalize_screen_time(policy.screen_time)
+    grant = _build_time_grant(
+        scope=payload.scope,
+        target=payload.target,
+        bonus_minutes=payload.bonus_minutes,
+        note=payload.note,
+    )
+    next_st = current_st.model_copy(update={"time_grants": [*current_st.time_grants, grant]})
+    policy.version += 1
+    policy.screen_time = dump_screen_time_json(next_st)
+    db.commit()
+
+    return BonusTimeGrantResponse(
+        device_id=device.id,
+        grant=grant,
+        policy_version=policy.version,
+    )
+
+
+@router.delete("/{device_id}/bonus-time/{grant_id}")
+def revoke_bonus_time(
+    device_id: str,
+    grant_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+
+    family = get_family(db, device.family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    policy = _ensure_role_default_policy(db, device)
+    current_st = normalize_screen_time(policy.screen_time)
+    remaining = [g for g in current_st.time_grants if g.id != grant_id]
+    if len(remaining) == len(current_st.time_grants):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bonus grant not found")
+
+    next_st = current_st.model_copy(update={"time_grants": remaining})
+    policy.version += 1
+    policy.screen_time = dump_screen_time_json(next_st)
+    db.commit()
+    return {"revoked": True, "policy_version": policy.version}
 
 
 @router.post("/{device_id}/alerts", status_code=status.HTTP_201_CREATED)

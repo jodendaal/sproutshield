@@ -265,12 +265,67 @@ class AppDailyLimit(BaseModel):
     daily_minutes: int = Field(..., ge=1, le=1440)
 
 
+class TimeGrant(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    scope: Literal["device", "app", "schedule"] = "device"
+    target: str | None = Field(None, max_length=200)
+    bonus_minutes: int = Field(..., ge=5, le=240)
+    granted_at: datetime
+    expires_at: datetime
+    note: str | None = Field(None, max_length=120)
+
+
 class ScreenTimeSettings(BaseModel):
     internet_paused: bool = False
     pause_until: datetime | None = None
     daily_limit_minutes: int | None = Field(None, ge=5, le=1440)
     app_limits: list[AppDailyLimit] = Field(default_factory=list)
     schedules: list[ScheduleRoutine] = Field(default_factory=list)
+    allow_time_requests: bool = True
+    time_grants: list[TimeGrant] = Field(default_factory=list)
+
+
+class TimeRequestCreate(BaseModel):
+    scope: Literal["device", "app", "schedule"] = "device"
+    target: str | None = Field(None, max_length=200)
+    requested_minutes: int = Field(15, ge=5, le=120)
+    reason: str | None = Field(None, max_length=120)
+
+
+class TimeRequestResolveRequest(BaseModel):
+    action: Literal["approve", "deny"]
+    granted_minutes: int | None = Field(None, ge=5, le=240)
+    note: str | None = Field(None, max_length=120)
+
+
+class TimeRequestOut(BaseModel):
+    id: str
+    device_id: str
+    device_name: str | None = None
+    family_id: str
+    scope: Literal["device", "app", "schedule"]
+    target: str | None = None
+    requested_minutes: int
+    granted_minutes: int | None = None
+    reason: str | None = None
+    status: Literal["pending", "approved", "denied", "expired"]
+    parent_note: str | None = None
+    created_at: datetime
+    resolved_at: datetime | None = None
+    resolved_by_user_id: str | None = None
+
+
+class BonusTimeGrantRequest(BaseModel):
+    scope: Literal["device", "app", "schedule"] = "device"
+    target: str | None = Field(None, max_length=200)
+    bonus_minutes: int = Field(15, ge=5, le=240)
+    note: str | None = Field(None, max_length=120)
+
+
+class BonusTimeGrantResponse(BaseModel):
+    device_id: str
+    grant: TimeGrant
+    policy_version: int
 
 
 class DevicePauseRequest(BaseModel):

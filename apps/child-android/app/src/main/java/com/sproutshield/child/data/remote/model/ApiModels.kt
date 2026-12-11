@@ -68,12 +68,45 @@ data class AppDailyLimitDto(
     @SerializedName("daily_minutes") val dailyMinutes: Int? = null
 )
 
+data class TimeGrantDto(
+    val id: String? = null,
+    val scope: String? = null,
+    val target: String? = null,
+    @SerializedName("bonus_minutes") val bonusMinutes: Int? = null,
+    @SerializedName("granted_at") val grantedAt: String? = null,
+    @SerializedName("expires_at") val expiresAt: String? = null,
+    val note: String? = null
+)
+
 data class ScreenTimeSettingsDto(
     @SerializedName("internet_paused") val internetPaused: Boolean? = null,
     @SerializedName("pause_until") val pauseUntil: String? = null,
     @SerializedName("daily_limit_minutes") val dailyLimitMinutes: Int? = null,
     @SerializedName("app_limits") val appLimits: List<AppDailyLimitDto>? = null,
-    val schedules: List<ScheduleRoutineDto>? = null
+    val schedules: List<ScheduleRoutineDto>? = null,
+    @SerializedName("allow_time_requests") val allowTimeRequests: Boolean? = null,
+    @SerializedName("time_grants") val timeGrants: List<TimeGrantDto>? = null
+)
+
+data class TimeRequestCreateDto(
+    val scope: String = "device",
+    val target: String? = null,
+    @SerializedName("requested_minutes") val requestedMinutes: Int = 15,
+    val reason: String? = null
+)
+
+data class TimeRequestDto(
+    val id: String,
+    @SerializedName("device_id") val deviceId: String,
+    val scope: String,
+    val target: String? = null,
+    @SerializedName("requested_minutes") val requestedMinutes: Int,
+    @SerializedName("granted_minutes") val grantedMinutes: Int? = null,
+    val reason: String? = null,
+    val status: String,
+    @SerializedName("parent_note") val parentNote: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("resolved_at") val resolvedAt: String? = null
 )
 
 data class WebFilteringSettingsDto(

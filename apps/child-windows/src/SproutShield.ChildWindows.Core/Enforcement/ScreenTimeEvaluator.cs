@@ -97,10 +97,21 @@ public static class ScreenTimeEvaluator
         if (st is null)
             return new AppBlockDecision(false);
 
-        // 2. Active recurring schedules.
+        var activeGrants = st.TimeGrants
+            .Where(g => g.ExpiresAt > utcNow && g.BonusMinutes > 0)
+            .ToList();
+
+        // 2. Active recurring schedules (honoring temporary schedule bypass grants).
         foreach (var schedule in st.Schedules)
         {
             if (!IsScheduleActive(schedule, localNow))
+                continue;
+
+            var bypassed = activeGrants.Any(g =>
+                string.Equals(g.Scope, "schedule", StringComparison.OrdinalIgnoreCase) &&
+                (string.IsNullOrWhiteSpace(g.Target) ||
+                 string.Equals(g.Target, schedule.Name, StringComparison.OrdinalIgnoreCase)));
+            if (bypassed)
                 continue;
 
             if (string.Equals(schedule.Mode, "allow_only", StringComparison.OrdinalIgnoreCase))
@@ -117,7 +128,7 @@ public static class ScreenTimeEvaluator
             }
         }
 
-        // 3. Daily time limits (per-app & total device budget).
+        // 3. Daily time limits (per-app & total device budget, including today's bonus grants).
         var today = localNow.ToString("yyyy-MM-dd");
         if (usage is not null && string.Equals(usage.Date, today, StringComparison.Ordinal))
         {
@@ -133,21 +144,39 @@ public static class ScreenTimeEvaluator
                         usedSeconds += sec;
                 }
 
-                if (usedSeconds >= limit.DailyMinutes * 60)
+                var appBonusMinutes = activeGrants
+                    .Where(g =>
+                        string.Equals(g.Scope, "app", StringComparison.OrdinalIgnoreCase) &&
+                        IsSameLocalDay(g, localNow) &&
+                        !string.IsNullOrWhiteSpace(g.Target) &&
+                        (AppTargetMatcher.Matches(g.Target, processName) ||
+                         string.Equals(g.Target, limit.Target, StringComparison.OrdinalIgnoreCase)))
+                    .Sum(g => g.BonusMinutes);
+
+                if (usedSeconds >= (limit.DailyMinutes + appBonusMinutes) * 60)
                     return new AppBlockDecision(true, $"daily_app_limit:{limit.Target}");
             }
 
             if (st.DailyLimitMinutes is int dailyCap &&
                 dailyCap > 0 &&
-                isInteractiveUserWindow &&
-                usage.TotalSeconds >= dailyCap * 60)
+                isInteractiveUserWindow)
             {
-                return new AppBlockDecision(true, "daily_device_limit");
+                var deviceBonusMinutes = activeGrants
+                    .Where(g =>
+                        string.Equals(g.Scope, "device", StringComparison.OrdinalIgnoreCase) &&
+                        IsSameLocalDay(g, localNow))
+                    .Sum(g => g.BonusMinutes);
+
+                if (usage.TotalSeconds >= (dailyCap + deviceBonusMinutes) * 60)
+                    return new AppBlockDecision(true, "daily_device_limit");
             }
         }
 
         return new AppBlockDecision(false);
     }
+
+    private static bool IsSameLocalDay(TimeGrant grant, DateTime localNow) =>
+        grant.GrantedAt.ToLocalTime().Date == localNow.Date;
 
     private static int ToIsoWeekday(DayOfWeek day) =>
         day == DayOfWeek.Sunday ? 7 : (int)day;

@@ -3,7 +3,10 @@ package com.sproutshield.child.service
 import com.sproutshield.child.data.model.Policy
 import com.sproutshield.child.data.model.ScheduleRoutine
 import com.sproutshield.child.data.model.ScreenTimeSettings
+import com.sproutshield.child.data.model.TimeGrant
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 data class AppBlockDecision(
     val shouldBlock: Boolean,
@@ -66,7 +69,8 @@ object ScreenTimeEvaluator {
         selfPackageName: String,
         todayUsageSecondsByPackage: Map<String, Int> = emptyMap(),
         dynamicExemptPackages: Set<String> = emptySet(),
-        localNow: LocalDateTime = LocalDateTime.now()
+        localNow: LocalDateTime = LocalDateTime.now(),
+        nowEpochMs: Long = System.currentTimeMillis()
     ): AppBlockDecision {
         if (AppTargetMatcher.isAlwaysExemptPackage(packageName, selfPackageName, dynamicExemptPackages)) {
             return AppBlockDecision(false)
@@ -86,10 +90,16 @@ object ScreenTimeEvaluator {
         }
 
         val st = policy.screenTime
+        val activeGrants = st.timeGrants.filter { it.expiresAtEpochMs > nowEpochMs }
 
-        // 2. Active recurring schedules.
+        // 2. Active recurring schedules (honoring temporary schedule bypass grants).
         for (schedule in st.schedules) {
             if (!isScheduleActive(schedule, localNow)) continue
+            val bypassed = activeGrants.any { g ->
+                g.scope.equals("schedule", ignoreCase = true) &&
+                    (g.target.isNullOrBlank() || g.target.equals(schedule.name, ignoreCase = true))
+            }
+            if (bypassed) continue
 
             if (schedule.mode.equals("allow_only", ignoreCase = true)) {
                 val allowed = schedule.allowedApps.any { AppTargetMatcher.matches(it, packageName) }
@@ -112,35 +122,57 @@ object ScreenTimeEvaluator {
             }
         }
 
-        // 3. Per-app daily time limits.
+        // 3. Per-app daily time limits (including today's bonus grants).
         for (limit in st.appLimits) {
             if (limit.dailyMinutes <= 0 || !AppTargetMatcher.matches(limit.target, packageName)) continue
             val usedSec = todayUsageSecondsByPackage.entries
                 .filter { (pkg, _) -> AppTargetMatcher.matches(limit.target, pkg) }
                 .sumOf { it.value }
-            if (usedSec >= limit.dailyMinutes * 60) {
+            val appBonusMinutes = activeGrants
+                .filter { g ->
+                    g.scope.equals("app", ignoreCase = true) &&
+                        isSameLocalDay(g, localNow) &&
+                        (g.target != null && (
+                            AppTargetMatcher.matches(g.target, packageName) ||
+                                g.target.equals(limit.target, ignoreCase = true)
+                            ))
+                }
+                .sumOf { it.bonusMinutes }
+            val effectiveMinutes = limit.dailyMinutes + appBonusMinutes
+            if (usedSec >= effectiveMinutes * 60) {
                 return AppBlockDecision(
                     shouldBlock = true,
                     reasonCode = "daily_app_limit:${limit.target}",
-                    userMessage = "Daily ${limit.dailyMinutes}-minute limit reached for ${limit.target}."
+                    userMessage = "Daily $effectiveMinutes-minute limit reached for ${limit.target}."
                 )
             }
         }
 
-        // 4. Total daily device screen-time limit.
+        // 4. Total daily device screen-time limit (including today's bonus grants).
         val dailyCap = st.dailyLimitMinutes
         if (dailyCap != null && dailyCap > 0) {
             val totalTodaySec = todayUsageSecondsByPackage.values.sum()
-            if (totalTodaySec >= dailyCap * 60) {
+            val deviceBonusMinutes = activeGrants
+                .filter { g -> g.scope.equals("device", ignoreCase = true) && isSameLocalDay(g, localNow) }
+                .sumOf { it.bonusMinutes }
+            val effectiveCap = dailyCap + deviceBonusMinutes
+            if (totalTodaySec >= effectiveCap * 60) {
                 return AppBlockDecision(
                     shouldBlock = true,
                     reasonCode = "daily_device_limit",
-                    userMessage = "Daily screen-time limit ($dailyCap min) reached for today."
+                    userMessage = "Daily screen-time limit ($effectiveCap min) reached for today."
                 )
             }
         }
 
         return AppBlockDecision(false)
+    }
+
+    private fun isSameLocalDay(grant: TimeGrant, localNow: LocalDateTime): Boolean {
+        val grantedDate = Instant.ofEpochMilli(grant.grantedAtEpochMs)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+        return grantedDate == localNow.toLocalDate()
     }
 
     private fun parseMinutes(hhmm: String): Int? {

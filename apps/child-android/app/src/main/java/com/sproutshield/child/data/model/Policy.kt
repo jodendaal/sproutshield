@@ -169,12 +169,24 @@ data class AppDailyLimit(
     val dailyMinutes: Int
 )
 
+data class TimeGrant(
+    val id: String,
+    val scope: String = "device", // "device" | "app" | "schedule"
+    val target: String? = null,
+    val bonusMinutes: Int,
+    val grantedAtEpochMs: Long,
+    val expiresAtEpochMs: Long,
+    val note: String? = null
+)
+
 data class ScreenTimeSettings(
     val internetPaused: Boolean = false,
     val pauseUntilEpochMs: Long? = null,
     val dailyLimitMinutes: Int? = null,
     val appLimits: List<AppDailyLimit> = emptyList(),
-    val schedules: List<ScheduleRoutine> = emptyList()
+    val schedules: List<ScheduleRoutine> = emptyList(),
+    val allowTimeRequests: Boolean = true,
+    val timeGrants: List<TimeGrant> = emptyList()
 )
 
 data class CategoryRiskSetting(
@@ -407,6 +419,22 @@ fun PolicyResponse.toPolicy(): Policy {
                     allowedApps = s.allowedApps.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
                     blockedCategories = s.blockedCategories.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet(),
                     blockedDomains = s.blockedDomains.orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+                )
+            },
+            allowTimeRequests = dto.allowTimeRequests ?: true,
+            timeGrants = dto.timeGrants.orEmpty().mapNotNull { g ->
+                val id = g.id?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val mins = g.bonusMinutes?.takeIf { it > 0 } ?: return@mapNotNull null
+                val grantedAt = parseIsoToEpochMs(g.grantedAt) ?: return@mapNotNull null
+                val expiresAt = parseIsoToEpochMs(g.expiresAt) ?: return@mapNotNull null
+                TimeGrant(
+                    id = id,
+                    scope = g.scope?.trim()?.lowercase() ?: "device",
+                    target = g.target?.trim()?.takeIf { it.isNotEmpty() },
+                    bonusMinutes = mins,
+                    grantedAtEpochMs = grantedAt,
+                    expiresAtEpochMs = expiresAt,
+                    note = g.note?.trim()?.takeIf { it.isNotEmpty() }
                 )
             }
         )
