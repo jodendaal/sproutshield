@@ -119,6 +119,7 @@ interface SproutApi {
     @GET("updates/latest")
     suspend fun getLatestUpdate(
         @Query("platform") platform: String,
-        @Query("current_version") currentVersion: String
+        @Query("current_version") currentVersion: String,
+        @Query("refresh") refresh: Boolean = false
     ): Response<UpdateManifestDto>
 }

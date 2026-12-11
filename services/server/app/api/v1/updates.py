@@ -4,14 +4,14 @@ import re
 import time
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel
 
 from app.core.config import settings
 
 router = APIRouter(prefix="/updates", tags=["updates"])
 
-_release_cache: dict = {"fetched_at": 0.0, "data": None}
+_release_cache: dict = {"fetched_at": 0.0, "data": None, "etag": None}
 
 
 class UpdateManifestResponse(BaseModel):
@@ -46,18 +46,31 @@ def _parse_sha256sums(text: str) -> dict[str, str]:
     return sums
 
 
-async def _fetch_latest_release() -> dict:
+async def _fetch_latest_release(force_refresh: bool = False) -> dict:
     now = time.monotonic()
-    if _release_cache["data"] is not None and (now - _release_cache["fetched_at"]) < settings.update_cache_ttl_seconds:
+    if (
+        not force_refresh
+        and _release_cache["data"] is not None
+        and (now - _release_cache["fetched_at"]) < settings.update_cache_ttl_seconds
+    ):
         return _release_cache["data"]
 
     url = f"https://api.github.com/repos/{settings.update_github_repo}/releases/latest"
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "SproutShield-Server"}
+    cached_etag = _release_cache.get("etag")
+    if _release_cache["data"] is not None and isinstance(cached_etag, str) and cached_etag:
+        headers["If-None-Match"] = cached_etag
+
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
             resp = await client.get(url, headers=headers)
+            if resp.status_code == status.HTTP_304_NOT_MODIFIED and _release_cache["data"] is not None:
+                _release_cache["fetched_at"] = now
+                return _release_cache["data"]
             resp.raise_for_status()
             release = resp.json()
+            raw_etag = resp.headers.get("etag")
+            etag = raw_etag if isinstance(raw_etag, str) and raw_etag else None
         except httpx.HTTPError as exc:
             if _release_cache["data"] is not None:
                 return _release_cache["data"]
@@ -80,15 +93,19 @@ async def _fetch_latest_release() -> dict:
     cached = {"release": release, "checksums": checksums}
     _release_cache["data"] = cached
     _release_cache["fetched_at"] = now
+    _release_cache["etag"] = etag
     return cached
 
 
 @router.get("/latest", response_model=UpdateManifestResponse)
 async def get_latest_update(
+    response: Response,
     platform: str = Query(..., pattern="^(windows|android)$"),
     current_version: str | None = Query(None, max_length=32),
+    refresh: bool = Query(False),
 ):
-    cached = await _fetch_latest_release()
+    response.headers["Cache-Control"] = "no-store"
+    cached = await _fetch_latest_release(force_refresh=refresh)
     release = cached["release"]
     checksums: dict[str, str] = cached["checksums"]
 

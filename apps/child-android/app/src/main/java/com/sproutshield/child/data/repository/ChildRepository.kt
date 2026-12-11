@@ -378,10 +378,10 @@ class ChildRepository private constructor(context: Context) {
         }
 
     /** Check if a newer Android APK release is available. */
-    suspend fun getLatestUpdate(): Result<UpdateManifestDto> =
+    suspend fun getLatestUpdate(forceRefresh: Boolean = false): Result<UpdateManifestDto> =
         withContext(Dispatchers.IO) {
             try {
-                val response = api.getLatestUpdate("android", BuildConfig.VERSION_NAME)
+                val response = api.getLatestUpdate("android", BuildConfig.VERSION_NAME, forceRefresh)
                 response.body()?.let { Result.success(it) }
                     ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
             } catch (e: Exception) {
