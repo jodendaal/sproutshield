@@ -2,6 +2,26 @@ export const PLAYBACK_TICK_MS = 50;
 export const PLAYBACK_SEGMENTS_PER_SECOND_AT_1X = 1;
 export const PLAYBACK_STATIONARY_RADIUS_METERS = 25;
 
+export type DistanceUnit = "km" | "mi";
+
+const METERS_PER_MILE = 1609.344;
+const FEET_PER_METER = 3.28084;
+
+export function formatDistance(meters: number, unit: DistanceUnit): string {
+  const safeMeters = Number.isFinite(meters) && meters > 0 ? meters : 0;
+  if (unit === "mi") {
+    const miles = safeMeters / METERS_PER_MILE;
+    if (miles >= 0.1) {
+      return `${miles.toFixed(1)} mi`;
+    }
+    return `${Math.round(safeMeters * FEET_PER_METER)} ft`;
+  }
+  if (safeMeters >= 1000) {
+    return `${(safeMeters / 1000).toFixed(1)} km`;
+  }
+  return `${Math.round(safeMeters)} m`;
+}
+
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const r = 6_371_000;
   const toRad = (deg: number) => (deg * Math.PI) / 180;

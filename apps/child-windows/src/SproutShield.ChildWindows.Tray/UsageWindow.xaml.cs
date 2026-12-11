@@ -99,6 +99,9 @@ public partial class UsageWindow : Window
     private long _playbackCurrentMs;
     private double _playbackProgress;
     private double _playbackSpeed = 0.5;
+    private DistanceUnit _distanceUnit = LoadDistanceUnitPreference();
+    private double _lastTotalDistanceMeters;
+    private bool _hasLoadedDistance;
     private bool _isPlaying;
     private List<long> _playbackStepTimes = new();
     private bool _suppressPlaybackSliderChange;
@@ -599,7 +602,9 @@ public partial class UsageWindow : Window
             var totalStops = res.Devices.Sum(d => d.Summary.StopCount);
             var totalPoints = res.Devices.Sum(d => d.Summary.PointCount);
 
-            LocDistanceText.Text = totalDist >= 1000 ? $"{totalDist / 1000.0:0.1} km" : $"{Math.Round(totalDist)} m";
+            _lastTotalDistanceMeters = totalDist;
+            _hasLoadedDistance = true;
+            LocDistanceText.Text = LocationPlaybackPacer.FormatDistance(totalDist, _distanceUnit);
             LocStopsCountText.Text = totalStops.ToString();
             LocPointsCountText.Text = totalPoints.ToString();
 
@@ -850,6 +855,55 @@ public partial class UsageWindow : Window
         else
         {
             SetPlaybackProgress(next);
+        }
+    }
+
+    private static string UiPrefsFilePath => System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SproutShield",
+        "ui-prefs.json");
+
+    private static DistanceUnit LoadDistanceUnitPreference()
+    {
+        try
+        {
+            if (!File.Exists(UiPrefsFilePath)) return DistanceUnit.Km;
+            using var doc = JsonDocument.Parse(File.ReadAllText(UiPrefsFilePath));
+            if (doc.RootElement.TryGetProperty("distanceUnit", out var prop) &&
+                string.Equals(prop.GetString(), "mi", StringComparison.OrdinalIgnoreCase))
+            {
+                return DistanceUnit.Mi;
+            }
+        }
+        catch
+        {
+            // Ignore preference read errors
+        }
+        return DistanceUnit.Km;
+    }
+
+    private static void SaveDistanceUnitPreference(DistanceUnit unit)
+    {
+        try
+        {
+            var dir = System.IO.Path.GetDirectoryName(UiPrefsFilePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var payload = JsonSerializer.Serialize(new { distanceUnit = unit == DistanceUnit.Mi ? "mi" : "km" });
+            File.WriteAllText(UiPrefsFilePath, payload);
+        }
+        catch
+        {
+            // Ignore preference write errors
+        }
+    }
+
+    private void LocDistanceCard_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        _distanceUnit = _distanceUnit == DistanceUnit.Km ? DistanceUnit.Mi : DistanceUnit.Km;
+        SaveDistanceUnitPreference(_distanceUnit);
+        if (_hasLoadedDistance)
+        {
+            LocDistanceText.Text = LocationPlaybackPacer.FormatDistance(_lastTotalDistanceMeters, _distanceUnit);
         }
     }
 

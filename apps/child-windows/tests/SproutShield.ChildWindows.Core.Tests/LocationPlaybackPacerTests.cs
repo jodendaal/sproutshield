@@ -92,4 +92,13 @@ public class LocationPlaybackPacerTests
         var steps = LocationPlaybackPacer.BuildStepTimestamps(new[] { points });
         Assert.Equal(new List<long> { 1000L, 3000L, 5000L, 6000L }, steps);
     }
+
+    [Fact]
+    public void FormatDistance_FormatsKmAndMilesCorrectly()
+    {
+        Assert.Equal("450 m", LocationPlaybackPacer.FormatDistance(450.0, DistanceUnit.Km));
+        Assert.Equal("2.5 km", LocationPlaybackPacer.FormatDistance(2500.0, DistanceUnit.Km));
+        Assert.Equal("328 ft", LocationPlaybackPacer.FormatDistance(100.0, DistanceUnit.Mi));
+        Assert.Equal("1.0 mi", LocationPlaybackPacer.FormatDistance(1609.344, DistanceUnit.Mi));
+    }
 }

@@ -101,6 +101,33 @@ internal const val PLAYBACK_TICK_MS = 50L
 internal const val PLAYBACK_SEGMENTS_PER_SECOND_AT_1X = 1.0
 internal const val PLAYBACK_STATIONARY_RADIUS_METERS = 25.0
 private const val MIN_FIT_BOUNDING_SPAN_DEGREES = 1e-4
+private const val UI_PREFS_NAME = "sproutshield_ui_prefs"
+private const val KEY_DISTANCE_UNIT = "distance_unit"
+private const val METERS_PER_MILE = 1609.344
+private const val FEET_PER_METER = 3.28084
+
+internal enum class DistanceUnit(val prefValue: String) {
+    KM("km"),
+    MI("mi")
+}
+
+internal fun formatDistance(meters: Double, unit: DistanceUnit): String {
+    val safeMeters = if (meters.isFinite() && meters > 0.0) meters else 0.0
+    return if (unit == DistanceUnit.MI) {
+        val miles = safeMeters / METERS_PER_MILE
+        if (miles >= 0.1) {
+            "${java.lang.String.format(java.util.Locale.US, "%.1f", miles)} mi"
+        } else {
+            "${(safeMeters * FEET_PER_METER).roundToInt()} ft"
+        }
+    } else {
+        if (safeMeters >= 1000.0) {
+            "${java.lang.String.format(java.util.Locale.US, "%.1f", safeMeters / 1000.0)} km"
+        } else {
+            "${safeMeters.roundToInt()} m"
+        }
+    }
+}
 
 private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val r = 6_371_000.0
@@ -321,6 +348,11 @@ fun LocationHistorySection(
     var playbackProgress by remember { mutableStateOf<Double?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var playbackSpeed by remember { mutableStateOf(0.5) }
+    var distanceUnit by remember {
+        val saved = context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_DISTANCE_UNIT, DistanceUnit.KM.prefValue)
+        mutableStateOf(if (saved == DistanceUnit.MI.prefValue) DistanceUnit.MI else DistanceUnit.KM)
+    }
     var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
     val mapCameraState = remember { OsmMapCameraState() }
 
@@ -730,9 +762,17 @@ fun LocationHistorySection(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricBox(
-                label = "Distance",
-                value = if (totalDist >= 1000) "${"%.1f".format(totalDist / 1000.0)} km" else "${totalDist.roundToInt()} m",
-                modifier = Modifier.weight(1f)
+                label = "Distance (${if (distanceUnit == DistanceUnit.KM) "km/mi" else "mi/km"})",
+                value = formatDistance(totalDist, distanceUnit),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    val next = if (distanceUnit == DistanceUnit.KM) DistanceUnit.MI else DistanceUnit.KM
+                    distanceUnit = next
+                    context.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_DISTANCE_UNIT, next.prefValue)
+                        .apply()
+                }
             )
             MetricBox(label = "Stops", value = totalStops.toString(), modifier = Modifier.weight(1f))
             MetricBox(label = "Points", value = totalPoints.toString(), modifier = Modifier.weight(1f))
@@ -928,8 +968,14 @@ fun LocationHistorySection(
 }
 
 @Composable
-private fun MetricBox(label: String, value: String, modifier: Modifier = Modifier) {
-    SproutSectionCard(modifier = modifier, contentPadding = PaddingValues(10.dp)) {
+private fun MetricBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val cardModifier = if (onClick != null) modifier.clickable { onClick() } else modifier
+    SproutSectionCard(modifier = cardModifier, contentPadding = PaddingValues(10.dp)) {
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SproutPrimary)

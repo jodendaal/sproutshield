@@ -1,7 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace SproutShield.ChildWindows.Core;
+
+public enum DistanceUnit
+{
+    Km,
+    Mi
+}
 
 /// <summary>
 /// Drives even-paced point-to-point location history playback in segment-index space.
@@ -11,6 +18,28 @@ public static class LocationPlaybackPacer
     public const int TickMs = 50;
     public const double SegmentsPerSecondAt1x = 1.0;
     public const double StationaryRadiusMeters = 25.0;
+    private const double MetersPerMile = 1609.344;
+    private const double FeetPerMeter = 3.28084;
+
+    public static string FormatDistance(double meters, DistanceUnit unit)
+    {
+        var safeMeters = double.IsFinite(meters) && meters > 0 ? meters : 0.0;
+        if (unit == DistanceUnit.Mi)
+        {
+            var miles = safeMeters / MetersPerMile;
+            if (miles >= 0.1)
+            {
+                return $"{miles.ToString("0.0", CultureInfo.InvariantCulture)} mi";
+            }
+            return $"{Math.Round(safeMeters * FeetPerMeter).ToString("0", CultureInfo.InvariantCulture)} ft";
+        }
+
+        if (safeMeters >= 1000.0)
+        {
+            return $"{(safeMeters / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)} km";
+        }
+        return $"{Math.Round(safeMeters).ToString("0", CultureInfo.InvariantCulture)} m";
+    }
 
     private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
     {

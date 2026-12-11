@@ -37,6 +37,8 @@ import LocationPlaybackBar from "@/components/LocationPlaybackBar";
 import {
   advancePlaybackProgress,
   buildPlaybackStepTimestamps,
+  type DistanceUnit,
+  formatDistance,
   getAdjacentPlaybackIndices,
   PLAYBACK_TICK_MS,
   playbackProgressFromTimestamp,
@@ -110,6 +112,30 @@ export default function LocationPage() {
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [historyListTab, setHistoryListTab] = useState<"stops" | "points">("stops");
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
+  const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>("km");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("sproutshield_distance_unit");
+      if (saved === "mi" || saved === "km") {
+        setDistanceUnit(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  function toggleDistanceUnit() {
+    setDistanceUnit((prev) => {
+      const next: DistanceUnit = prev === "km" ? "mi" : "km";
+      try {
+        localStorage.setItem("sproutshield_distance_unit", next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
 
   // Playback state
   const [playbackProgress, setPlaybackProgress] = useState<number | null>(null);
@@ -1243,12 +1269,25 @@ export default function LocationPage() {
                 )}
 
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", marginBottom: "0.85rem" }}>
-                  <div style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem" }}>
-                    <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>Distance</div>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={toggleDistanceUnit}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleDistanceUnit();
+                      }
+                    }}
+                    title="Click to switch between km and miles"
+                    style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem", cursor: "pointer" }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "0.72rem", color: "var(--muted)" }}>
+                      <span>Distance</span>
+                      <span style={{ fontSize: "0.66rem", opacity: 0.75 }}>{distanceUnit === "km" ? "km/mi" : "mi/km"}</span>
+                    </div>
                     <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>
-                      {historySummaryTotals.dist >= 1000
-                        ? `${(historySummaryTotals.dist / 1000).toFixed(1)} km`
-                        : `${Math.round(historySummaryTotals.dist)} m`}
+                      {formatDistance(historySummaryTotals.dist, distanceUnit)}
                     </div>
                   </div>
                   <div style={{ background: "var(--bg)", padding: "0.5rem 0.6rem", borderRadius: "0.5rem" }}>

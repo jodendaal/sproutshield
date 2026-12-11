@@ -163,4 +163,12 @@ class LocationHistoryScreenTest {
         assertEquals(java.time.Instant.parse("2026-12-11T10:20:00Z").toEpochMilli(), steps[2])
         assertEquals(java.time.Instant.parse("2026-12-11T10:25:00Z").toEpochMilli(), steps[3])
     }
+
+    @Test
+    fun `formatDistance formats km and miles correctly`() {
+        assertEquals("450 m", formatDistance(450.0, DistanceUnit.KM))
+        assertEquals("2.5 km", formatDistance(2500.0, DistanceUnit.KM))
+        assertEquals("328 ft", formatDistance(100.0, DistanceUnit.MI))
+        assertEquals("1.0 mi", formatDistance(1609.344, DistanceUnit.MI))
+    }
 }
