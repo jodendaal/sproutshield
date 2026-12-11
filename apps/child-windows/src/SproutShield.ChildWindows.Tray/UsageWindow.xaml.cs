@@ -298,6 +298,109 @@ public partial class UsageWindow : Window
             await RefreshUsageAsync(syncPolicy: true);
     }
 
+    private async void RequestTimeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var credentials = await _credentialStore.LoadAsync();
+        if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
+        {
+            System.Windows.MessageBox.Show(this, "This device is not paired yet.", "SproutShield", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        _apiClient.SetAccessToken(credentials.AccessToken);
+
+        try
+        {
+            var policy = await _apiClient.GetPolicyAsync(credentials.DeviceId);
+            if (policy?.ScreenTime is not null && !policy.ScreenTime.AllowTimeRequests)
+            {
+                RequestTimeButton.Visibility = Visibility.Collapsed;
+                System.Windows.MessageBox.Show(this, "Time requests are turned off by your family policy.", "SproutShield", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through and let server validate on submit.
+        }
+
+        var dialog = new Window
+        {
+            Title = "Request More Time",
+            Width = 360,
+            Height = 250,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            ResizeMode = ResizeMode.NoResize,
+            Background = Brushes.White,
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
+        };
+
+        var minsCombo = new System.Windows.Controls.ComboBox { Margin = new Thickness(0, 6, 0, 12), SelectedIndex = 0 };
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+15 minutes", Tag = 15 });
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+30 minutes", Tag = 30 });
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+1 hour", Tag = 60 });
+
+        var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), MaxLength = 120, Padding = new Thickness(6, 5, 6, 5) };
+
+        var sendBtn = new Button
+        {
+            Content = "Send Request",
+            Padding = new Thickness(14, 6, 14, 6),
+            Background = new SolidColorBrush(Color.FromRgb(0x15, 0x80, 0x3D)),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(12, 6, 12, 6) };
+
+        var submitted = false;
+        sendBtn.Click += (_, _) => { submitted = true; dialog.Close(); };
+        cancelBtn.Click += (_, _) => dialog.Close();
+
+        var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        btnRow.Children.Add(cancelBtn);
+        btnRow.Children.Add(sendBtn);
+
+        var stack = new StackPanel { Margin = new Thickness(18) };
+        stack.Children.Add(new TextBlock { Text = "How much extra time do you need?", FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(minsCombo);
+        stack.Children.Add(new TextBlock { Text = "Reason (optional):", FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(reasonBox);
+        stack.Children.Add(btnRow);
+        dialog.Content = stack;
+        dialog.ShowDialog();
+
+        if (!submitted) return;
+
+        var requestedMinutes = (minsCombo.SelectedItem as ComboBoxItem)?.Tag is int m ? m : 15;
+        var created = await _apiClient.PostTimeRequestAsync(credentials.DeviceId, new TimeRequestCreate
+        {
+            Scope = "device",
+            RequestedMinutes = requestedMinutes,
+            Reason = string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
+        });
+
+        if (created is not null)
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                $"Sent request for +{created.RequestedMinutes} minutes to your parent. Click Refresh after they approve.",
+                "Request Sent",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        else
+        {
+            System.Windows.MessageBox.Show(
+                this,
+                "Could not send time request right now. Time requests may be disabled or the server is unreachable.",
+                "SproutShield",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
     private async void ScreenTimeTabButton_Click(object sender, RoutedEventArgs e)
     {
         _isLocationTab = false;

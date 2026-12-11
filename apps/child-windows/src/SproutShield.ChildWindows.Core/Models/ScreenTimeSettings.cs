@@ -18,6 +18,81 @@ public sealed class ScreenTimeSettings
 
     [JsonPropertyName("schedules")]
     public List<ScheduleRoutine> Schedules { get; set; } = new();
+
+    [JsonPropertyName("allow_time_requests")]
+    public bool AllowTimeRequests { get; set; } = true;
+
+    [JsonPropertyName("time_grants")]
+    public List<TimeGrant> TimeGrants { get; set; } = new();
+}
+
+public sealed class TimeGrant
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("scope")]
+    public string Scope { get; set; } = "device";
+
+    [JsonPropertyName("target")]
+    public string? Target { get; set; }
+
+    [JsonPropertyName("bonus_minutes")]
+    public int BonusMinutes { get; set; }
+
+    [JsonPropertyName("granted_at")]
+    public DateTimeOffset GrantedAt { get; set; }
+
+    [JsonPropertyName("expires_at")]
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+}
+
+public sealed class TimeRequestCreate
+{
+    [JsonPropertyName("scope")]
+    public string Scope { get; set; } = "device";
+
+    [JsonPropertyName("target")]
+    public string? Target { get; set; }
+
+    [JsonPropertyName("requested_minutes")]
+    public int RequestedMinutes { get; set; } = 15;
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+}
+
+public sealed class TimeRequestDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("device_id")]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("scope")]
+    public string Scope { get; set; } = "device";
+
+    [JsonPropertyName("target")]
+    public string? Target { get; set; }
+
+    [JsonPropertyName("requested_minutes")]
+    public int RequestedMinutes { get; set; }
+
+    [JsonPropertyName("granted_minutes")]
+    public int? GrantedMinutes { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "pending";
+
+    [JsonPropertyName("parent_note")]
+    public string? ParentNote { get; set; }
 }
 
 public sealed class AppDailyLimit

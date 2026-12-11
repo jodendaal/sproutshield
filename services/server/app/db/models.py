@@ -218,6 +218,28 @@ class PushSubscription(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
+
+class TimeRequest(Base):
+    __tablename__ = "time_requests"
+    __table_args__ = (Index("ix_time_requests_family_status", "family_id", "status", "created_at"),)
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    device_id = Column(String, ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    family_id = Column(String, ForeignKey("families.id", ondelete="CASCADE"), nullable=False, index=True)
+    scope = Column(String, nullable=False, default="device")
+    target = Column(String, nullable=True)
+    requested_minutes = Column(Integer, nullable=False, default=15)
+    granted_minutes = Column(Integer, nullable=True)
+    reason = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="pending")
+    parent_note = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    resolved_at = Column(DateTime, nullable=True)
+    resolved_by_user_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    device = relationship("Device")
+    family = relationship("Family")
+
     user = relationship("User")
 
 

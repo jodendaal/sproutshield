@@ -117,6 +117,7 @@ export default function PolicyPage() {
   const [locationSettings, setLocationSettings] = useState<LocationSettings>({ high_detail_trail: false });
   const [locationRules, setLocationRules] = useState<Record<string, unknown>[]>([]);
   const [pausingInternet, setPausingInternet] = useState(false);
+  const [grantingBonusTime, setGrantingBonusTime] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
 
   const [packageName, setPackageName] = useState("");
@@ -326,6 +327,66 @@ export default function PolicyPage() {
       setError(err.message || "Failed to update internet pause");
     } finally {
       setPausingInternet(false);
+    }
+  }
+
+  async function handleGrantBonusTime(
+    minutes: number,
+    scope: "device" | "app" | "schedule" = "device",
+    target?: string | null
+  ) {
+    setGrantingBonusTime(true);
+    setError("");
+    setSavedMessage("");
+    try {
+      const res = await api.grantBonusTime(deviceId, minutes, scope, target);
+      const nextGrants = [...(screenTime.time_grants || []), res.grant];
+      setScreenTime((prev) => ({ ...prev, time_grants: nextGrants }));
+      if (savedSnapshot) {
+        try {
+          const parsed = JSON.parse(savedSnapshot);
+          parsed.screenTime = {
+            ...(parsed.screenTime || defaultScreenTime),
+            time_grants: nextGrants,
+          };
+          setSavedSnapshot(JSON.stringify(parsed));
+        } catch {
+          /* ignore */
+        }
+      }
+      setSavedMessage(`Added +${minutes}m bonus time to this device.`);
+    } catch (err: any) {
+      setError(err.message || "Failed to grant bonus time");
+    } finally {
+      setGrantingBonusTime(false);
+    }
+  }
+
+  async function handleRevokeBonusTime(grantId: string) {
+    setGrantingBonusTime(true);
+    setError("");
+    setSavedMessage("");
+    try {
+      await api.revokeBonusTime(deviceId, grantId);
+      const nextGrants = (screenTime.time_grants || []).filter((g) => g.id !== grantId);
+      setScreenTime((prev) => ({ ...prev, time_grants: nextGrants }));
+      if (savedSnapshot) {
+        try {
+          const parsed = JSON.parse(savedSnapshot);
+          parsed.screenTime = {
+            ...(parsed.screenTime || defaultScreenTime),
+            time_grants: nextGrants,
+          };
+          setSavedSnapshot(JSON.stringify(parsed));
+        } catch {
+          /* ignore */
+        }
+      }
+      setSavedMessage("Revoked bonus time grant.");
+    } catch (err: any) {
+      setError(err.message || "Failed to revoke bonus time");
+    } finally {
+      setGrantingBonusTime(false);
     }
   }
 
@@ -750,6 +811,9 @@ export default function PolicyPage() {
           recentApps={knownApps.map((a) => a.process_name)}
           pausingInternet={pausingInternet}
           onQuickPause={handleQuickPause}
+          onGrantBonusTime={handleGrantBonusTime}
+          onRevokeBonusTime={handleRevokeBonusTime}
+          grantingBonusTime={grantingBonusTime}
           onChange={(next) => {
             setScreenTime(next);
             setSavedMessage("");

@@ -269,6 +269,9 @@
                 </Border>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Button x:Name="RequestTimeButton" Style="{StaticResource TopIconButtonStyle}" Click="RequestTimeButton_Click" ToolTip="Ask a parent for extra screen time" Margin="0,0,6,0">
+                        <TextBlock Text="+ Ask for time" FontSize="12.5" FontWeight="SemiBold" Foreground="#15803D" />
+                    </Button>
                     <Button Style="{StaticResource TopIconButtonStyle}" Click="RefreshButton_Click" ToolTip="Refresh activity and sync policy" Margin="0,0,6,0">
                         <TextBlock Text="↻ Refresh" FontSize="12.5" FontWeight="SemiBold" />
                     </Button>

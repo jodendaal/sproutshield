@@ -182,6 +182,42 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         return await response.Content.ReadFromJsonAsync<ChildCheckInResponse>(JsonOptions, cancellationToken: cancellationToken);
     }
 
+    public async Task<TimeRequestDto?> PostTimeRequestAsync(
+        string deviceId,
+        TimeRequestCreate request,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Post,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/time-requests",
+            request,
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Time request failed: {StatusCode} {Reason}", (int)response.StatusCode, response.ReasonPhrase);
+            return null;
+        }
+
+        return await response.Content.ReadFromJsonAsync<TimeRequestDto>(JsonOptions, cancellationToken: cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TimeRequestDto>> GetRecentTimeRequestsAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/time-requests/recent",
+            cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+            return Array.Empty<TimeRequestDto>();
+
+        return await response.Content.ReadFromJsonAsync<List<TimeRequestDto>>(JsonOptions, cancellationToken: cancellationToken)
+            ?? new List<TimeRequestDto>();
+    }
+
     public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>
         CheckInAsync(deviceId, null, cancellationToken);
 

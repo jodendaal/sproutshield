@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Settings, BarChart3, Trash2, Plus, MapPin, RefreshCw, MoreHorizontal, PauseCircle, PlayCircle, QrCode } from "lucide-react";
-import { api, Family, PolicyProfile, ProtectionStatus, UpdateManifest } from "@/lib/api";
+import { api, Family, PolicyProfile, ProtectionStatus, TimeRequest, UpdateManifest } from "@/lib/api";
+import TimeRequestsBanner from "@/components/TimeRequestsBanner";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
 import { formatPlatform, formatRelative, isDeviceOnline } from "@/lib/format";
@@ -146,6 +147,7 @@ function compareSemver(a: string, b: string): number {
 export default function DevicesPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
+  const [timeRequests, setTimeRequests] = useState<TimeRequest[]>([]);
   const [latestUpdates, setLatestUpdates] = useState<Record<string, UpdateManifest>>({});
   const [deviceName, setDeviceName] = useState("");
   const [platform, setPlatform] = useState("android");
@@ -204,12 +206,14 @@ export default function DevicesPage() {
   }
 
   async function refreshFamilyAndProfiles(familyId: string) {
-    const [data, loadedProfiles] = await Promise.all([
+    const [data, loadedProfiles, pendingRequests] = await Promise.all([
       api.getFamily(familyId) as Promise<Family>,
       api.listFamilyProfiles(familyId).catch(() => [] as PolicyProfile[]),
+      api.getFamilyTimeRequests(familyId, "pending").catch(() => [] as TimeRequest[]),
     ]);
     setFamily(data);
     setProfiles(loadedProfiles);
+    setTimeRequests(pendingRequests);
   }
 
   useEffect(() => {
@@ -389,6 +393,15 @@ export default function DevicesPage() {
       </div>
 
       {error && <div className="error" style={{ marginTop: "1rem" }}>{error}</div>}
+
+      <div style={{ marginTop: "1rem" }}>
+        <TimeRequestsBanner
+          requests={timeRequests}
+          onResolved={() => {
+            if (family?.id) refreshFamilyAndProfiles(family.id);
+          }}
+        />
+      </div>
 
       <div className="card" style={{ marginTop: "1rem" }}>
         <h2 style={{ marginTop: 0 }}>Connected devices</h2>
@@ -734,6 +747,24 @@ export default function DevicesPage() {
               Screen time &amp; usage
             </Link>
             <div className="dropdown-divider" />
+            <button
+              type="button"
+              className="dropdown-item"
+              role="menuitem"
+              onClick={async () => {
+                const targetId = activeMenuDevice.id;
+                setOpenMenu(null);
+                try {
+                  await api.grantBonusTime(targetId, 15, "device", null, "Quick +15m bonus");
+                  if (family?.id) await refreshFamilyAndProfiles(family.id);
+                } catch (err: any) {
+                  setError(err?.message || "Failed to add bonus time");
+                }
+              }}
+            >
+              <Plus size={15} />
+              Grant +15m bonus time
+            </button>
             {activeMenuDevice.internet_paused ? (
               <button
                 type="button"

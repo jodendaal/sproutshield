@@ -184,4 +184,87 @@ public class ScreenTimeTests
         };
         Assert.False(ScreenTimeEvaluator.EvaluateApp(policy, "RobloxPlayerBeta", true, staleUsage, utcNow, eveningLocal).ShouldBlock);
     }
+
+    [Fact]
+    public void Bonus_Time_Grants_Extend_Device_App_And_Schedule_Until_Expiry()
+    {
+        var localNow = new DateTime(2026, 12, 10, 21, 10, 0, DateTimeKind.Local);
+        var utcNow = new DateTimeOffset(localNow).ToUniversalTime();
+
+        var policy = new Policy
+        {
+            Version = 2,
+            ScreenTime = new ScreenTimeSettings
+            {
+                DailyLimitMinutes = 60,
+                AppLimits = new List<AppDailyLimit>
+                {
+                    new() { Target = "roblox", DailyMinutes = 30 },
+                },
+                Schedules = new List<ScheduleRoutine>
+                {
+                    new()
+                    {
+                        Id = "bedtime",
+                        Name = "Bedtime",
+                        Enabled = true,
+                        DaysOfWeek = new List<int> { 4 },
+                        StartTime = "21:00",
+                        EndTime = "07:00",
+                        Mode = "block_selected",
+                        BlockedApps = new List<string> { "roblox" },
+                    },
+                },
+                AllowTimeRequests = true,
+                TimeGrants = new List<TimeGrant>
+                {
+                    new()
+                    {
+                        Id = "g-dev",
+                        Scope = "device",
+                        BonusMinutes = 15,
+                        GrantedAt = utcNow.AddMinutes(-1),
+                        ExpiresAt = utcNow.AddHours(12),
+                    },
+                    new()
+                    {
+                        Id = "g-app",
+                        Scope = "app",
+                        Target = "roblox",
+                        BonusMinutes = 15,
+                        GrantedAt = utcNow.AddMinutes(-1),
+                        ExpiresAt = utcNow.AddHours(12),
+                    },
+                    new()
+                    {
+                        Id = "g-sched",
+                        Scope = "schedule",
+                        Target = "Bedtime",
+                        BonusMinutes = 15,
+                        GrantedAt = utcNow.AddMinutes(-1),
+                        ExpiresAt = utcNow.AddMinutes(15),
+                    },
+                },
+            },
+        };
+
+        var usage = new DailyUsageSnapshot
+        {
+            Date = "2026-12-10",
+            TotalSeconds = 65 * 60,
+            AppSeconds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["RobloxPlayerBeta"] = 40 * 60,
+            },
+        };
+
+        // Allowed while all 3 grants are active
+        Assert.False(ScreenTimeEvaluator.EvaluateApp(policy, "RobloxPlayerBeta", true, usage, utcNow, localNow).ShouldBlock);
+
+        // Once schedule bypass expires (+20m), Bedtime blocks Roblox again
+        var afterSchedExpiry = ScreenTimeEvaluator.EvaluateApp(
+            policy, "RobloxPlayerBeta", true, usage, utcNow.AddMinutes(20), localNow.AddMinutes(20));
+        Assert.True(afterSchedExpiry.ShouldBlock);
+        Assert.Equal("schedule:Bedtime", afterSchedExpiry.Reason);
+    }
 }

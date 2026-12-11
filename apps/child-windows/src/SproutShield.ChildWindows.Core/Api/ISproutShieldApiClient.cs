@@ -26,6 +26,13 @@ public interface ISproutShieldApiClient
         double? longitude,
         string? note = null,
         CancellationToken cancellationToken = default) => Task.FromResult<ChildCheckInResponse?>(null);
+    Task<TimeRequestDto?> PostTimeRequestAsync(
+        string deviceId,
+        TimeRequestCreate request,
+        CancellationToken cancellationToken = default) => Task.FromResult<TimeRequestDto?>(null);
+    Task<IReadOnlyList<TimeRequestDto>> GetRecentTimeRequestsAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<TimeRequestDto>>(Array.Empty<TimeRequestDto>());
     Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default);
     Task<bool> CheckInAsync(string deviceId, ProtectionStatus? protectionStatus, CancellationToken cancellationToken = default) =>
         CheckInAsync(deviceId, cancellationToken);

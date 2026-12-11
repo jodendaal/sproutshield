@@ -280,6 +280,8 @@ fun HomeScreen(
     var isSyncing by remember { mutableStateOf(false) }
     var isCheckingIn by remember { mutableStateOf(false) }
     var checkInStatus by remember { mutableStateOf<String?>(null) }
+    var isRequestingTime by remember { mutableStateOf(false) }
+    var timeRequestStatus by remember { mutableStateOf<String?>(null) }
     var testMessage by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
     var riskStatus by remember { mutableStateOf<String?>(null) }
@@ -471,6 +473,43 @@ fun HomeScreen(
                     checkInStatus = "Check-in failed: ${err.localizedMessage}"
                 }
             isCheckingIn = false
+        }
+    }
+
+    fun sendTimeRequest(minutes: Int, reason: String?) {
+        isRequestingTime = true
+        timeRequestStatus = null
+        scope.launch {
+            repository.requestMoreTime(requestedMinutes = minutes, scope = "device", reason = reason)
+                .onSuccess { req ->
+                    timeRequestStatus = "Asked parent for +${req.requestedMinutes}m (pending)"
+                }
+                .onFailure { err ->
+                    timeRequestStatus = "Request failed: ${err.localizedMessage ?: "Try again"}"
+                }
+            isRequestingTime = false
+        }
+    }
+
+    fun checkTimeRequestStatus() {
+        isRequestingTime = true
+        scope.launch {
+            // Pull latest policy so newly approved bonus time activates immediately on demand.
+            manualSync()
+            repository.getRecentTimeRequests()
+                .onSuccess { list ->
+                    val latest = list.firstOrNull()
+                    timeRequestStatus = when (latest?.status) {
+                        "approved" -> "Approved! +${latest.grantedMinutes ?: latest.requestedMinutes}m added"
+                        "denied" -> latest.parentNote?.let { "Not this time: $it" } ?: "Parent declined this request"
+                        "pending" -> "Still waiting for parent (+${latest.requestedMinutes}m)"
+                        else -> "No recent time requests"
+                    }
+                }
+                .onFailure { err ->
+                    timeRequestStatus = "Could not check status: ${err.localizedMessage ?: "Try again"}"
+                }
+            isRequestingTime = false
         }
     }
 
@@ -672,6 +711,11 @@ fun HomeScreen(
                 isCheckingIn = isCheckingIn,
                 checkInStatus = checkInStatus,
                 onSendCheckIn = ::sendFamilyCheckIn,
+                allowTimeRequests = activePolicy.screenTime.allowTimeRequests,
+                isRequestingTime = isRequestingTime,
+                timeRequestStatus = timeRequestStatus,
+                onRequestMoreTime = ::sendTimeRequest,
+                onCheckTimeRequestStatus = ::checkTimeRequestStatus,
                 updateManifest = updateManifest,
                 webFilteringEnabled = activePolicy.shouldRunWebShield(),
                 isVpnActive = isVpnActive,
@@ -861,6 +905,11 @@ private fun ChildActivityHome(
     isCheckingIn: Boolean = false,
     checkInStatus: String? = null,
     onSendCheckIn: (String?) -> Unit = {},
+    allowTimeRequests: Boolean = true,
+    isRequestingTime: Boolean = false,
+    timeRequestStatus: String? = null,
+    onRequestMoreTime: (Int, String?) -> Unit = { _, _ -> },
+    onCheckTimeRequestStatus: () -> Unit = {},
     updateManifest: UpdateManifestDto?,
     webFilteringEnabled: Boolean,
     isVpnActive: Boolean,
@@ -1198,6 +1247,75 @@ private fun ChildActivityHome(
                         onSendCheckIn(note)
                     }
                 )
+            }
+
+            if (allowTimeRequests) {
+                var showTimeRequestDialog by rememberSaveable { mutableStateOf(false) }
+                SproutCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Need more time?",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = timeRequestStatus ?: "Ask a parent for extra minutes today",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (timeRequestStatus != null) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (timeRequestStatus != null) {
+                                TextButton(
+                                    onClick = onCheckTimeRequestStatus,
+                                    enabled = !isRequestingTime,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Check", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = { showTimeRequestDialog = true },
+                                enabled = !isRequestingTime,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = SproutPrimaryContainer,
+                                    contentColor = SproutOnPrimaryContainer
+                                ),
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text(
+                                    text = if (isRequestingTime) "Sending…" else "Ask",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    }
+                }
+                if (showTimeRequestDialog) {
+                    RequestMoreTimeDialog(
+                        isSubmitting = isRequestingTime,
+                        onDismiss = { showTimeRequestDialog = false },
+                        onSend = { mins, reason ->
+                            showTimeRequestDialog = false
+                            onRequestMoreTime(mins, reason)
+                        }
+                    )
+                }
             }
 
             // Screen Time section header + segmented toggle
@@ -1719,6 +1837,69 @@ private fun FamilyCheckInDialog(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text("Check In")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun RequestMoreTimeDialog(
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSend: (Int, String?) -> Unit
+) {
+    var selectedMinutes by rememberSaveable { mutableIntStateOf(15) }
+    var reason by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SproutSurface,
+        shape = RoundedCornerShape(18.dp),
+        title = {
+            Text(
+                text = "Request More Time",
+                style = MaterialTheme.typography.titleMedium
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "How much extra time do you need?",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(15, 30, 60).forEach { mins ->
+                        val selected = selectedMinutes == mins
+                        FilterChip(
+                            selected = selected,
+                            onClick = { selectedMinutes = mins },
+                            label = { Text(if (mins == 60) "1 hour" else "+${mins}m") }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { if (it.length <= 120) reason = it },
+                    label = { Text("Reason (optional)") },
+                    placeholder = { Text("e.g. Finishing homework") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSend(selectedMinutes, reason.trim().takeIf { it.isNotEmpty() }) },
+                enabled = !isSubmitting,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Send Request")
             }
         },
         dismissButton = {

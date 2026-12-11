@@ -17,7 +17,16 @@ from app.crud import (
     list_user_families,
     update_family,
 )
-from app.db.models import AppUsage, Device, FamilyMember, FamilyPlace, PolicyProfile, PushSubscription, User
+from app.db.models import (
+    AppUsage,
+    Device,
+    FamilyMember,
+    FamilyPlace,
+    PolicyProfile,
+    PushSubscription,
+    TimeRequest,
+    User,
+)
 from app.schemas import (
     FamilyCreate,
     FamilyLocationSettingsOut,
@@ -30,6 +39,7 @@ from app.schemas import (
     PolicyProfileCreate,
     PolicyProfileOut,
     PolicyProfileUpdate,
+    TimeRequestOut,
     UsageAppsResponse,
     UsageEntriesResponse,
     UsageSummary,
@@ -978,4 +988,45 @@ def clear_family_location_history(
     )
     db.commit()
     return {"deleted": deleted}
+
+
+@router.get("/{family_id}/time-requests", response_model=list[TimeRequestOut])
+def list_family_time_requests(
+    family_id: str,
+    status_filter: Literal["pending", "all"] = Query("pending", alias="status"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = get_family(db, family_id)
+    if not family:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family not found")
+    member_ids = {m.user_id for m in family.members}
+    if current_user.id not in member_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    query = db.query(TimeRequest).filter(TimeRequest.family_id == family_id)
+    if status_filter == "pending":
+        query = query.filter(TimeRequest.status == "pending")
+    rows = query.order_by(desc(TimeRequest.created_at)).limit(50).all()
+    device_names = {d.id: d.name for d in family.devices}
+    return [
+        TimeRequestOut(
+            id=r.id,
+            device_id=r.device_id,
+            device_name=device_names.get(r.device_id),
+            family_id=r.family_id,
+            scope=r.scope,
+            target=r.target,
+            requested_minutes=r.requested_minutes,
+            granted_minutes=r.granted_minutes,
+            reason=r.reason,
+            status=r.status,
+            parent_note=r.parent_note,
+            created_at=r.created_at,
+            resolved_at=r.resolved_at,
+            resolved_by_user_id=r.resolved_by_user_id,
+        )
+        for r in rows
+    ]
+
 

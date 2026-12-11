@@ -27,6 +27,8 @@ import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.ProtectionStatusRequest
 import com.sproutshield.child.data.remote.model.RefreshTokenRequest
+import com.sproutshield.child.data.remote.model.TimeRequestCreateDto
+import com.sproutshield.child.data.remote.model.TimeRequestDto
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import kotlinx.coroutines.Dispatchers
@@ -305,6 +307,50 @@ class ChildRepository private constructor(context: Context) {
                 Result.failure(e)
             }
         }
+
+    /** Submit a child request for extra screen time (strictly user-initiated, zero background polling). */
+    suspend fun requestMoreTime(
+        requestedMinutes: Int,
+        scope: String = "device",
+        target: String? = null,
+        reason: String? = null
+    ): Result<TimeRequestDto> = withContext(Dispatchers.IO) {
+        val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+        try {
+            val response = executeWithRefresh {
+                api.postTimeRequest(
+                    deviceId = deviceId,
+                    authHeader = authHeader(),
+                    request = TimeRequestCreateDto(
+                        scope = scope,
+                        target = target,
+                        requestedMinutes = requestedMinutes,
+                        reason = reason?.trim()?.takeIf { it.isNotEmpty() }
+                    )
+                )
+            }
+            response.body()?.let { Result.success(it) }
+                ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+        } catch (e: Exception) {
+            Log.e(TAG, "requestMoreTime failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /** Fetch recent time requests on demand so the child can check approval status. */
+    suspend fun getRecentTimeRequests(): Result<List<TimeRequestDto>> = withContext(Dispatchers.IO) {
+        val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+        try {
+            val response = executeWithRefresh {
+                api.getRecentTimeRequests(deviceId = deviceId, authHeader = authHeader())
+            }
+            response.body()?.let { Result.success(it) }
+                ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+        } catch (e: Exception) {
+            Log.e(TAG, "getRecentTimeRequests failed", e)
+            Result.failure(e)
+        }
+    }
 
     /** Tell the server this device is alive and optionally attach protection telemetry. */
     suspend fun checkIn(protectionStatus: ProtectionStatusRequest? = null): Result<CheckInResponse> =

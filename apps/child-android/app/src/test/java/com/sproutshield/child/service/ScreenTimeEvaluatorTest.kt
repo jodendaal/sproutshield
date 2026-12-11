@@ -1,8 +1,10 @@
 package com.sproutshield.child.service
 
+import com.sproutshield.child.data.model.AppDailyLimit
 import com.sproutshield.child.data.model.Policy
 import com.sproutshield.child.data.model.ScheduleRoutine
 import com.sproutshield.child.data.model.ScreenTimeSettings
+import com.sproutshield.child.data.model.TimeGrant
 import com.sproutshield.child.data.model.WebFilteringSettings
 import com.sproutshield.child.data.model.toPolicy
 import com.sproutshield.child.data.remote.model.AppDailyLimitDto
@@ -157,5 +159,80 @@ class ScreenTimeEvaluatorTest {
             DnsDecisionKind.BYPASS_UPSTREAM,
             evaluator.evaluate("www.youtube.com", DnsWireCodec.TYPE_A, nowMs + 120_000L, LocalDateTime.of(2026, 12, 7, 12, 2)).kind
         )
+    }
+
+    @Test
+    fun `bonus time grants extend device limit, app limit, and schedule bypass until expiry`() {
+        val localNow = LocalDateTime.of(2026, 12, 10, 21, 10)
+        val nowMs = localNow.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        val policy = Policy(
+            version = 2,
+            screenTime = ScreenTimeSettings(
+                dailyLimitMinutes = 60,
+                appLimits = listOf(AppDailyLimit(target = "roblox", dailyMinutes = 30)),
+                schedules = listOf(
+                    ScheduleRoutine(
+                        id = "bedtime",
+                        name = "Bedtime",
+                        enabled = true,
+                        daysOfWeek = setOf(4), // Thursday 2026-12-10
+                        startTime = "21:00",
+                        endTime = "07:00",
+                        mode = "block_selected",
+                        blockedApps = setOf("roblox")
+                    )
+                ),
+                allowTimeRequests = true,
+                timeGrants = listOf(
+                    TimeGrant(
+                        id = "g-dev",
+                        scope = "device",
+                        bonusMinutes = 15,
+                        grantedAtEpochMs = nowMs - 60_000L,
+                        expiresAtEpochMs = nowMs + 3_600_000L
+                    ),
+                    TimeGrant(
+                        id = "g-app",
+                        scope = "app",
+                        target = "roblox",
+                        bonusMinutes = 15,
+                        grantedAtEpochMs = nowMs - 60_000L,
+                        expiresAtEpochMs = nowMs + 3_600_000L
+                    ),
+                    TimeGrant(
+                        id = "g-sched",
+                        scope = "schedule",
+                        target = "Bedtime",
+                        bonusMinutes = 15,
+                        grantedAtEpochMs = nowMs - 60_000L,
+                        expiresAtEpochMs = nowMs + 15 * 60_000L
+                    )
+                )
+            )
+        )
+
+        // 40m Roblox usage + 65m total usage: allowed because app cap is 30+15=45m, device cap is 60+15=75m, and Bedtime is bypassed
+        val allowed = ScreenTimeEvaluator.evaluateApp(
+            policy = policy,
+            packageName = "com.roblox.client",
+            selfPackageName = "com.sproutshield.child",
+            todayUsageSecondsByPackage = mapOf("com.roblox.client" to 40 * 60, "com.other.app" to 25 * 60),
+            localNow = localNow,
+            nowEpochMs = nowMs
+        )
+        assertFalse(allowed.shouldBlock)
+
+        // After schedule grant expires (+20m), Bedtime blocks Roblox again
+        val blockedAfterScheduleExpiry = ScreenTimeEvaluator.evaluateApp(
+            policy = policy,
+            packageName = "com.roblox.client",
+            selfPackageName = "com.sproutshield.child",
+            todayUsageSecondsByPackage = mapOf("com.roblox.client" to 40 * 60, "com.other.app" to 25 * 60),
+            localNow = localNow.plusMinutes(20),
+            nowEpochMs = nowMs + 20 * 60_000L
+        )
+        assertTrue(blockedAfterScheduleExpiry.shouldBlock)
+        assertEquals("schedule:Bedtime", blockedAfterScheduleExpiry.reasonCode)
     }
 }

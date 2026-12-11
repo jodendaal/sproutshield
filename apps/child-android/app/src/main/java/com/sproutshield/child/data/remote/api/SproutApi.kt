@@ -18,6 +18,8 @@ import com.sproutshield.child.data.remote.model.PairResponse
 import com.sproutshield.child.data.remote.model.PolicyResponse
 import com.sproutshield.child.data.remote.model.RefreshTokenRequest
 import com.sproutshield.child.data.remote.model.RefreshTokenResponse
+import com.sproutshield.child.data.remote.model.TimeRequestCreateDto
+import com.sproutshield.child.data.remote.model.TimeRequestDto
 import com.sproutshield.child.data.remote.model.UpdateManifestDto
 import com.sproutshield.child.data.remote.model.UsageIngestResponse
 import retrofit2.Response
@@ -81,6 +83,19 @@ interface SproutApi {
         @Header("Authorization") authHeader: String,
         @Body request: LocationCheckInRequest
     ): Response<LocationCheckInResponse>
+
+    @POST("devices/{device_id}/time-requests")
+    suspend fun postTimeRequest(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String,
+        @Body request: TimeRequestCreateDto
+    ): Response<TimeRequestDto>
+
+    @GET("devices/{device_id}/time-requests/recent")
+    suspend fun getRecentTimeRequests(
+        @Path("device_id") deviceId: String,
+        @Header("Authorization") authHeader: String
+    ): Response<List<TimeRequestDto>>
 
     @POST("devices/{device_id}/check-in")
     suspend fun checkIn(
