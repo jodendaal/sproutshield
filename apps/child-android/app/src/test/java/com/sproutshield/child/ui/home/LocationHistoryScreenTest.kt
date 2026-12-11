@@ -209,4 +209,39 @@ class LocationHistoryScreenTest {
         val desktopOnlyHidden = selectPrimaryFamilyDevice(listOf(newerDesktop), showDesktops = false)
         assertEquals(null, desktopOnlyHidden)
     }
+
+    @Test
+    fun `resolveVisibleHistoryDevices defaults to self and supports multi-select`() {
+        val selfPhone = DeviceLocationHistoryDto(
+            deviceId = "dev-self",
+            deviceName = "Justim Phone",
+            personId = "user-self",
+            personName = "Justim",
+            isSelf = true
+        )
+        val momPhone = DeviceLocationHistoryDto(
+            deviceId = "dev-mom",
+            deviceName = "Joanna Phone",
+            personId = "user-mom",
+            personName = "Joanna",
+            isSelf = false
+        )
+        val kidPhone = DeviceLocationHistoryDto(
+            deviceId = "dev-kid",
+            deviceName = "Zac Phone",
+            personId = "user-kid",
+            personName = "Zac",
+            isSelf = false
+        )
+        val all = listOf(selfPhone, momPhone, kidPhone)
+
+        val defaultVisible = resolveVisibleHistoryDevices(all, null)
+        assertEquals(listOf("dev-self"), defaultVisible.map { it.deviceId })
+
+        val multi = resolveVisibleHistoryDevices(all, setOf("user-self", "user-mom"))
+        assertEquals(listOf("dev-self", "dev-mom"), multi.map { it.deviceId })
+
+        val kidOnly = resolveVisibleHistoryDevices(all, setOf("user-kid"))
+        assertEquals(listOf("dev-kid"), kidOnly.map { it.deviceId })
+    }
 }

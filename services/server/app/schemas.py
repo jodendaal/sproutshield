@@ -501,7 +501,9 @@ class LocationHistorySummaryOut(BaseModel):
 class DeviceLocationHistoryOut(BaseModel):
     device_id: str
     device_name: str
+    person_id: str | None = None
     person_name: str | None = None
+    is_self: bool = False
     platform: str
     points: list[LocationHistoryPointOut] = Field(default_factory=list)
     stops: list[LocationHistoryStopOut] = Field(default_factory=list)

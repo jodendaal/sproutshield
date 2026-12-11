@@ -980,12 +980,17 @@ def get_device_location_history(
             .order_by(Location.timestamp.asc())
             .all()
         )
+        dev_is_self = (dev.id == device.id) or (
+            device.child_user_id is not None and dev.child_user_id == device.child_user_id
+        )
         device_histories.append(
             build_device_location_history(
                 device=dev,
                 rows=rows,
                 places=places,
+                person_id=dev.child_user_id,
                 person_name=member_name_by_user_id.get(dev.child_user_id) if dev.child_user_id else None,
+                is_self=dev_is_self,
                 precision_filter=precision,
                 include_geoip=include_geoip,
             )

@@ -317,6 +317,47 @@ internal fun selectPrimaryFamilyDevice(
     return filtered.maxByOrNull { parseInstantMs(it.updatedAt) ?: Long.MIN_VALUE }
 }
 
+internal fun historyPersonKey(dev: DeviceLocationHistoryDto): String =
+    dev.personId?.takeIf { it.isNotBlank() }
+        ?: dev.personName?.takeIf { it.isNotBlank() }
+        ?: dev.deviceId
+
+internal data class HistoryPersonOption(
+    val key: String,
+    val label: String,
+    val isSelf: Boolean
+)
+
+internal fun buildHistoryPeople(allDevices: List<DeviceLocationHistoryDto>): List<HistoryPersonOption> {
+    val byKey = linkedMapOf<String, HistoryPersonOption>()
+    for (dev in allDevices) {
+        val key = historyPersonKey(dev)
+        val baseLabel = dev.personName?.takeIf { it.isNotBlank() } ?: dev.deviceName
+        val existing = byKey[key]
+        if (existing == null) {
+            byKey[key] = HistoryPersonOption(
+                key = key,
+                label = if (dev.isSelf) "You" else baseLabel,
+                isSelf = dev.isSelf
+            )
+        } else if (dev.isSelf && !existing.isSelf) {
+            byKey[key] = existing.copy(label = "You", isSelf = true)
+        }
+    }
+    return byKey.values.sortedWith(compareByDescending<HistoryPersonOption> { it.isSelf }.thenBy { it.label.lowercase() })
+}
+
+internal fun resolveVisibleHistoryDevices(
+    allDevices: List<DeviceLocationHistoryDto>,
+    selectedPersonKeys: Set<String>?
+): List<DeviceLocationHistoryDto> {
+    if (selectedPersonKeys == null) {
+        val selfDevices = allDevices.filter { it.isSelf }
+        return if (selfDevices.isNotEmpty()) selfDevices else allDevices
+    }
+    return allDevices.filter { historyPersonKey(it) in selectedPersonKeys }
+}
+
 private enum class HistoryRangePreset(val label: String) {
     TODAY("Today"),
     DAYS_7("7d"),
@@ -369,8 +410,9 @@ fun LocationHistorySection(
     var precisionOption by remember { mutableStateOf(HistoryPrecisionOption.PRECISE) }
     var viewMode by remember { mutableStateOf(HistoryMapViewMode.HEATMAP) }
     var selectedDeviceId by remember { mutableStateOf<String?>(null) }
+    var selectedPersonKeys by remember { mutableStateOf<Set<String>?>(null) }
 
-    var devices by remember { mutableStateOf<List<DeviceLocationHistoryDto>>(emptyList()) }
+    var allHistoryDevices by remember { mutableStateOf<List<DeviceLocationHistoryDto>>(emptyList()) }
     var places by remember { mutableStateOf<List<SavedPlaceDto>>(emptyList()) }
     var retentionDays by remember { mutableStateOf<Int?>(null) }
     var isLoading by remember { mutableStateOf(false) }
@@ -440,7 +482,7 @@ fun LocationHistorySection(
                 precision = precisionOption.apiValue,
                 includeFamily = true
             ).onSuccess { res ->
-                devices = res.devices
+                allHistoryDevices = res.devices
                 places = res.places
                 retentionDays = res.retentionDays
                 isPlaying = false
@@ -451,6 +493,11 @@ fun LocationHistorySection(
             }
             isLoading = false
         }
+    }
+
+    val historyPeople = remember(allHistoryDevices) { buildHistoryPeople(allHistoryDevices) }
+    val devices = remember(allHistoryDevices, selectedPersonKeys) {
+        resolveVisibleHistoryDevices(allHistoryDevices, selectedPersonKeys)
     }
 
     LaunchedEffect(rangePreset, dayOffset, customStartMs, customEndMs, precisionOption, selectedDeviceId) {
@@ -842,6 +889,41 @@ fun LocationHistorySection(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF92400E)
                 )
+            }
+        }
+
+        if (historyPeople.size > 1) {
+            val defaultKeys = historyPeople.filter { it.isSelf }.map { it.key }.toSet()
+                .ifEmpty { setOf(historyPeople.first().key) }
+            val activeKeys = selectedPersonKeys?.intersect(historyPeople.map { it.key }.toSet())
+                ?.takeIf { it.isNotEmpty() }
+                ?: defaultKeys
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                historyPeople.forEach { person ->
+                    val selected = person.key in activeKeys
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            val next = activeKeys.toMutableSet()
+                            if (person.key in next) {
+                                if (next.size > 1) next.remove(person.key)
+                            } else {
+                                next.add(person.key)
+                            }
+                            selectedPersonKeys = next
+                            selectedDeviceId = null
+                            isPlaying = false
+                            playbackProgress = null
+                            selectedStop = null
+                        },
+                        label = { Text(person.label) }
+                    )
+                }
             }
         }
 

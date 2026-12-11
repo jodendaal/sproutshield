@@ -310,7 +310,9 @@ data class LocationHistorySummaryDto(
 data class DeviceLocationHistoryDto(
     @SerializedName("device_id") val deviceId: String,
     @SerializedName("device_name") val deviceName: String,
+    @SerializedName("person_id") val personId: String? = null,
     @SerializedName("person_name") val personName: String? = null,
+    @SerializedName("is_self") val isSelf: Boolean = false,
     val platform: String = "android",
     val points: List<LocationHistoryPointDto> = emptyList(),
     val stops: List<LocationHistoryStopDto> = emptyList(),

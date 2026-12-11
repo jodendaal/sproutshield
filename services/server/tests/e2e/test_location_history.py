@@ -434,7 +434,11 @@ def test_family_location_sharing_three_way_opt_in(client):
     by_dev = {d["device_id"]: d for d in hist_full.json()["devices"]}
     assert set(by_dev.keys()) == {sam_phone["device_id"], mom_phone["device_id"]}
     assert by_dev[sam_phone["device_id"]]["person_name"] == "Sam"
+    assert by_dev[sam_phone["device_id"]]["person_id"] == sam["user_id"]
+    assert by_dev[sam_phone["device_id"]]["is_self"] is True
     assert by_dev[mom_phone["device_id"]]["person_name"] == "Mom"
+    assert by_dev[mom_phone["device_id"]]["person_id"] == mom["user_id"]
+    assert by_dev[mom_phone["device_id"]]["is_self"] is False
 
     target_mom = client.get(
         f"{sam_hist_path}?include_family=true&target_device_id={mom_phone['device_id']}",

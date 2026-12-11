@@ -95,8 +95,11 @@ public partial class UsageWindow : Window
     private Task? _webViewInitTask;
     private bool _suppressLocFilterChange;
     private LocationHistoryResponse? _lastLocationHistory;
+    private LocationHistoryResponse? _filteredLocationHistory;
     private FamilyLiveLocationsResponse? _lastFamilyLive;
     private string _lastDeviceComboSignature = string.Empty;
+    private HashSet<string>? _selectedHistoryPeople;
+    private string? _currentDeviceId;
     private long _playbackMinMs;
     private long _playbackMaxMs;
     private long _playbackCurrentMs;
@@ -470,6 +473,7 @@ public partial class UsageWindow : Window
         LocDateRangeBorder.Visibility = histVis;
         if (_isLiveMode)
         {
+            LocPeopleBar.Visibility = Visibility.Collapsed;
             LocDayStepperPanel.Visibility = Visibility.Collapsed;
             LocCustomDatesPanel.Visibility = Visibility.Collapsed;
             LocDeviceCombo.Visibility = Visibility.Collapsed;
@@ -478,6 +482,7 @@ public partial class UsageWindow : Window
         }
         else
         {
+            LocPeopleBar.Visibility = LocPeoplePanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdateLocPresetStyles();
         }
         LocPrecisionCombo.Visibility = histVis;
@@ -574,6 +579,8 @@ public partial class UsageWindow : Window
                 {
                     if (_isLiveMode && _lastFamilyLive is not null)
                         RenderFamilyLive(_lastFamilyLive);
+                    else if (_filteredLocationHistory is not null)
+                        PostMapRender(_filteredLocationHistory);
                     else if (_lastLocationHistory is not null)
                         PostMapRender(_lastLocationHistory);
                 };
@@ -648,15 +655,15 @@ public partial class UsageWindow : Window
             }
 
             _apiClient.SetAccessToken(credentials.AccessToken);
+            _currentDeviceId = credentials.DeviceId;
             var (fromUtc, toUtc) = ComputeLocationWindow();
             var precision = (LocPrecisionCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "precise";
-            var targetDevId = (LocDeviceCombo.SelectedItem as LocDeviceOption)?.DeviceId;
 
             var res = await _apiClient.GetLocationHistoryAsync(
                 credentials.DeviceId,
                 fromUtc,
                 toUtc,
-                targetDeviceId: string.IsNullOrEmpty(targetDevId) ? null : targetDevId,
+                targetDeviceId: null,
                 precision: precision,
                 includeFamily: true);
 
@@ -664,145 +671,258 @@ public partial class UsageWindow : Window
             if (res is null) return;
 
             LocOffBanner.Visibility = res.RetentionDays == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-            var hasMultiplePeople = res.Devices
-                .Select(d => d.PersonName)
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count() > 1;
-
-            // Populate device filter dropdown when > 1 device or when device list changed
-            var signature = string.Join("|", res.Devices.Select(d => $"{d.DeviceId}:{d.PersonName}:{d.DeviceName}"));
-            if ((res.Devices.Count > 1 || !string.IsNullOrEmpty(targetDevId)) && signature != _lastDeviceComboSignature)
-            {
-                _lastDeviceComboSignature = signature;
-                var prevSelected = targetDevId ?? string.Empty;
-                _suppressLocFilterChange = true;
-                LocDeviceCombo.Items.Clear();
-                LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = string.Empty, Label = hasMultiplePeople ? "All family devices" : "All my devices" });
-                foreach (var d in res.Devices)
-                {
-                    var label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
-                        ? $"{d.PersonName} · {d.DeviceName}"
-                        : d.DeviceName;
-                    LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = d.DeviceId, Label = label });
-                }
-                var idx = 0;
-                for (int i = 0; i < LocDeviceCombo.Items.Count; i++)
-                {
-                    if ((LocDeviceCombo.Items[i] as LocDeviceOption)?.DeviceId == prevSelected)
-                    {
-                        idx = i;
-                        break;
-                    }
-                }
-                LocDeviceCombo.SelectedIndex = idx;
-                LocDeviceCombo.Visibility = Visibility.Visible;
-                _suppressLocFilterChange = false;
-            }
-            else if (res.Devices.Count <= 1 && string.IsNullOrEmpty(targetDevId))
-            {
-                LocDeviceCombo.Visibility = Visibility.Collapsed;
-            }
-
-            var totalDist = res.Devices.Sum(d => d.Summary.TotalDistanceMeters);
-            var totalStops = res.Devices.Sum(d => d.Summary.StopCount);
-            var totalPoints = res.Devices.Sum(d => d.Summary.PointCount);
-
-            _lastTotalDistanceMeters = totalDist;
-            _hasLoadedDistance = true;
-            LocDistanceText.Text = LocationPlaybackPacer.FormatDistance(totalDist, _distanceUnit);
-            LocStopsCountText.Text = totalStops.ToString();
-            LocPointsCountText.Text = totalPoints.ToString();
-
-            var stopRows = res.Devices
-                .SelectMany(d => d.Stops.Select(s => new
-                {
-                    Stop = s,
-                    Label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
-                        ? $"{d.PersonName} · {d.DeviceName}"
-                        : d.DeviceName
-                }))
-                .OrderByDescending(x => DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt) ? dt : DateTimeOffset.MinValue)
-                .Select(x =>
-                {
-                    var mins = Math.Max(1, x.Stop.DurationSeconds / 60);
-                    var startLabel = DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt)
-                        ? dt.ToLocalTime().ToString("MMM d, HH:mm")
-                        : x.Stop.StartedAt;
-                    var noteSuffix = x.Stop.CheckInNotes.Count > 0 ? $" · “{x.Stop.CheckInNotes[0]}”" : string.Empty;
-                    return new LocStopRow
-                    {
-                        Latitude = x.Stop.Latitude,
-                        Longitude = x.Stop.Longitude,
-                        StartedAt = x.Stop.StartedAt,
-                        Title = (x.Stop.PlaceName ?? "Stop") + (x.Stop.HasCheckIn ? " ★" : string.Empty),
-                        DurationLabel = $"{mins}m",
-                        Subtitle = $"{x.Label} · {startLabel}{noteSuffix}",
-                    };
-                })
-                .ToList();
-
-            LocationStopsItemsControl.ItemsSource = stopRows;
-            LocStopsEmptyText.Visibility = stopRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (stopRows.Count == 0)
-            {
-                LocStopsEmptyText.Text = totalPoints > 0
-                    ? "Location points recorded, but no stops longer than 10 minutes or check-ins in this range."
-                    : "No location history recorded in this range.";
-            }
-
-            // Setup playback bounds
-            var allTimes = res.Devices
-                .SelectMany(d => d.Points)
-                .Select(p => DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L)
-                .Where(t => t > 0)
-                .ToList();
-
-            _isPlaying = false;
-            _playbackTimer.Stop();
-            LocPlayPauseBtn.Content = "▶ Play";
-
-            var collapsedSteps = LocationPlaybackPacer.BuildStepTimestamps(
-                res.Devices.Select(d => d.Points.Select(p => (
-                    p.Latitude,
-                    p.Longitude,
-                    DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L,
-                    string.Equals(p.Source, "check_in", StringComparison.OrdinalIgnoreCase)))));
-            if (collapsedSteps.Count >= 2)
-            {
-                _playbackStepTimes = collapsedSteps;
-            }
-            else if (allTimes.Count >= 2)
-            {
-                var minT = allTimes.Min();
-                var maxT = allTimes.Max();
-                _playbackStepTimes = maxT > minT ? new List<long> { minT, maxT } : new List<long>();
-            }
-            else
-            {
-                _playbackStepTimes = new List<long>();
-            }
-            if (_playbackStepTimes.Count >= 2 && _playbackStepTimes[^1] > _playbackStepTimes[0])
-            {
-                _playbackMinMs = _playbackStepTimes[0];
-                _playbackMaxMs = _playbackStepTimes[^1];
-                SetPlaybackTime(_playbackMinMs, updateSlider: true, notifyMap: false);
-                LocPlaybackCard.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                _playbackStepTimes.Clear();
-                LocPlaybackCard.Visibility = Visibility.Collapsed;
-            }
-
-            PostMapRender(res);
+            RebuildHistoryPeopleBar(res);
+            ApplyHistoryFilterAndRender();
         }
         catch (Exception ex)
         {
             LocStopsEmptyText.Visibility = Visibility.Visible;
             LocStopsEmptyText.Text = $"Could not load location history: {ex.Message}";
         }
+    }
+
+    private void RebuildHistoryPeopleBar(LocationHistoryResponse res)
+    {
+        LocPeoplePanel.Children.Clear();
+        var people = FamilyLocationHelper.GetHistoryPeople(res.Devices, _currentDeviceId);
+        if (people.Count <= 1)
+        {
+            LocPeopleBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        // Prune stale keys if a member stopped sharing
+        var validKeys = people.Select(p => p.PersonKey).ToHashSet(StringComparer.Ordinal);
+        if (_selectedHistoryPeople is not null)
+        {
+            _selectedHistoryPeople.IntersectWith(validKeys);
+            if (_selectedHistoryPeople.Count == 0)
+            {
+                _selectedHistoryPeople = null;
+            }
+        }
+
+        var defaultKeys = people.Where(p => p.IsSelf).Select(p => p.PersonKey).ToHashSet(StringComparer.Ordinal);
+        if (defaultKeys.Count == 0 && people.Count > 0)
+        {
+            defaultKeys.Add(people[0].PersonKey);
+        }
+        var activeKeys = _selectedHistoryPeople ?? defaultKeys;
+
+        LocPeoplePanel.Children.Add(new TextBlock
+        {
+            Text = "Showing:",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+        });
+
+        var pillStyle = TryFindResource("SegmentPillStyle") as Style;
+        foreach (var person in people)
+        {
+            var isChecked = activeKeys.Contains(person.PersonKey);
+            var btn = new Button
+            {
+                Content = person.Label,
+                Tag = person.PersonKey,
+                Margin = new Thickness(0, 2, 6, 2),
+                Padding = new Thickness(10, 4, 10, 4),
+            };
+            if (pillStyle is not null) btn.Style = pillStyle;
+            ApplySegmentStyle(btn, isChecked);
+            btn.Click += (_, _) =>
+            {
+                var next = _selectedHistoryPeople is not null
+                    ? new HashSet<string>(_selectedHistoryPeople, StringComparer.Ordinal)
+                    : new HashSet<string>(defaultKeys, StringComparer.Ordinal);
+
+                if (next.Contains(person.PersonKey))
+                {
+                    if (next.Count > 1) next.Remove(person.PersonKey);
+                }
+                else
+                {
+                    next.Add(person.PersonKey);
+                }
+
+                _selectedHistoryPeople = next;
+                if (_lastLocationHistory is not null)
+                {
+                    RebuildHistoryPeopleBar(_lastLocationHistory);
+                    ApplyHistoryFilterAndRender();
+                }
+            };
+            LocPeoplePanel.Children.Add(btn);
+        }
+
+        LocPeopleBar.Visibility = _isLiveMode ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ApplyHistoryFilterAndRender()
+    {
+        if (_lastLocationHistory is null) return;
+        var res = _lastLocationHistory;
+
+        var visibleDevices = FamilyLocationHelper.ResolveVisibleHistoryDevices(
+            res.Devices,
+            _selectedHistoryPeople,
+            _currentDeviceId);
+
+        var targetDevId = (LocDeviceCombo.SelectedItem as LocDeviceOption)?.DeviceId;
+        if (!string.IsNullOrEmpty(targetDevId) && visibleDevices.All(d => d.DeviceId != targetDevId))
+        {
+            targetDevId = null;
+        }
+
+        var hasMultiplePeople = visibleDevices
+            .Select(d => d.PersonName)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count() > 1;
+
+        var signature = string.Join("|", visibleDevices.Select(d => $"{d.DeviceId}:{d.PersonName}:{d.DeviceName}"));
+        if (visibleDevices.Count > 1 && signature != _lastDeviceComboSignature)
+        {
+            _lastDeviceComboSignature = signature;
+            var prevSelected = targetDevId ?? string.Empty;
+            _suppressLocFilterChange = true;
+            LocDeviceCombo.Items.Clear();
+            LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = string.Empty, Label = hasMultiplePeople ? "All shown devices" : "All my devices" });
+            foreach (var d in visibleDevices)
+            {
+                var label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
+                    ? $"{d.PersonName} · {d.DeviceName}"
+                    : d.DeviceName;
+                LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = d.DeviceId, Label = label });
+            }
+            var idx = 0;
+            for (int i = 0; i < LocDeviceCombo.Items.Count; i++)
+            {
+                if ((LocDeviceCombo.Items[i] as LocDeviceOption)?.DeviceId == prevSelected)
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            LocDeviceCombo.SelectedIndex = idx;
+            LocDeviceCombo.Visibility = Visibility.Visible;
+            _suppressLocFilterChange = false;
+        }
+        else if (visibleDevices.Count <= 1)
+        {
+            _lastDeviceComboSignature = signature;
+            LocDeviceCombo.Visibility = Visibility.Collapsed;
+            targetDevId = null;
+        }
+
+        var displayDevices = string.IsNullOrEmpty(targetDevId)
+            ? visibleDevices
+            : visibleDevices.Where(d => d.DeviceId == targetDevId).ToList();
+
+        var filteredRes = new LocationHistoryResponse
+        {
+            RetentionDays = res.RetentionDays,
+            FromDate = res.FromDate,
+            ToDate = res.ToDate,
+            Devices = displayDevices,
+            Places = res.Places,
+        };
+        _filteredLocationHistory = filteredRes;
+
+        var totalDist = displayDevices.Sum(d => d.Summary.TotalDistanceMeters);
+        var totalStops = displayDevices.Sum(d => d.Summary.StopCount);
+        var totalPoints = displayDevices.Sum(d => d.Summary.PointCount);
+
+        _lastTotalDistanceMeters = totalDist;
+        _hasLoadedDistance = true;
+        LocDistanceText.Text = LocationPlaybackPacer.FormatDistance(totalDist, _distanceUnit);
+        LocStopsCountText.Text = totalStops.ToString();
+        LocPointsCountText.Text = totalPoints.ToString();
+
+        var stopRows = displayDevices
+            .SelectMany(d => d.Stops.Select(s => new
+            {
+                Stop = s,
+                Label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
+                    ? $"{d.PersonName} · {d.DeviceName}"
+                    : d.DeviceName
+            }))
+            .OrderByDescending(x => DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt) ? dt : DateTimeOffset.MinValue)
+            .Select(x =>
+            {
+                var mins = Math.Max(1, x.Stop.DurationSeconds / 60);
+                var startLabel = DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt)
+                    ? dt.ToLocalTime().ToString("MMM d, HH:mm")
+                    : x.Stop.StartedAt;
+                var noteSuffix = x.Stop.CheckInNotes.Count > 0 ? $" · “{x.Stop.CheckInNotes[0]}”" : string.Empty;
+                return new LocStopRow
+                {
+                    Latitude = x.Stop.Latitude,
+                    Longitude = x.Stop.Longitude,
+                    StartedAt = x.Stop.StartedAt,
+                    Title = (x.Stop.PlaceName ?? "Stop") + (x.Stop.HasCheckIn ? " ★" : string.Empty),
+                    DurationLabel = $"{mins}m",
+                    Subtitle = $"{x.Label} · {startLabel}{noteSuffix}",
+                };
+            })
+            .ToList();
+
+        LocationStopsItemsControl.ItemsSource = stopRows;
+        LocStopsEmptyText.Visibility = stopRows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (stopRows.Count == 0)
+        {
+            LocStopsEmptyText.Text = totalPoints > 0
+                ? "Location points recorded, but no stops longer than 10 minutes or check-ins in this range."
+                : "No location history recorded in this range.";
+        }
+
+        // Setup playback bounds
+        var allTimes = displayDevices
+            .SelectMany(d => d.Points)
+            .Select(p => DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L)
+            .Where(t => t > 0)
+            .ToList();
+
+        _isPlaying = false;
+        _playbackTimer.Stop();
+        LocPlayPauseBtn.Content = "▶ Play";
+
+        var collapsedSteps = LocationPlaybackPacer.BuildStepTimestamps(
+            displayDevices.Select(d => d.Points.Select(p => (
+                p.Latitude,
+                p.Longitude,
+                DateTimeOffset.TryParse(p.Timestamp, out var dt) ? dt.ToUnixTimeMilliseconds() : 0L,
+                string.Equals(p.Source, "check_in", StringComparison.OrdinalIgnoreCase)))));
+        if (collapsedSteps.Count >= 2)
+        {
+            _playbackStepTimes = collapsedSteps;
+        }
+        else if (allTimes.Count >= 2)
+        {
+            var minT = allTimes.Min();
+            var maxT = allTimes.Max();
+            _playbackStepTimes = maxT > minT ? new List<long> { minT, maxT } : new List<long>();
+        }
+        else
+        {
+            _playbackStepTimes = new List<long>();
+        }
+        if (_playbackStepTimes.Count >= 2 && _playbackStepTimes[^1] > _playbackStepTimes[0])
+        {
+            _playbackMinMs = _playbackStepTimes[0];
+            _playbackMaxMs = _playbackStepTimes[^1];
+            SetPlaybackTime(_playbackMinMs, updateSlider: true, notifyMap: false);
+            LocPlaybackCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _playbackStepTimes.Clear();
+            LocPlaybackCard.Visibility = Visibility.Collapsed;
+        }
+
+        PostMapRender(filteredRes);
     }
 
     private async Task RefreshFamilyLiveAsync()
@@ -956,8 +1076,22 @@ public partial class UsageWindow : Window
     private async void LocPrevDay_Click(object sender, RoutedEventArgs e) { _locDayOffset -= 1; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
     private async void LocNextDay_Click(object sender, RoutedEventArgs e) { _locDayOffset += 1; UpdateLocPresetStyles(); await RefreshLocationHistoryAsync(); }
     private async void LocDatePicker_Changed(object sender, SelectionChangedEventArgs e) { if (_locPreset == "custom" && _isLocationTab) await RefreshLocationHistoryAsync(); }
-    private async void LocFilter_Changed(object sender, SelectionChangedEventArgs e) { if (!_suppressLocFilterChange && _isLocationTab) await RefreshLocationHistoryAsync(); }
-    private void LocViewMode_Changed(object sender, SelectionChangedEventArgs e) { if (_isLocationTab && _lastLocationHistory is not null) PostMapRender(_lastLocationHistory); }
+    private async void LocFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressLocFilterChange || !_isLocationTab) return;
+        if (ReferenceEquals(sender, LocDeviceCombo) && _lastLocationHistory is not null)
+        {
+            ApplyHistoryFilterAndRender();
+            return;
+        }
+        await RefreshLocationHistoryAsync();
+    }
+    private void LocViewMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isLocationTab) return;
+        var res = _filteredLocationHistory ?? _lastLocationHistory;
+        if (res is not null) PostMapRender(res);
+    }
 
     private void UpdatePlaybackStepButtons()
     {

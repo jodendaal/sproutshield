@@ -467,6 +467,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -535,13 +536,18 @@
                 </Grid>
             </Border>
 
+            <!-- Family Member Multi-Select Bar (History mode) -->
+            <Border x:Name="LocPeopleBar" Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="12" Padding="10,6" Margin="0,0,0,10" Visibility="Collapsed">
+                <WrapPanel x:Name="LocPeoplePanel" Orientation="Horizontal" VerticalAlignment="Center" />
+            </Border>
+
             <!-- Retention Off Banner -->
-            <Border x:Name="LocOffBanner" Grid.Row="1" Background="#FEF3C7" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
+            <Border x:Name="LocOffBanner" Grid.Row="2" Background="#FEF3C7" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10" Visibility="Collapsed">
                 <TextBlock Text="Location history is turned off by your family settings. Only your latest location is stored." FontSize="12.5" Foreground="#92400E" TextWrapping="Wrap" />
             </Border>
 
             <!-- Split Workspace: Map + Playback (Left) | Summary + Timeline (Right) -->
-            <Grid Grid.Row="2">
+            <Grid Grid.Row="3">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="12" />

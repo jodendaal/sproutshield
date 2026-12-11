@@ -50,4 +50,55 @@ public class FamilyLocationHelperTests
         var desktopOnlyHidden = FamilyLocationHelper.SelectPrimaryDevice(new[] { newerDesktop }, showDesktops: false);
         Assert.Null(desktopOnlyHidden);
     }
+
+    [Fact]
+    public void ResolveVisibleHistoryDevices_DefaultsToSelfAndSupportsMultiSelect()
+    {
+        var selfPhone = new DeviceLocationHistory
+        {
+            DeviceId = "dev-self",
+            DeviceName = "Justim Phone",
+            PersonId = "user-self",
+            PersonName = "Justim",
+            IsSelf = true,
+        };
+        var momPhone = new DeviceLocationHistory
+        {
+            DeviceId = "dev-mom",
+            DeviceName = "Joanna Phone",
+            PersonId = "user-mom",
+            PersonName = "Joanna",
+            IsSelf = false,
+        };
+        var kidPhone = new DeviceLocationHistory
+        {
+            DeviceId = "dev-kid",
+            DeviceName = "Zac Phone",
+            PersonId = "user-kid",
+            PersonName = "Zac",
+            IsSelf = false,
+        };
+
+        var all = new List<DeviceLocationHistory> { selfPhone, momPhone, kidPhone };
+
+        // Default (null selection) -> only self
+        var defaultVisible = FamilyLocationHelper.ResolveVisibleHistoryDevices(all, null);
+        Assert.Single(defaultVisible);
+        Assert.Equal("dev-self", defaultVisible[0].DeviceId);
+
+        // Multi-select self + Joanna
+        var multi = FamilyLocationHelper.ResolveVisibleHistoryDevices(
+            all,
+            new HashSet<string> { "user-self", "user-mom" });
+        Assert.Equal(2, multi.Count);
+        Assert.Contains(multi, d => d.DeviceId == "dev-self");
+        Assert.Contains(multi, d => d.DeviceId == "dev-mom");
+
+        // Select only Zac
+        var kidOnly = FamilyLocationHelper.ResolveVisibleHistoryDevices(
+            all,
+            new HashSet<string> { "user-kid" });
+        Assert.Single(kidOnly);
+        Assert.Equal("dev-kid", kidOnly[0].DeviceId);
+    }
 }
