@@ -1621,7 +1621,6 @@ private fun renderOsmHistoryMap(
                 }
             }
         }
-        }
     }
 
     if (focusPoint != null && focusPoint != cameraState.lastFocusPoint) {
