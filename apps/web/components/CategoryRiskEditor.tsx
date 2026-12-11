@@ -6,56 +6,52 @@ import { RISK_CATEGORY_GROUPS } from "@/lib/safetyGuidance";
 
 interface CategoryRiskEditorProps {
   categorySettings: Record<string, CategoryRiskSetting>;
-  defaultThreshold: number;
+  defaultThreshold?: number;
   onChange: (next: Record<string, CategoryRiskSetting>) => void;
-}
-
-type PresetMode = "high" | "default" | "low" | "off";
-
-function getModeForSetting(setting?: CategoryRiskSetting): PresetMode {
-  if (!setting) return "default";
-  if (!setting.enabled) return "off";
-  if (setting.threshold == null) return "default";
-  if (setting.threshold <= 0.7) return "high";
-  if (setting.threshold >= 0.88) return "low";
-  return "default";
 }
 
 export default function CategoryRiskEditor({
   categorySettings,
-  defaultThreshold,
   onChange,
 }: CategoryRiskEditorProps) {
-  const setCategoryMode = (catId: string, mode: PresetMode) => {
+  const isTopicEnabled = (catId: string): boolean => {
+    const setting = categorySettings[catId];
+    return setting ? setting.enabled !== false : true;
+  };
+
+  const setTopicEnabled = (catId: string, enabled: boolean) => {
     const next = { ...categorySettings };
-    if (mode === "default") {
-      delete next[catId];
-    } else if (mode === "high") {
-      next[catId] = { enabled: true, threshold: 0.65 };
-    } else if (mode === "low") {
-      next[catId] = { enabled: true, threshold: 0.9 };
+    if (enabled) {
+      const existingThreshold = next[catId]?.threshold;
+      if (existingThreshold != null) {
+        next[catId] = { enabled: true, threshold: existingThreshold };
+      } else {
+        delete next[catId];
+      }
     } else {
       next[catId] = { enabled: false, threshold: null };
     }
     onChange(next);
   };
 
-  const customizedCount = Object.keys(categorySettings).length;
+  const mutedCount = RISK_CATEGORY_GROUPS.reduce(
+    (sum, group) => sum + group.categories.filter((cat) => !isTopicEnabled(cat.id)).length,
+    0
+  );
 
   return (
     <div style={{ marginTop: "0.5rem", paddingTop: "0.85rem", borderTop: "1px solid var(--border)" }}>
       <details>
         <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "0.95rem" }}>
-          Fine-tune what gets flagged
+          Topics to monitor
           <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.85rem", marginLeft: "0.5rem" }}>
-            {customizedCount > 0
-              ? `${customizedCount} topic${customizedCount === 1 ? "" : "s"} customized`
-              : "all topics at recommended setting"}
+            {mutedCount > 0
+              ? `${mutedCount} topic${mutedCount === 1 ? "" : "s"} off`
+              : "all topics on"}
           </span>
         </summary>
         <p style={{ color: "var(--muted)", fontSize: "0.83rem", margin: "0.6rem 0 0.85rem" }}>
-          Choose how often to hear about each topic, or mute topics you don&apos;t need. &ldquo;Recommended&rdquo; uses
-          your global sensitivity.
+          Turn off any topics you don&apos;t want alerts for. All enabled topics use your overall sensitivity setting above.
         </p>
 
         <div style={{ display: "grid", gap: "0.9rem" }}>
@@ -66,53 +62,54 @@ export default function CategoryRiskEditor({
               </div>
               <div style={{ display: "grid", gap: "0.45rem" }}>
                 {group.categories.map((cat) => {
-                  const setting = categorySettings[cat.id];
-                  const mode = getModeForSetting(setting);
-                  const mutedCritical = cat.critical && mode === "off";
+                  const enabled = isTopicEnabled(cat.id);
+                  const mutedCritical = cat.critical && !enabled;
 
                   return (
                     <div
                       key={cat.id}
                       style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: "0.75rem",
-                        flexWrap: "wrap",
-                        padding: "0.5rem 0.65rem",
+                        padding: "0.55rem 0.7rem",
                         border: "1px solid var(--border)",
                         borderRadius: 10,
                         backgroundColor: mutedCritical ? "#fffbeb" : "#fff",
                       }}
                     >
-                      <div style={{ minWidth: 150 }}>
-                        <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{cat.label}</div>
-                        <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{cat.description}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                        {(
-                          [
-                            { mode: "high", label: "More alerts" },
-                            { mode: "default", label: "Recommended" },
-                            { mode: "low", label: "Fewer alerts" },
-                            { mode: "off", label: "Mute" },
-                          ] as { mode: PresetMode; label: string }[]
-                        ).map((opt) => (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "0.75rem",
+                        }}
+                      >
+                        <div style={{ minWidth: 150 }}>
+                          <div style={{ fontWeight: 600, fontSize: "0.88rem" }}>{cat.label}</div>
+                          <div style={{ fontSize: "0.75rem", color: "var(--muted)" }}>{cat.description}</div>
+                        </div>
+                        <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
                           <button
-                            key={opt.mode}
                             type="button"
-                            className={mode === opt.mode ? "" : "secondary"}
-                            onClick={() => setCategoryMode(cat.id, opt.mode)}
-                            style={{ padding: "0.28rem 0.6rem", fontSize: "0.8rem" }}
+                            className={enabled ? "" : "secondary"}
+                            onClick={() => setTopicEnabled(cat.id, true)}
+                            style={{ padding: "0.28rem 0.7rem", fontSize: "0.8rem" }}
                           >
-                            {opt.label}
+                            On
                           </button>
-                        ))}
+                          <button
+                            type="button"
+                            className={!enabled ? "" : "secondary"}
+                            onClick={() => setTopicEnabled(cat.id, false)}
+                            style={{ padding: "0.28rem 0.7rem", fontSize: "0.8rem" }}
+                          >
+                            Off
+                          </button>
+                        </div>
                       </div>
                       {mutedCritical && (
                         <div
                           style={{
-                            marginTop: "0.4rem",
+                            marginTop: "0.45rem",
                             fontSize: "0.78rem",
                             color: "#b45309",
                             display: "flex",
@@ -121,7 +118,7 @@ export default function CategoryRiskEditor({
                           }}
                         >
                           <AlertTriangle size={13} />
-                          Life-safety topic muted - we strongly recommend keeping this enabled.
+                          Life-safety topic turned off — we strongly recommend keeping this on.
                         </div>
                       )}
                     </div>
