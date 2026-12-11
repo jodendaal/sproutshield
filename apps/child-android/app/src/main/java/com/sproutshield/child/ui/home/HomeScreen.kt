@@ -95,6 +95,7 @@ import com.sproutshield.child.service.AlertReporter
 import com.sproutshield.child.service.AppUpdater
 import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.LocationTracker
+import com.sproutshield.child.service.PendingTimeRequestStore
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.ProtectionMonitor
 import com.sproutshield.child.service.ScreenTimeEvaluator
@@ -503,6 +504,7 @@ fun HomeScreen(
                 reason = reason
             )
                 .onSuccess { req ->
+                    PendingTimeRequestStore.savePending(context, reqScope, reqTarget, req.requestedMinutes)
                     val forLabel = reqTarget?.let { " for $it" } ?: ""
                     timeRequestStatus = "Asked parent for +${req.requestedMinutes}m$forLabel (pending)"
                 }

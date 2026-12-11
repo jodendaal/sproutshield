@@ -25,6 +25,7 @@ import com.sproutshield.child.data.local.SecureStorage
 import com.sproutshield.child.data.repository.ChildRepository
 import kotlinx.coroutines.launch
 import com.sproutshield.child.service.InteractiveFeedback
+import com.sproutshield.child.service.PendingTimeRequestStore
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.SproutAccessibilityService
 import com.sproutshield.child.service.SproutVpnService
@@ -167,6 +168,7 @@ class MainActivity : ComponentActivity() {
                             runCatching { com.sproutshield.child.service.GeofenceManager.clear(this) }
                             runCatching { com.sproutshield.child.service.BackgroundLocationManager.stop(this) }
                             PolicyCache.reset()
+                            PendingTimeRequestStore.clearAll(this)
                             BlockedSiteTracker.getInstance(this).clear()
                             InteractiveFeedback.setEnabled(this, false)
                             com.sproutshield.child.data.local.AndroidKeyStoreDeviceSigner().deleteKey()
@@ -234,9 +236,6 @@ private fun SproutShieldApp(
             val coroutineScope = rememberCoroutineScope()
             val repository = remember(context) { ChildRepository.getInstance(context) }
             val allowTimeRequests = PolicyCache.current().screenTime.allowTimeRequests
-            var isRequestingTime by remember(blockedPackage, blockedReasonCode) { mutableStateOf(false) }
-            var timeRequestStatus by remember(blockedPackage, blockedReasonCode) { mutableStateOf<String?>(null) }
-
             val requestScopeAndTarget: Pair<String, String?> = when {
                 blockedReasonCode?.startsWith("daily_app_limit:", ignoreCase = true) == true -> {
                     val target = blockedReasonCode.removePrefix("daily_app_limit:").trim()
@@ -250,12 +249,34 @@ private fun SproutShieldApp(
                 else -> "device" to null
             }
 
+            val (initScope, initTarget) = requestScopeAndTarget
+            val existingPending = remember(blockedPackage, blockedReasonCode) {
+                PendingTimeRequestStore.findPending(context, initScope, initTarget)
+            }
+            var hasPendingRequest by remember(blockedPackage, blockedReasonCode) {
+                mutableStateOf(existingPending != null)
+            }
+            var isRequestingTime by remember(blockedPackage, blockedReasonCode) { mutableStateOf(false) }
+            var timeRequestStatus by remember(blockedPackage, blockedReasonCode) {
+                mutableStateOf(
+                    existingPending?.let { pending ->
+                        val subject = when (initScope) {
+                            "app" -> "for ${blockedAppLabel ?: blockedPackage}"
+                            "schedule" -> if (!initTarget.isNullOrBlank()) "for \"$initTarget\"" else "for this schedule"
+                            else -> "of screen time"
+                        }
+                        "Waiting for parent approval (+${pending.requestedMinutes}m $subject)."
+                    }
+                )
+            }
+
             AppBlockedScreen(
                 appName = blockedAppLabel ?: blockedPackage,
                 reasonCode = blockedReasonCode,
                 reasonMessage = blockedReason,
                 isWeb = false,
                 allowTimeRequests = allowTimeRequests,
+                hasPendingRequest = hasPendingRequest,
                 isRequestingTime = isRequestingTime,
                 timeRequestStatus = timeRequestStatus,
                 onRequestMoreTime = { minutes, reason ->
@@ -269,12 +290,14 @@ private fun SproutShieldApp(
                             target = reqTarget,
                             reason = reason
                         ).onSuccess { req ->
+                            PendingTimeRequestStore.savePending(context, reqScope, reqTarget, req.requestedMinutes)
+                            hasPendingRequest = true
                             val subject = when (reqScope) {
                                 "app" -> "for ${blockedAppLabel ?: blockedPackage}"
                                 "schedule" -> if (!reqTarget.isNullOrBlank()) "for \"$reqTarget\"" else "for this schedule"
                                 else -> "of screen time"
                             }
-                            timeRequestStatus = "Asked parent for +${req.requestedMinutes}m $subject (pending)"
+                            timeRequestStatus = "Asked parent for +${req.requestedMinutes}m $subject (pending)."
                         }.onFailure { err ->
                             timeRequestStatus = "Request failed: ${err.localizedMessage ?: "Try again"}"
                         }
@@ -284,15 +307,21 @@ private fun SproutShieldApp(
                 onCheckApproval = {
                     isRequestingTime = true
                     coroutineScope.launch {
+                        val (reqScope, reqTarget) = requestScopeAndTarget
                         repository.syncPolicy().onSuccess { resp ->
                             PolicyCache.persistAndUpdate(context, resp)
                             SproutVpnService.startIfEnabledAndPrepared(context)
                         }
                         repository.getRecentTimeRequests().onSuccess { list ->
-                            val latest = list.firstOrNull()
-                            when (latest?.status) {
+                            val matching = list.firstOrNull {
+                                it.scope.equals(reqScope, ignoreCase = true) &&
+                                    (it.target?.trim()?.lowercase() ?: "") == (reqTarget?.trim()?.lowercase() ?: "")
+                            } ?: list.firstOrNull()
+                            when (matching?.status) {
                                 "approved" -> {
-                                    timeRequestStatus = "Approved! +${latest.grantedMinutes ?: latest.requestedMinutes}m added."
+                                    PendingTimeRequestStore.clearPending(context, reqScope, reqTarget)
+                                    hasPendingRequest = false
+                                    timeRequestStatus = "Approved! +${matching.grantedMinutes ?: matching.requestedMinutes}m added."
                                     onDismissBlock()
                                     val relaunch = context.packageManager.getLaunchIntentForPackage(blockedPackage)
                                     if (relaunch != null) {
@@ -301,14 +330,20 @@ private fun SproutShieldApp(
                                     }
                                 }
                                 "denied" -> {
-                                    timeRequestStatus = latest.parentNote?.let { "Not this time: $it" }
+                                    PendingTimeRequestStore.clearPending(context, reqScope, reqTarget)
+                                    hasPendingRequest = false
+                                    timeRequestStatus = matching.parentNote?.let { "Not this time: $it" }
                                         ?: "Parent declined this request."
                                 }
                                 "pending" -> {
-                                    timeRequestStatus = "Still waiting for parent (+${latest.requestedMinutes}m)."
+                                    PendingTimeRequestStore.savePending(context, reqScope, reqTarget, matching.requestedMinutes)
+                                    hasPendingRequest = true
+                                    timeRequestStatus = "Still waiting for parent (+${matching.requestedMinutes}m)."
                                 }
                                 else -> {
-                                    timeRequestStatus = "No update yet — try again in a moment."
+                                    PendingTimeRequestStore.clearPending(context, reqScope, reqTarget)
+                                    hasPendingRequest = false
+                                    timeRequestStatus = "No pending request found — you can send a new one."
                                 }
                             }
                         }.onFailure { err ->
