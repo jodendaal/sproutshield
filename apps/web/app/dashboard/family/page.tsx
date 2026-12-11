@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Users, Plus, Edit2, Check, X, Globe, Trash2 } from "lucide-react";
-import { api, Family, PolicyProfile } from "@/lib/api";
+import { api, Family, LocationSharingMode, PolicyProfile } from "@/lib/api";
 import SharedProfileEditorModal from "@/components/SharedProfileEditorModal";
 import { formatPlatform } from "@/lib/format";
 import { formatPlainSafetySummary } from "@/lib/webFilteringPresets";
@@ -22,6 +22,7 @@ export default function FamilyPage() {
   const [parentPassword, setParentPassword] = useState("");
   const [addingParent, setAddingParent] = useState(false);
   const [removingParentId, setRemovingParentId] = useState<string | null>(null);
+  const [savingSharingMemberId, setSavingSharingMemberId] = useState<string | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -160,6 +161,20 @@ export default function FamilyPage() {
     }
   }
 
+  async function updateLocationSharing(memberId: string, mode: LocationSharingMode) {
+    if (!family) return;
+    setError("");
+    setSavingSharingMemberId(memberId);
+    try {
+      await api.updateMemberLocationSharing(family.id, memberId, mode);
+      await refreshFamilyAndProfiles(family.id);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSavingSharingMemberId(null);
+    }
+  }
+
   async function assignDevice(deviceId: string, childUserId: string) {
     if (!family) return;
     setError("");
@@ -288,18 +303,31 @@ export default function FamilyPage() {
                         </span>
                         <div style={{ color: "var(--muted)", fontSize: "0.84rem" }}>{m.email}</div>
                       </div>
-                      {parents.length > 1 && m.user_id !== currentUserId && (
-                        <button
-                          type="button"
-                          className="ghost-danger"
-                          disabled={removingParentId === m.id}
-                          onClick={() => removeParent(m.id, m.name)}
-                          style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                        <select
+                          aria-label={`Location sharing for ${m.name}`}
+                          disabled={savingSharingMemberId === m.id}
+                          value={m.location_sharing_mode || "off"}
+                          onChange={(e) => updateLocationSharing(m.id, e.target.value as LocationSharingMode)}
+                          style={{ padding: "0.25rem 0.5rem", fontSize: "0.78rem", width: "auto" }}
                         >
-                          <Trash2 size={14} />
-                          {removingParentId === m.id ? "Removing…" : "Remove"}
-                        </button>
-                      )}
+                          <option value="off">Location sharing: Off</option>
+                          <option value="live_only">Location sharing: Live only</option>
+                          <option value="live_and_history">Location sharing: Live + History</option>
+                        </select>
+                        {parents.length > 1 && m.user_id !== currentUserId && (
+                          <button
+                            type="button"
+                            className="ghost-danger"
+                            disabled={removingParentId === m.id}
+                            onClick={() => removeParent(m.id, m.name)}
+                            style={{ padding: "0.3rem 0.6rem", fontSize: "0.8rem" }}
+                          >
+                            <Trash2 size={14} />
+                            {removingParentId === m.id ? "Removing…" : "Remove"}
+                          </button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -368,11 +396,22 @@ export default function FamilyPage() {
               ) : (
                 <ul className="list">
                   {protectedMembers.map((m) => (
-                    <li key={m.id}>
+                    <li key={m.id} style={{ flexWrap: "wrap", gap: "0.5rem" }}>
                       <span>
                         <strong>{m.name}</strong>{" "}
                         <span className="badge badge-green">{formatMemberRole(m.role)}</span>
                       </span>
+                      <select
+                        aria-label={`Location sharing for ${m.name}`}
+                        disabled={savingSharingMemberId === m.id}
+                        value={m.location_sharing_mode || "off"}
+                        onChange={(e) => updateLocationSharing(m.id, e.target.value as LocationSharingMode)}
+                        style={{ padding: "0.25rem 0.5rem", fontSize: "0.78rem", width: "auto" }}
+                      >
+                        <option value="off">Location sharing: Off</option>
+                        <option value="live_only">Location sharing: Live only</option>
+                        <option value="live_and_history">Location sharing: Live + History</option>
+                      </select>
                     </li>
                   ))}
                 </ul>

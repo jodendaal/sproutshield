@@ -78,6 +78,7 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
         string? targetDeviceId = null,
         string precision = "all",
         bool includeGeoIp = false,
+        bool includeFamily = false,
         CancellationToken cancellationToken = default)
     {
         return Task.FromResult<LocationHistoryResponse?>(new LocationHistoryResponse
@@ -85,6 +86,13 @@ public sealed class MockSproutShieldApiClient : ISproutShieldApiClient
             FromDate = (fromDate ?? DateTime.UtcNow.AddDays(-1)).ToString("O"),
             ToDate = (toDate ?? DateTime.UtcNow).ToString("O"),
         });
+    }
+
+    public Task<FamilyLiveLocationsResponse?> GetFamilyLiveLocationsAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult<FamilyLiveLocationsResponse?>(new FamilyLiveLocationsResponse());
     }
 
     public Task<bool> CheckInAsync(string deviceId, CancellationToken cancellationToken = default) =>

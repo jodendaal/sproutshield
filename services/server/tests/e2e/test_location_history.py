@@ -290,3 +290,149 @@ def test_location_recorded_at_and_batch_backfill_dedup_and_geofence_staleness(cl
     alerts = db_session.query(Alert).filter(Alert.device_id == dev_id, Alert.category == "geofence").all()
     assert len(alerts) == 1
     assert "left Connor School" in alerts[0].summary
+
+
+def test_family_location_sharing_three_way_opt_in(client):
+    headers = _auth_header(client, email="dad@example.com", name="Dad")
+    family_id = _create_family(client, headers, name="Sharing Family")
+
+    mom = client.post(
+        f"/api/v1/families/{family_id}/parents",
+        json={"name": "Mom", "email": "mom@example.com", "password": "secure-password"},
+        headers=headers,
+    ).json()
+    sam = client.post(
+        f"/api/v1/families/{family_id}/children",
+        json={"name": "Sam", "role": "child"},
+        headers=headers,
+    ).json()
+
+    # Default location_sharing_mode is 'off'
+    fam_res = client.get(f"/api/v1/families/{family_id}", headers=headers)
+    assert fam_res.status_code == 200
+    modes_by_id = {m["id"]: m["location_sharing_mode"] for m in fam_res.json()["members"]}
+    assert modes_by_id[mom["id"]] == "off"
+    assert modes_by_id[sam["id"]] == "off"
+
+    # Saved place for Home
+    place_res = client.post(
+        f"/api/v1/families/{family_id}/places",
+        json={
+            "name": "Home",
+            "latitude": 51.5000,
+            "longitude": -0.1000,
+            "radius_meters": 200,
+            "apply_to_all_mobile": True,
+        },
+        headers=headers,
+    )
+    assert place_res.status_code == 201
+
+    mom_phone, mom_key = pair_test_device(
+        client, headers, family_id, name="Mom Phone", platform="android", child_user_id=mom["user_id"]
+    )
+    sam_phone, sam_key = pair_test_device(
+        client, headers, family_id, name="Sam Phone", platform="android", child_user_id=sam["user_id"]
+    )
+
+    mom_loc_path = f"/api/v1/devices/{mom_phone['device_id']}/location"
+    assert client.post(
+        mom_loc_path,
+        json={"latitude": 51.5001, "longitude": -0.1001, "accuracy_meters": 10.0, "source": "gps"},
+        headers=mom_key.auth_headers("POST", mom_loc_path, mom_phone["access_token"]),
+    ).status_code == 200
+
+    sam_loc_path = f"/api/v1/devices/{sam_phone['device_id']}/location"
+    assert client.post(
+        sam_loc_path,
+        json={"latitude": 51.5100, "longitude": -0.1100, "accuracy_meters": 10.0, "source": "gps"},
+        headers=sam_key.auth_headers("POST", sam_loc_path, sam_phone["access_token"]),
+    ).status_code == 200
+
+    sam_family_path = f"/api/v1/devices/{sam_phone['device_id']}/location/family"
+    sam_hist_path = f"/api/v1/devices/{sam_phone['device_id']}/location/history"
+
+    # 1. With sharing 'off', Sam only sees self in /location/family and /location/history?include_family=true
+    live_off = client.get(sam_family_path, headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]))
+    assert live_off.status_code == 200
+    assert [m["name"] for m in live_off.json()["members"]] == ["Sam"]
+    assert live_off.json()["members"][0]["is_self"] is True
+
+    hist_off = client.get(
+        f"{sam_hist_path}?include_family=true",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert hist_off.status_code == 200
+    assert [d["device_id"] for d in hist_off.json()["devices"]] == [sam_phone["device_id"]]
+
+    denied = client.get(
+        f"{sam_hist_path}?include_family=true&target_device_id={mom_phone['device_id']}",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert denied.status_code == 403
+
+    # 2. Invalid sharing mode -> 422
+    bad_mode = client.put(
+        f"/api/v1/families/{family_id}/members/{mom['id']}/location-sharing",
+        json={"location_sharing_mode": "invalid"},
+        headers=headers,
+    )
+    assert bad_mode.status_code == 422
+
+    # 3. Set Mom to 'live_only' -> appears in /location/family with matched place, but NOT in history
+    live_only_res = client.put(
+        f"/api/v1/families/{family_id}/members/{mom['id']}/location-sharing",
+        json={"location_sharing_mode": "live_only"},
+        headers=headers,
+    )
+    assert live_only_res.status_code == 200
+    assert live_only_res.json()["location_sharing_mode"] == "live_only"
+
+    live_mom = client.get(sam_family_path, headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]))
+    assert live_mom.status_code == 200
+    members = live_mom.json()["members"]
+    assert [m["name"] for m in members] == ["Sam", "Mom"]
+    mom_entry = next(m for m in members if m["name"] == "Mom")
+    assert mom_entry["is_self"] is False
+    assert mom_entry["location_sharing_mode"] == "live_only"
+    assert len(mom_entry["devices"]) == 1
+    assert mom_entry["devices"][0]["place_name"] == "Home"
+
+    hist_live_only = client.get(
+        f"{sam_hist_path}?include_family=true",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert hist_live_only.status_code == 200
+    assert [d["device_id"] for d in hist_live_only.json()["devices"]] == [sam_phone["device_id"]]
+
+    denied_live_only = client.get(
+        f"{sam_hist_path}?include_family=true&target_device_id={mom_phone['device_id']}",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert denied_live_only.status_code == 403
+
+    # 4. Set Mom to 'live_and_history' -> appears in both /location/family and /location/history?include_family=true
+    full_res = client.put(
+        f"/api/v1/families/{family_id}/members/{mom['id']}/location-sharing",
+        json={"location_sharing_mode": "live_and_history"},
+        headers=headers,
+    )
+    assert full_res.status_code == 200
+    assert full_res.json()["location_sharing_mode"] == "live_and_history"
+
+    hist_full = client.get(
+        f"{sam_hist_path}?include_family=true",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert hist_full.status_code == 200
+    by_dev = {d["device_id"]: d for d in hist_full.json()["devices"]}
+    assert set(by_dev.keys()) == {sam_phone["device_id"], mom_phone["device_id"]}
+    assert by_dev[sam_phone["device_id"]]["person_name"] == "Sam"
+    assert by_dev[mom_phone["device_id"]]["person_name"] == "Mom"
+
+    target_mom = client.get(
+        f"{sam_hist_path}?include_family=true&target_device_id={mom_phone['device_id']}",
+        headers=sam_key.auth_headers("GET", sam_hist_path, sam_phone["access_token"]),
+    )
+    assert target_mom.status_code == 200
+    assert [d["device_id"] for d in target_mom.json()["devices"]] == [mom_phone["device_id"]]

@@ -23,7 +23,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, DeviceLocationHistory, Family, FamilyPlace, GeocodeResult, LocationHistoryPoint, LocationHistoryStop } from "@/lib/api";
+import { api, DeviceLocationHistory, Family, FamilyPlace, GeocodeResult, LocationHistoryPoint, LocationHistoryStop, LocationSharingMode } from "@/lib/api";
 import { formatPlatform, formatRelative } from "@/lib/format";
 import {
   getDeviceColor,
@@ -109,6 +109,8 @@ export default function LocationPage() {
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
   const [showRetentionSettings, setShowRetentionSettings] = useState(false);
   const [savingRetention, setSavingRetention] = useState(false);
+  const [showSharingSettings, setShowSharingSettings] = useState(false);
+  const [savingSharingMemberId, setSavingSharingMemberId] = useState<string | null>(null);
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
   const [historyListTab, setHistoryListTab] = useState<"stops" | "points">("stops");
   const [selectedPointId, setSelectedPointId] = useState<string | null>(null);
@@ -850,6 +852,17 @@ export default function LocationPage() {
             <RefreshCw size={15} />
             Refresh
           </button>
+          {family && family.members.length > 0 && (
+            <button
+              type="button"
+              className={showSharingSettings ? "" : "secondary"}
+              onClick={() => setShowSharingSettings((v) => !v)}
+              style={{ padding: "0.45rem 0.8rem" }}
+            >
+              <Settings size={15} />
+              App Sharing
+            </button>
+          )}
           {pageMode === "live" && family && family.devices.length > 0 && editorMode === "closed" && (
             <button type="button" onClick={openAddEditor} style={{ padding: "0.45rem 0.85rem" }}>
               <Plus size={15} />
@@ -861,6 +874,68 @@ export default function LocationPage() {
 
       {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
       {notice && <div className="success" style={{ marginBottom: "1rem" }}>{notice}</div>}
+
+      {showSharingSettings && family && (
+        <div className="card" style={{ marginBottom: "0.85rem", padding: "0.85rem 1rem" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", marginBottom: "0.5rem" }}>
+            <div>
+              <strong style={{ fontSize: "0.92rem" }}>Family app location sharing (opt-in)</strong>
+              <p style={{ margin: "0.15rem 0 0", fontSize: "0.8rem", color: "var(--muted)" }}>
+                Choose who is visible on the Windows and Android app Family map. Off by default.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setShowSharingSettings(false)}
+              style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem" }}
+            >
+              Close
+            </button>
+          </div>
+          <div style={{ display: "grid", gap: "0.45rem", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+            {family.members.map((m) => (
+              <div
+                key={m.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  padding: "0.45rem 0.6rem",
+                  border: "1px solid var(--border)",
+                  borderRadius: "0.5rem",
+                }}
+              >
+                <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>{m.name}</span>
+                <select
+                  aria-label={`App location sharing for ${m.name}`}
+                  disabled={savingSharingMemberId === m.id}
+                  value={m.location_sharing_mode || "off"}
+                  onChange={async (e) => {
+                    const mode = e.target.value as LocationSharingMode;
+                    setSavingSharingMemberId(m.id);
+                    setError("");
+                    try {
+                      await api.updateMemberLocationSharing(family.id, m.id, mode);
+                      await load();
+                    } catch (err: any) {
+                      setError(err.message);
+                    } finally {
+                      setSavingSharingMemberId(null);
+                    }
+                  }}
+                  style={{ padding: "0.22rem 0.45rem", fontSize: "0.78rem", width: "auto" }}
+                >
+                  <option value="off">Off</option>
+                  <option value="live_only">Live only</option>
+                  <option value="live_and_history">Live + History</option>
+                </select>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!family || family.devices.length === 0 ? (
         <div className="card">

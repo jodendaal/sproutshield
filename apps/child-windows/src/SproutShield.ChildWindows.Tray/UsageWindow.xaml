@@ -264,7 +264,7 @@
                 <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="11" Padding="3" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="ScreenTimeTabButton" Content="Screen Time" Style="{StaticResource SegmentPillStyle}" Margin="0,0,2,0" Click="ScreenTimeTabButton_Click" />
-                        <Button x:Name="LocationTabButton" Content="My Location" Style="{StaticResource SegmentPillStyle}" Click="LocationTabButton_Click" />
+                        <Button x:Name="LocationTabButton" Content="Location" Style="{StaticResource SegmentPillStyle}" Click="LocationTabButton_Click" />
                     </StackPanel>
                 </Border>
 
@@ -481,6 +481,13 @@
                     <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,2,8,2">
                             <StackPanel Orientation="Horizontal">
+                                <Button x:Name="LocModeHistoryBtn" Content="History" Style="{StaticResource SegmentPillStyle}" Click="LocModeHistoryBtn_Click" />
+                                <Button x:Name="LocModeLiveBtn" Content="Family Live" Style="{StaticResource SegmentPillStyle}" Click="LocModeLiveBtn_Click" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border x:Name="LocDateRangeBorder" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="2" Margin="0,2,8,2">
+                            <StackPanel Orientation="Horizontal">
                                 <Button x:Name="LocTodayBtn" Content="Today" Style="{StaticResource SegmentPillStyle}" Click="LocTodayBtn_Click" />
                                 <Button x:Name="LocYesterdayBtn" Content="Yesterday" Style="{StaticResource SegmentPillStyle}" Click="LocYesterdayBtn_Click" />
                                 <Button x:Name="Loc7dBtn" Content="7d" Style="{StaticResource SegmentPillStyle}" Click="Loc7dBtn_Click" />
@@ -510,6 +517,8 @@
                     </WrapPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="LocShowDesktopsCheck" Content="Show desktops" VerticalAlignment="Center" Margin="0,2,10,2" Visibility="Collapsed" Checked="LocShowDesktopsCheck_Changed" Unchecked="LocShowDesktopsCheck_Changed" />
+                        <Button x:Name="LocFamilyRefreshBtn" Content="Refresh" Style="{StaticResource SegmentPillStyle}" Margin="0,2,0,2" Visibility="Collapsed" Click="LocFamilyRefreshBtn_Click" />
                         <ComboBox x:Name="LocDeviceCombo" Style="{StaticResource ModernComboBoxStyle}" Width="145" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed" Visibility="Collapsed" />
                         <ComboBox x:Name="LocPrecisionCombo" Style="{StaticResource ModernComboBoxStyle}" Width="140" Margin="0,2,8,2" SelectionChanged="LocFilter_Changed">
                             <ComboBoxItem Content="All fixes" Tag="all" />
@@ -607,7 +616,7 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid x:Name="LocMetricsGrid" Grid.Row="0" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="8" />
@@ -641,7 +650,7 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="Stops &amp; Check-ins" FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10" />
+                            <TextBlock x:Name="LocSidebarTitle" Grid.Row="0" Text="Stops &amp; Check-ins" FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10" />
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel>
                                     <TextBlock x:Name="LocStopsEmptyText" Text="Select My Location to load your history." Foreground="#64748B" FontSize="12.5" TextWrapping="Wrap" />

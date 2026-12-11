@@ -66,6 +66,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.sproutshield.child.BuildConfig
 import com.sproutshield.child.R
 import com.sproutshield.child.data.remote.model.DeviceLocationHistoryDto
+import com.sproutshield.child.data.remote.model.FamilyMemberLiveLocationDto
+import com.sproutshield.child.data.remote.model.FamilyMemberLocationDeviceDto
 import com.sproutshield.child.data.remote.model.LocationHistoryPointDto
 import com.sproutshield.child.data.remote.model.LocationHistoryStopDto
 import com.sproutshield.child.data.remote.model.SavedPlaceDto
@@ -294,6 +296,27 @@ private class SingleFingerPanMapView(context: Context) : MapView(context) {
     }
 }
 
+private enum class LocationSectionMode(val label: String) {
+    HISTORY("History"),
+    FAMILY("Family")
+}
+
+internal fun isDesktopPlatform(platform: String): Boolean {
+    return when (platform.trim().lowercase()) {
+        "windows", "macos", "linux", "desktop" -> true
+        else -> false
+    }
+}
+
+internal fun selectPrimaryFamilyDevice(
+    devices: List<FamilyMemberLocationDeviceDto>,
+    showDesktops: Boolean
+): FamilyMemberLocationDeviceDto? {
+    val filtered = if (showDesktops) devices else devices.filterNot { isDesktopPlatform(it.platform) }
+    if (filtered.isEmpty()) return null
+    return filtered.maxByOrNull { parseInstantMs(it.updatedAt) ?: Long.MIN_VALUE }
+}
+
 private enum class HistoryRangePreset(val label: String) {
     TODAY("Today"),
     DAYS_7("7d"),
@@ -326,6 +349,15 @@ fun LocationHistorySection(
     LaunchedEffect(Unit) {
         Configuration.getInstance().userAgentValue = BuildConfig.APPLICATION_ID
     }
+
+    var sectionMode by remember { mutableStateOf(LocationSectionMode.HISTORY) }
+    var showDesktops by remember { mutableStateOf(false) }
+    var familyMembers by remember { mutableStateOf<List<FamilyMemberLiveLocationDto>>(emptyList()) }
+    var familyPlaces by remember { mutableStateOf<List<SavedPlaceDto>>(emptyList()) }
+    var familyLoading by remember { mutableStateOf(false) }
+    var familyErrorMsg by remember { mutableStateOf<String?>(null) }
+    var selectedFamilyUserId by remember { mutableStateOf<String?>(null) }
+    val familyCameraState = remember { OsmFamilyMapCameraState() }
 
     var rangePreset by remember { mutableStateOf(HistoryRangePreset.TODAY) }
     var dayOffset by remember { mutableIntStateOf(0) }
@@ -380,6 +412,22 @@ fun LocationHistorySection(
         return fromIso to toIso
     }
 
+    fun loadFamilyLive() {
+        scope.launch {
+            familyLoading = true
+            familyErrorMsg = null
+            repository.getFamilyLiveLocations()
+                .onSuccess { res ->
+                    familyMembers = res.members
+                    familyPlaces = res.places
+                }
+                .onFailure { err ->
+                    familyErrorMsg = err.localizedMessage ?: "Failed to load family locations"
+                }
+            familyLoading = false
+        }
+    }
+
     fun loadHistory() {
         scope.launch {
             isLoading = true
@@ -389,7 +437,8 @@ fun LocationHistorySection(
                 fromDate = fromIso,
                 toDate = toIso,
                 targetDeviceId = selectedDeviceId,
-                precision = precisionOption.apiValue
+                precision = precisionOption.apiValue,
+                includeFamily = true
             ).onSuccess { res ->
                 devices = res.devices
                 places = res.places
@@ -406,6 +455,12 @@ fun LocationHistorySection(
 
     LaunchedEffect(rangePreset, dayOffset, customStartMs, customEndMs, precisionOption, selectedDeviceId) {
         loadHistory()
+    }
+
+    LaunchedEffect(sectionMode) {
+        if (sectionMode == LocationSectionMode.FAMILY) {
+            loadFamilyLive()
+        }
     }
 
     val playbackBounds = remember(devices) {
@@ -450,6 +505,232 @@ fun LocationHistorySection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        // Top-level mode switch: History vs Family Live
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = SproutSurfaceSubtle,
+                border = BorderStroke(1.dp, SproutBorder)
+            ) {
+                Row(modifier = Modifier.padding(3.dp)) {
+                    LocationSectionMode.entries.forEach { mode ->
+                        val selected = sectionMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) SproutPrimary else Color.Transparent,
+                            modifier = Modifier.clickable {
+                                sectionMode = mode
+                                mapFocusPoint = null
+                                isPlaying = false
+                            }
+                        ) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (sectionMode == LocationSectionMode.FAMILY) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = showDesktops,
+                        onClick = { showDesktops = !showDesktops },
+                        label = { Text("Desktops", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    OutlinedButton(
+                        onClick = { loadFamilyLive() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Refresh", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+
+        if (sectionMode == LocationSectionMode.FAMILY) {
+            familyErrorMsg?.let { err ->
+                Text(
+                    text = err,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            val visibleFamilyPins = remember(familyMembers, showDesktops) {
+                familyMembers.mapNotNull { member ->
+                    val primary = selectPrimaryFamilyDevice(member.devices, showDesktops)
+                    if (primary != null) member to primary else null
+                }
+            }
+
+            SproutSectionCard(
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .padding(bottom = 12.dp)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            SingleFingerPanMapView(ctx).apply {
+                                setTileSource(TileSourceFactory.MAPNIK)
+                                setMultiTouchControls(true)
+                                controller.setZoom(DEFAULT_HISTORY_MAP_ZOOM)
+                            }
+                        },
+                        update = { mapView ->
+                            renderOsmFamilyLiveMap(
+                                context = context,
+                                mapView = mapView,
+                                pins = visibleFamilyPins,
+                                places = familyPlaces,
+                                selectedUserId = selectedFamilyUserId,
+                                focusPoint = mapFocusPoint,
+                                cameraState = familyCameraState,
+                                onMemberTapped = { member, dev ->
+                                    selectedFamilyUserId = member.userId
+                                    mapFocusPoint = GeoPoint(dev.latitude, dev.longitude)
+                                }
+                            )
+                        }
+                    )
+                    if (familyLoading) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "Loading…",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            SproutSectionCard(contentPadding = PaddingValues(14.dp)) {
+                Text(
+                    text = "Family Members",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                if (familyMembers.none { !it.isSelf }) {
+                    Text(
+                        text = "No other family members are sharing their location yet. A parent can turn on opt-in sharing per person in the Parent Portal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                }
+                if (visibleFamilyPins.isEmpty() && !familyLoading) {
+                    Text(
+                        text = "No recent locations available for the current filter.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        familyMembers.forEach { member ->
+                            val primary = selectPrimaryFamilyDevice(member.devices, showDesktops)
+                            val isSelected = selectedFamilyUserId == member.userId
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) SproutPrimaryContainer else SproutSurfaceSubtle,
+                                border = BorderStroke(1.dp, if (isSelected) SproutPrimary else SproutBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = primary != null) {
+                                        if (primary != null) {
+                                            selectedFamilyUserId = member.userId
+                                            mapFocusPoint = GeoPoint(primary.latitude, primary.longitude)
+                                        }
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = member.name.ifBlank { "Family member" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (member.isSelf) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = SproutPrimaryContainer
+                                                ) {
+                                                    Text(
+                                                        text = "You",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = SproutPrimary,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            primary?.placeName?.let { place ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = Color(0xFFCCFBF1)
+                                                ) {
+                                                    Text(
+                                                        text = place,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF0F766E),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = if (primary != null) {
+                                                "${primary.deviceName} · ${formatShortDateTime(primary.updatedAt)}"
+                                            } else {
+                                                "No mobile location yet"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         // Single clean top bar: Date Range segmented pill + Filters button
         Row(
             modifier = Modifier
@@ -778,9 +1059,18 @@ fun LocationHistorySection(
             MetricBox(label = "Points", value = totalPoints.toString(), modifier = Modifier.weight(1f))
         }
 
-        val allStops = remember(devices) {
-            devices.flatMap { dev -> dev.stops.map { it to dev.deviceName } }
-                .sortedByDescending { parseInstantMs(it.first.startedAt) ?: 0L }
+        val hasMultiplePeople = remember(devices) {
+            devices.mapNotNull { it.personName?.takeIf { n -> n.isNotBlank() } }.distinct().size > 1
+        }
+        val allStops = remember(devices, hasMultiplePeople) {
+            devices.flatMap { dev ->
+                val label = if (hasMultiplePeople && !dev.personName.isNullOrBlank()) {
+                    "${dev.personName} · ${dev.deviceName}"
+                } else {
+                    dev.deviceName
+                }
+                dev.stops.map { it to label }
+            }.sortedByDescending { parseInstantMs(it.first.startedAt) ?: 0L }
         }
 
         SproutSectionCard(contentPadding = PaddingValues(14.dp)) {
@@ -856,6 +1146,7 @@ fun LocationHistorySection(
                 }
             }
         }
+        }
     }
 
     if (showFiltersSheet) {
@@ -889,16 +1180,22 @@ fun LocationHistorySection(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(bottom = 14.dp)
                     ) {
+                        val hasMultiplePeople = devices.mapNotNull { it.personName?.takeIf { n -> n.isNotBlank() } }.distinct().size > 1
                         FilterChip(
                             selected = selectedDeviceId == null,
                             onClick = { selectedDeviceId = null },
-                            label = { Text("All my devices") }
+                            label = { Text(if (hasMultiplePeople) "All family devices" else "All my devices") }
                         )
                         devices.forEach { dev ->
+                            val chipLabel = if (hasMultiplePeople && !dev.personName.isNullOrBlank()) {
+                                "${dev.personName} · ${dev.deviceName}"
+                            } else {
+                                dev.deviceName
+                            }
                             FilterChip(
                                 selected = selectedDeviceId == dev.deviceId,
                                 onClick = { selectedDeviceId = if (selectedDeviceId == dev.deviceId) null else dev.deviceId },
-                                label = { Text(dev.deviceName) }
+                                label = { Text(chipLabel) }
                             )
                         }
                     }
@@ -1016,6 +1313,97 @@ private fun createCirclePinDrawable(
         canvas.drawText(label, cx, textY, textPaint)
     }
     return BitmapDrawable(context.resources, bitmap)
+}
+
+private class OsmFamilyMapCameraState {
+    var lastPinKeys: List<String>? = null
+    var lastFocusPoint: GeoPoint? = null
+}
+
+private fun renderOsmFamilyLiveMap(
+    context: Context,
+    mapView: MapView,
+    pins: List<Pair<FamilyMemberLiveLocationDto, FamilyMemberLocationDeviceDto>>,
+    places: List<SavedPlaceDto>,
+    selectedUserId: String?,
+    focusPoint: GeoPoint?,
+    cameraState: OsmFamilyMapCameraState,
+    onMemberTapped: (FamilyMemberLiveLocationDto, FamilyMemberLocationDeviceDto) -> Unit
+) {
+    mapView.overlays.clear()
+
+    for (place in places) {
+        val center = GeoPoint(place.latitude, place.longitude)
+        val circle = Polygon(mapView).apply {
+            points = Polygon.pointsAsCircle(center, place.radiusMeters)
+            fillPaint.color = AndroidColor.argb(28, 20, 184, 166)
+            outlinePaint.color = AndroidColor.rgb(15, 118, 110)
+            outlinePaint.strokeWidth = 3f
+            title = place.name
+        }
+        mapView.overlays.add(circle)
+    }
+
+    val palette = listOf(
+        AndroidColor.rgb(15, 118, 110),
+        AndroidColor.rgb(79, 70, 229),
+        AndroidColor.rgb(217, 119, 6),
+        AndroidColor.rgb(225, 29, 72),
+        AndroidColor.rgb(5, 150, 105),
+        AndroidColor.rgb(124, 58, 237)
+    )
+
+    val points = mutableListOf<GeoPoint>()
+    pins.forEachIndexed { idx, (member, dev) ->
+        val gp = GeoPoint(dev.latitude, dev.longitude)
+        points.add(gp)
+        val color = palette[idx % palette.size]
+        val initial = member.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+        val isSelected = selectedUserId == member.userId
+        val marker = Marker(mapView).apply {
+            position = gp
+            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            icon = createCirclePinDrawable(context, initial, color, sizeDp = if (isSelected) 34 else 28)
+            title = if (member.isSelf) "${member.name} (You)" else member.name
+            snippet = listOfNotNull(
+                dev.placeName,
+                dev.deviceName,
+                formatShortDateTime(dev.updatedAt)
+            ).joinToString(" · ")
+            setOnMarkerClickListener { m, _ ->
+                m.showInfoWindow()
+                onMemberTapped(member, dev)
+                true
+            }
+        }
+        mapView.overlays.add(marker)
+    }
+
+    if (focusPoint != null && focusPoint != cameraState.lastFocusPoint) {
+        cameraState.lastFocusPoint = focusPoint
+        mapView.controller.animateTo(focusPoint, 16.0, 350L)
+    } else {
+        val pinKeys = pins.map { "${it.first.userId}:${it.second.deviceId}" }
+        if (pinKeys != cameraState.lastPinKeys && points.isNotEmpty()) {
+            cameraState.lastPinKeys = pinKeys
+            when (val plan = computeInitialHistoryCameraPlan(points.map { it.latitude to it.longitude })) {
+                is InitialMapCameraPlan.CenterAt -> {
+                    mapView.controller.setZoom(plan.zoom)
+                    mapView.controller.setCenter(GeoPoint(plan.latitude, plan.longitude))
+                }
+                is InitialMapCameraPlan.FitBounds -> {
+                    val box = BoundingBox.fromGeoPoints(points)
+                    mapView.post {
+                        runCatching {
+                            mapView.zoomToBoundingBox(box, false, 80, plan.maxZoom, null)
+                        }
+                    }
+                }
+                null -> Unit
+            }
+        }
+    }
+    mapView.invalidate()
 }
 
 private class OsmMapCameraState {
@@ -1150,6 +1538,7 @@ private fun renderOsmHistoryMap(
                     }
                 }
             }
+        }
         }
     }
 

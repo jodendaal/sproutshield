@@ -142,3 +142,105 @@ public sealed class LocationHistoryResponse
     [JsonPropertyName("places")]
     public List<LocationSavedPlace> Places { get; set; } = new();
 }
+
+public sealed class FamilyMemberLocationDevice
+{
+    [JsonPropertyName("device_id")]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("device_name")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "android";
+
+    [JsonPropertyName("latitude")]
+    public double Latitude { get; set; }
+
+    [JsonPropertyName("longitude")]
+    public double Longitude { get; set; }
+
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+
+    [JsonPropertyName("source")]
+    public string? Source { get; set; }
+
+    [JsonPropertyName("precision")]
+    public string Precision { get; set; } = "unknown";
+
+    [JsonPropertyName("accuracy_meters")]
+    public double? AccuracyMeters { get; set; }
+
+    [JsonPropertyName("place_name")]
+    public string? PlaceName { get; set; }
+}
+
+public sealed class FamilyMemberLiveLocation
+{
+    [JsonPropertyName("member_id")]
+    public string MemberId { get; set; } = string.Empty;
+
+    [JsonPropertyName("user_id")]
+    public string UserId { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("role")]
+    public string Role { get; set; } = string.Empty;
+
+    [JsonPropertyName("location_sharing_mode")]
+    public string LocationSharingMode { get; set; } = "off";
+
+    [JsonPropertyName("is_self")]
+    public bool IsSelf { get; set; }
+
+    [JsonPropertyName("devices")]
+    public List<FamilyMemberLocationDevice> Devices { get; set; } = new();
+}
+
+public sealed class FamilyLiveLocationsResponse
+{
+    [JsonPropertyName("members")]
+    public List<FamilyMemberLiveLocation> Members { get; set; } = new();
+
+    [JsonPropertyName("places")]
+    public List<LocationSavedPlace> Places { get; set; } = new();
+}
+
+public static class FamilyLocationHelper
+{
+    public static bool IsDesktopPlatform(string? platform)
+    {
+        return (platform ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "windows" or "macos" or "linux" or "desktop" => true,
+            _ => false,
+        };
+    }
+
+    public static FamilyMemberLocationDevice? SelectPrimaryDevice(
+        IEnumerable<FamilyMemberLocationDevice> devices,
+        bool showDesktops)
+    {
+        var candidates = showDesktops
+            ? devices
+            : devices.Where(d => !IsDesktopPlatform(d.Platform));
+
+        FamilyMemberLocationDevice? best = null;
+        DateTimeOffset bestTs = DateTimeOffset.MinValue;
+        foreach (var dev in candidates)
+        {
+            var ts = DateTimeOffset.TryParse(dev.UpdatedAt, out var parsed)
+                ? parsed
+                : DateTimeOffset.MinValue;
+            if (best is null || ts > bestTs)
+            {
+                best = dev;
+                bestTs = ts;
+            }
+        }
+        return best;
+    }
+}

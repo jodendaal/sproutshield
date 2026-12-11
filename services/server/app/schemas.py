@@ -516,6 +516,47 @@ class LocationHistoryResponse(BaseModel):
     places: list[SavedPlace] = Field(default_factory=list)
 
 
+LocationSharingMode = Literal["off", "live_only", "live_and_history"]
+
+
+class FamilyMemberLocationSharingUpdate(BaseModel):
+    location_sharing_mode: LocationSharingMode
+
+
+class FamilyMemberLocationSharingOut(BaseModel):
+    id: str
+    user_id: str
+    location_sharing_mode: LocationSharingMode
+
+
+class FamilyMemberLocationDeviceOut(BaseModel):
+    device_id: str
+    device_name: str
+    platform: str
+    latitude: float
+    longitude: float
+    updated_at: str
+    source: str | None = None
+    precision: str = "unknown"
+    accuracy_meters: float | None = None
+    place_name: str | None = None
+
+
+class FamilyMemberLiveLocationOut(BaseModel):
+    member_id: str
+    user_id: str
+    name: str
+    role: str
+    location_sharing_mode: LocationSharingMode
+    is_self: bool
+    devices: list[FamilyMemberLocationDeviceOut] = Field(default_factory=list)
+
+
+class FamilyLiveLocationsResponse(BaseModel):
+    members: list[FamilyMemberLiveLocationOut] = Field(default_factory=list)
+    places: list[SavedPlace] = Field(default_factory=list)
+
+
 class PolicyUpdatePayload(Policy):
     override_shared_web_filtering: bool = False
     screen_time: ScreenTimeSettings | None = None

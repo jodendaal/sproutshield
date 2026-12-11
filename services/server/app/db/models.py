@@ -56,6 +56,7 @@ class FamilyMember(Base):
     family_id = Column(String, ForeignKey("families.id"), nullable=False)
     user_id = Column(String, ForeignKey("users.id"), nullable=False)
     role = Column(String, nullable=False, default="parent")  # parent, child
+    location_sharing_mode = Column(String, nullable=False, default="off", server_default="off")
     joined_at = Column(DateTime, default=utc_now, nullable=False)
 
     family = relationship("Family", back_populates="members")

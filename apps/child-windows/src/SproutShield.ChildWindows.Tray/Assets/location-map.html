@@ -27,6 +27,7 @@
 
       const placesLayer = L.layerGroup().addTo(map);
       const historyLayer = L.layerGroup().addTo(map);
+      const liveLayer = L.layerGroup().addTo(map);
       const accuracyLayer = L.layerGroup().addTo(map);
       const playbackLayer = L.layerGroup().addTo(map);
       let heatmapLayer = null;
@@ -123,7 +124,9 @@
         lastState = state;
         placesLayer.clearLayers();
         historyLayer.clearLayers();
+        liveLayer.clearLayers();
         accuracyLayer.clearLayers();
+        playbackLayer.clearLayers();
         if (heatmapLayer) { map.removeLayer(heatmapLayer); heatmapLayer = null; }
 
         const bounds = [];
@@ -135,6 +138,34 @@
             fillColor: '#14b8a6',
             fillOpacity: 0.12
           }).addTo(placesLayer).bindPopup(place.name);
+        }
+
+        if (state.mode === 'live') {
+          (state.liveMembers || []).forEach((m, idx) => {
+            const color = COLORS[idx % COLORS.length];
+            const initial = ((m.name || '?').trim().charAt(0) || '?').toUpperCase();
+            bounds.push([m.latitude, m.longitude]);
+            const icon = L.divIcon({
+              className: '',
+              html: `<div style="width:28px;height:28px;border-radius:50%;background:${color};color:#fff;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">${initial}</div>`,
+              iconSize: [28, 28],
+              iconAnchor: [14, 14]
+            });
+            const marker = L.marker([m.latitude, m.longitude], { icon }).addTo(liveLayer);
+            const placeLine = m.place_name ? `<div><strong>${m.place_name}</strong></div>` : '';
+            const when = m.updated_at ? new Date(m.updated_at).toLocaleString() : '';
+            marker.bindPopup(`<strong>${m.name}</strong>${placeLine}<div style="color:#475569;font-size:12px;">${m.device_name || ''} · ${when}</div>`);
+            marker.bindTooltip(m.name, { permanent: false });
+          });
+
+          if (state.focus) {
+            map.setView([state.focus.latitude, state.focus.longitude], 16, { animate: true });
+          } else if (bounds.length === 1) {
+            map.setView(bounds[0], 14);
+          } else if (bounds.length > 1) {
+            map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+          }
+          return;
         }
 
         const heatPts = [];

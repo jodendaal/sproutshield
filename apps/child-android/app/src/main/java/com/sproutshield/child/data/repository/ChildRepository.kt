@@ -244,13 +244,33 @@ class ChildRepository private constructor(context: Context) {
             }
         }
 
-    /** Fetch location history scoped to the current person's devices. */
+    /** Fetch live family locations for opted-in members and self. */
+    suspend fun getFamilyLiveLocations(): Result<com.sproutshield.child.data.remote.model.FamilyLiveLocationsResponseDto> =
+        withContext(Dispatchers.IO) {
+            val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
+            try {
+                val response = executeWithRefresh {
+                    api.getFamilyLiveLocations(
+                        deviceId = deviceId,
+                        authHeader = authHeader()
+                    )
+                }
+                response.body()?.let { Result.success(it) }
+                    ?: Result.failure(ApiException(response.code(), response.errorBody()?.string()))
+            } catch (e: Exception) {
+                Log.e(TAG, "getFamilyLiveLocations failed", e)
+                Result.failure(e)
+            }
+        }
+
+    /** Fetch location history scoped to the current person's devices (and opted-in family members). */
     suspend fun getLocationHistory(
         fromDate: String? = null,
         toDate: String? = null,
         targetDeviceId: String? = null,
         precision: String = "all",
-        includeGeoip: Boolean = false
+        includeGeoip: Boolean = false,
+        includeFamily: Boolean = false
     ): Result<LocationHistoryResponseDto> =
         withContext(Dispatchers.IO) {
             val deviceId = storage.deviceId ?: return@withContext Result.failure(NotPairedException())
@@ -263,7 +283,8 @@ class ChildRepository private constructor(context: Context) {
                         toDate = toDate,
                         targetDeviceId = targetDeviceId,
                         precision = precision,
-                        includeGeoip = includeGeoip
+                        includeGeoip = includeGeoip,
+                        includeFamily = includeFamily
                     )
                 }
                 response.body()?.let { Result.success(it) }

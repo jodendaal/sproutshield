@@ -87,6 +87,7 @@ public partial class UsageWindow : Window
     private IReadOnlyList<SproutShield.ChildWindows.Core.Models.AppUsageDaily>? _lastDailyItems;
 
     private bool _isLocationTab;
+    private bool _isLiveMode;
     private string _locPreset = "today";
     private int _locDayOffset;
     private bool _webViewInitialized;
@@ -94,6 +95,8 @@ public partial class UsageWindow : Window
     private Task? _webViewInitTask;
     private bool _suppressLocFilterChange;
     private LocationHistoryResponse? _lastLocationHistory;
+    private FamilyLiveLocationsResponse? _lastFamilyLive;
+    private string _lastDeviceComboSignature = string.Empty;
     private long _playbackMinMs;
     private long _playbackMaxMs;
     private long _playbackCurrentMs;
@@ -298,7 +301,12 @@ public partial class UsageWindow : Window
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isLocationTab)
-            await RefreshLocationHistoryAsync();
+        {
+            if (_isLiveMode)
+                await RefreshFamilyLiveAsync();
+            else
+                await RefreshLocationHistoryAsync();
+        }
         else
             await RefreshUsageAsync(syncPolicy: true);
     }
@@ -441,10 +449,78 @@ public partial class UsageWindow : Window
     {
         _isLocationTab = true;
         UpdatePrimaryTabStyles();
+        UpdateLocModeUi();
         ScreenTimeScrollViewer.Visibility = Visibility.Collapsed;
         LocationPanel.Visibility = Visibility.Visible;
         await EnsureWebViewInitializedAsync();
+        if (_isLiveMode)
+            await RefreshFamilyLiveAsync();
+        else
+            await RefreshLocationHistoryAsync();
+    }
+
+    private void UpdateLocModeUi()
+    {
+        ApplySegmentStyle(LocModeHistoryBtn, !_isLiveMode);
+        ApplySegmentStyle(LocModeLiveBtn, _isLiveMode);
+
+        var histVis = _isLiveMode ? Visibility.Collapsed : Visibility.Visible;
+        var liveVis = _isLiveMode ? Visibility.Visible : Visibility.Collapsed;
+
+        LocDateRangeBorder.Visibility = histVis;
+        if (_isLiveMode)
+        {
+            LocDayStepperPanel.Visibility = Visibility.Collapsed;
+            LocCustomDatesPanel.Visibility = Visibility.Collapsed;
+            LocDeviceCombo.Visibility = Visibility.Collapsed;
+            LocOffBanner.Visibility = Visibility.Collapsed;
+            LocPlaybackCard.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            UpdateLocPresetStyles();
+        }
+        LocPrecisionCombo.Visibility = histVis;
+        LocViewModeCombo.Visibility = histVis;
+        LocMetricsGrid.Visibility = histVis;
+        LocShowDesktopsCheck.Visibility = liveVis;
+        LocFamilyRefreshBtn.Visibility = liveVis;
+        LocSidebarTitle.Text = _isLiveMode ? "Family Members" : "Stops & Check-ins";
+    }
+
+    private async void LocModeHistoryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isLiveMode) return;
+        _isLiveMode = false;
+        UpdateLocModeUi();
         await RefreshLocationHistoryAsync();
+    }
+
+    private async void LocModeLiveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLiveMode) return;
+        _isLiveMode = true;
+        _isPlaying = false;
+        _playbackTimer.Stop();
+        LocPlayPauseBtn.Content = "▶ Play";
+        UpdateLocModeUi();
+        await RefreshFamilyLiveAsync();
+    }
+
+    private void LocShowDesktopsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLocationTab && _isLiveMode && _lastFamilyLive is not null)
+        {
+            RenderFamilyLive(_lastFamilyLive);
+        }
+    }
+
+    private async void LocFamilyRefreshBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLocationTab && _isLiveMode)
+        {
+            await RefreshFamilyLiveAsync();
+        }
     }
 
     private void UpdatePrimaryTabStyles()
@@ -496,7 +572,9 @@ public partial class UsageWindow : Window
                     Microsoft.Web.WebView2.Core.CoreWebView2HostResourceAccessKind.Allow);
                 LocationWebView.NavigationCompleted += (_, _) =>
                 {
-                    if (_lastLocationHistory is not null)
+                    if (_isLiveMode && _lastFamilyLive is not null)
+                        RenderFamilyLive(_lastFamilyLive);
+                    else if (_lastLocationHistory is not null)
                         PostMapRender(_lastLocationHistory);
                 };
                 LocationWebView.CoreWebView2.Navigate("https://appassets.sproutshield.local/location-map.html");
@@ -579,23 +657,52 @@ public partial class UsageWindow : Window
                 fromUtc,
                 toUtc,
                 targetDeviceId: string.IsNullOrEmpty(targetDevId) ? null : targetDevId,
-                precision: precision);
+                precision: precision,
+                includeFamily: true);
 
             _lastLocationHistory = res;
             if (res is null) return;
 
             LocOffBanner.Visibility = res.RetentionDays == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            // Populate device filter dropdown if this person has > 1 device
-            if (LocDeviceCombo.Items.Count == 0 && res.Devices.Count > 1)
+            var hasMultiplePeople = res.Devices
+                .Select(d => d.PersonName)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count() > 1;
+
+            // Populate device filter dropdown when > 1 device or when device list changed
+            var signature = string.Join("|", res.Devices.Select(d => $"{d.DeviceId}:{d.PersonName}:{d.DeviceName}"));
+            if ((res.Devices.Count > 1 || !string.IsNullOrEmpty(targetDevId)) && signature != _lastDeviceComboSignature)
             {
+                _lastDeviceComboSignature = signature;
+                var prevSelected = targetDevId ?? string.Empty;
                 _suppressLocFilterChange = true;
-                LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = string.Empty, Label = "All my devices" });
+                LocDeviceCombo.Items.Clear();
+                LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = string.Empty, Label = hasMultiplePeople ? "All family devices" : "All my devices" });
                 foreach (var d in res.Devices)
-                    LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = d.DeviceId, Label = d.DeviceName });
-                LocDeviceCombo.SelectedIndex = 0;
+                {
+                    var label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
+                        ? $"{d.PersonName} · {d.DeviceName}"
+                        : d.DeviceName;
+                    LocDeviceCombo.Items.Add(new LocDeviceOption { DeviceId = d.DeviceId, Label = label });
+                }
+                var idx = 0;
+                for (int i = 0; i < LocDeviceCombo.Items.Count; i++)
+                {
+                    if ((LocDeviceCombo.Items[i] as LocDeviceOption)?.DeviceId == prevSelected)
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+                LocDeviceCombo.SelectedIndex = idx;
                 LocDeviceCombo.Visibility = Visibility.Visible;
                 _suppressLocFilterChange = false;
+            }
+            else if (res.Devices.Count <= 1 && string.IsNullOrEmpty(targetDevId))
+            {
+                LocDeviceCombo.Visibility = Visibility.Collapsed;
             }
 
             var totalDist = res.Devices.Sum(d => d.Summary.TotalDistanceMeters);
@@ -609,7 +716,13 @@ public partial class UsageWindow : Window
             LocPointsCountText.Text = totalPoints.ToString();
 
             var stopRows = res.Devices
-                .SelectMany(d => d.Stops.Select(s => new { Stop = s, DeviceName = d.DeviceName }))
+                .SelectMany(d => d.Stops.Select(s => new
+                {
+                    Stop = s,
+                    Label = hasMultiplePeople && !string.IsNullOrWhiteSpace(d.PersonName)
+                        ? $"{d.PersonName} · {d.DeviceName}"
+                        : d.DeviceName
+                }))
                 .OrderByDescending(x => DateTimeOffset.TryParse(x.Stop.StartedAt, out var dt) ? dt : DateTimeOffset.MinValue)
                 .Select(x =>
                 {
@@ -625,7 +738,7 @@ public partial class UsageWindow : Window
                         StartedAt = x.Stop.StartedAt,
                         Title = (x.Stop.PlaceName ?? "Stop") + (x.Stop.HasCheckIn ? " ★" : string.Empty),
                         DurationLabel = $"{mins}m",
-                        Subtitle = $"{x.DeviceName} · {startLabel}{noteSuffix}",
+                        Subtitle = $"{x.Label} · {startLabel}{noteSuffix}",
                     };
                 })
                 .ToList();
@@ -689,6 +802,115 @@ public partial class UsageWindow : Window
         {
             LocStopsEmptyText.Visibility = Visibility.Visible;
             LocStopsEmptyText.Text = $"Could not load location history: {ex.Message}";
+        }
+    }
+
+    private async Task RefreshFamilyLiveAsync()
+    {
+        try
+        {
+            var credentials = await _credentialStore.LoadAsync();
+            if (credentials is null)
+            {
+                LocStopsEmptyText.Visibility = Visibility.Visible;
+                LocStopsEmptyText.Text = "This PC is not paired yet.";
+                return;
+            }
+
+            _apiClient.SetAccessToken(credentials.AccessToken);
+            var res = await _apiClient.GetFamilyLiveLocationsAsync(credentials.DeviceId);
+            _lastFamilyLive = res;
+            if (res is null) return;
+            RenderFamilyLive(res);
+        }
+        catch (Exception ex)
+        {
+            LocStopsEmptyText.Visibility = Visibility.Visible;
+            LocStopsEmptyText.Text = $"Could not load family locations: {ex.Message}";
+        }
+    }
+
+    private void RenderFamilyLive(FamilyLiveLocationsResponse res)
+    {
+        var showDesktops = LocShowDesktopsCheck.IsChecked == true;
+        var mapPins = new List<object>();
+        var rows = new List<LocStopRow>();
+
+        foreach (var member in res.Members)
+        {
+            var primary = FamilyLocationHelper.SelectPrimaryDevice(member.Devices, showDesktops);
+            var displayName = member.IsSelf ? $"{member.Name} (You)" : member.Name;
+            if (primary is not null)
+            {
+                mapPins.Add(new
+                {
+                    user_id = member.UserId,
+                    name = member.Name,
+                    is_self = member.IsSelf,
+                    device_name = primary.DeviceName,
+                    latitude = primary.Latitude,
+                    longitude = primary.Longitude,
+                    updated_at = primary.UpdatedAt,
+                    place_name = primary.PlaceName,
+                });
+
+                var whenLabel = DateTimeOffset.TryParse(primary.UpdatedAt, out var dt)
+                    ? dt.ToLocalTime().ToString("MMM d, HH:mm")
+                    : primary.UpdatedAt;
+                rows.Add(new LocStopRow
+                {
+                    Latitude = primary.Latitude,
+                    Longitude = primary.Longitude,
+                    StartedAt = primary.UpdatedAt,
+                    Title = displayName,
+                    DurationLabel = primary.PlaceName ?? string.Empty,
+                    Subtitle = $"{primary.DeviceName} · {whenLabel}",
+                });
+            }
+            else
+            {
+                rows.Add(new LocStopRow
+                {
+                    Latitude = 0,
+                    Longitude = 0,
+                    StartedAt = string.Empty,
+                    Title = displayName,
+                    DurationLabel = string.Empty,
+                    Subtitle = "No mobile location yet",
+                });
+            }
+        }
+
+        LocationStopsItemsControl.ItemsSource = rows;
+        var hasOtherOptedIn = res.Members.Any(m => !m.IsSelf);
+        if (!hasOtherOptedIn)
+        {
+            LocStopsEmptyText.Visibility = Visibility.Visible;
+            LocStopsEmptyText.Text = "No other family members are sharing their location yet. A parent can turn on opt-in sharing per person in the Parent Portal.";
+        }
+        else if (rows.Count == 0)
+        {
+            LocStopsEmptyText.Visibility = Visibility.Visible;
+            LocStopsEmptyText.Text = "No family locations available.";
+        }
+        else
+        {
+            LocStopsEmptyText.Visibility = Visibility.Collapsed;
+        }
+
+        if (_webViewInitialized && !_webViewUnavailable && LocationWebView.CoreWebView2 is not null)
+        {
+            var payload = new
+            {
+                type = "render",
+                payload = new
+                {
+                    mode = "live",
+                    liveMembers = mapPins,
+                    places = res.Places,
+                }
+            };
+            LocationWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
         }
     }
 
@@ -911,9 +1133,10 @@ public partial class UsageWindow : Window
     {
         if (sender is Button btn && btn.Tag is LocStopRow row && _webViewInitialized && !_webViewUnavailable && LocationWebView.CoreWebView2 is not null)
         {
+            if (row.Latitude == 0 && row.Longitude == 0) return;
             LocationWebView.CoreWebView2.PostWebMessageAsJson(
                 JsonSerializer.Serialize(new { type = "focus", latitude = row.Latitude, longitude = row.Longitude }));
-            if (DateTimeOffset.TryParse(row.StartedAt, out var dt) && _playbackMaxMs > _playbackMinMs)
+            if (!_isLiveMode && DateTimeOffset.TryParse(row.StartedAt, out var dt) && _playbackMaxMs > _playbackMinMs)
             {
                 if (_isPlaying)
                 {

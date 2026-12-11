@@ -158,6 +158,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ retention_days: retentionDays }),
     }) as Promise<{ retention_days: number | null }>,
+  updateMemberLocationSharing: (
+    familyId: string,
+    memberId: string,
+    locationSharingMode: LocationSharingMode
+  ) =>
+    fetchJson(`/api/v1/families/${familyId}/members/${memberId}/location-sharing`, {
+      method: "PUT",
+      body: JSON.stringify({ location_sharing_mode: locationSharingMode }),
+    }) as Promise<{ id: string; user_id: string; location_sharing_mode: LocationSharingMode }>,
   clearFamilyLocationHistory: (
     familyId: string,
     params?: { device_id?: string; before_date?: string }
@@ -765,11 +774,20 @@ export interface Policy {
   policy_profile?: PolicyProfile | null;
 }
 
+export type LocationSharingMode = "off" | "live_only" | "live_and_history";
+
 export interface Family {
   id: string;
   name: string;
   location_history_retention_days?: number | null;
-  members: { id: string; user_id: string; role: string; name: string; email: string }[];
+  members: {
+    id: string;
+    user_id: string;
+    role: string;
+    name: string;
+    email: string;
+    location_sharing_mode?: LocationSharingMode;
+  }[];
   devices: {
     id: string;
     name: string;

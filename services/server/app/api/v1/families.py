@@ -31,6 +31,8 @@ from app.schemas import (
     FamilyCreate,
     FamilyLocationSettingsOut,
     FamilyLocationSettingsUpdate,
+    FamilyMemberLocationSharingOut,
+    FamilyMemberLocationSharingUpdate,
     FamilyOut,
     FamilyPlaceCreate,
     FamilyPlaceOut,
@@ -118,7 +120,14 @@ def get_family_details(
         "name": family.name,
         "location_history_retention_days": family.location_history_retention_days,
         "members": [
-            {"id": m.id, "user_id": m.user_id, "role": m.role, "name": m.user.name, "email": m.user.email}
+            {
+                "id": m.id,
+                "user_id": m.user_id,
+                "role": m.role,
+                "name": m.user.name,
+                "email": m.user.email,
+                "location_sharing_mode": m.location_sharing_mode or "off",
+            }
             for m in family.members
         ],
         "devices": [
@@ -452,6 +461,7 @@ def add_child(
         "role": member.role,
         "name": child.name,
         "email": child.email,
+        "location_sharing_mode": member.location_sharing_mode or "off",
     }
 
 
@@ -511,6 +521,7 @@ def add_parent(
         "role": member.role,
         "name": user.name,
         "email": user.email,
+        "location_sharing_mode": member.location_sharing_mode or "off",
     }
 
 
@@ -553,6 +564,29 @@ def remove_parent(
 
     db.commit()
     return None
+
+
+@router.put("/{family_id}/members/{member_id}/location-sharing", response_model=FamilyMemberLocationSharingOut)
+def update_member_location_sharing(
+    family_id: str,
+    member_id: str,
+    payload: FamilyMemberLocationSharingUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    family = _require_family_parent(db, family_id, current_user.id)
+    member = next((m for m in family.members if m.id == member_id), None)
+    if not member:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Family member not found")
+
+    member.location_sharing_mode = payload.location_sharing_mode
+    db.commit()
+    db.refresh(member)
+    return FamilyMemberLocationSharingOut(
+        id=member.id,
+        user_id=member.user_id,
+        location_sharing_mode=member.location_sharing_mode,
+    )
 
 
 @router.get("/{family_id}/profiles", response_model=list[PolicyProfileOut])

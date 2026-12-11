@@ -332,3 +332,31 @@ data class LocationHistoryResponseDto(
     val devices: List<DeviceLocationHistoryDto> = emptyList(),
     val places: List<SavedPlaceDto> = emptyList()
 )
+
+data class FamilyMemberLocationDeviceDto(
+    @SerializedName("device_id") val deviceId: String,
+    @SerializedName("device_name") val deviceName: String,
+    val platform: String = "android",
+    val latitude: Double,
+    val longitude: Double,
+    @SerializedName("updated_at") val updatedAt: String,
+    val source: String? = null,
+    val precision: String = "unknown",
+    @SerializedName("accuracy_meters") val accuracyMeters: Double? = null,
+    @SerializedName("place_name") val placeName: String? = null
+)
+
+data class FamilyMemberLiveLocationDto(
+    @SerializedName("member_id") val memberId: String,
+    @SerializedName("user_id") val userId: String,
+    val name: String,
+    val role: String,
+    @SerializedName("location_sharing_mode") val locationSharingMode: String = "off",
+    @SerializedName("is_self") val isSelf: Boolean = false,
+    val devices: List<FamilyMemberLocationDeviceDto> = emptyList()
+)
+
+data class FamilyLiveLocationsResponseDto(
+    val members: List<FamilyMemberLiveLocationDto> = emptyList(),
+    val places: List<SavedPlaceDto> = emptyList()
+)

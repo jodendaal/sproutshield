@@ -41,6 +41,9 @@ from app.schemas import (
     DevicePauseResponse,
     DeviceTriageRequest,
     DeviceTriageResponse,
+    FamilyLiveLocationsResponse,
+    FamilyMemberLiveLocationOut,
+    FamilyMemberLocationDeviceOut,
     LocationHistoryResponse,
     LocationSettings,
     MlSettings,
@@ -792,6 +795,96 @@ def get_location(
     }
 
 
+@router.get("/{device_id}/location/family", response_model=FamilyLiveLocationsResponse)
+def get_family_live_locations(
+    device_id: str,
+    device: Device = Depends(get_current_device),
+    db: Session = Depends(get_db),
+):
+    if device.id != device_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    if not device.family:
+        return FamilyLiveLocationsResponse()
+
+    all_places: list[SavedPlace] = []
+    seen_place_ids: set[str] = set()
+    for p in resolve_effective_places(device):
+        if p.id not in seen_place_ids:
+            seen_place_ids.add(p.id)
+            all_places.append(p)
+    for fp in getattr(device.family, "places", None) or []:
+        if fp.id not in seen_place_ids:
+            seen_place_ids.add(fp.id)
+            all_places.append(
+                SavedPlace(
+                    id=fp.id,
+                    name=fp.name,
+                    latitude=fp.latitude,
+                    longitude=fp.longitude,
+                    radius_meters=fp.radius_meters,
+                    notify_on_enter=fp.notify_on_enter,
+                    notify_on_exit=fp.notify_on_exit,
+                )
+            )
+
+    family_devices = db.query(Device).filter(Device.family_id == device.family_id).all()
+    devices_by_user: dict[str, list[Device]] = {}
+    for fam_dev in family_devices:
+        if fam_dev.child_user_id:
+            devices_by_user.setdefault(fam_dev.child_user_id, []).append(fam_dev)
+
+    members_out: list[FamilyMemberLiveLocationOut] = []
+    for member in device.family.members:
+        sharing_mode = member.location_sharing_mode or "off"
+        is_self = bool(device.child_user_id and member.user_id == device.child_user_id)
+        if not is_self and sharing_mode not in ("live_only", "live_and_history"):
+            continue
+
+        member_devices = devices_by_user.get(member.user_id, [])
+        device_entries: list[tuple[datetime, FamilyMemberLocationDeviceOut]] = []
+        for dev in member_devices:
+            latest = get_latest_location(db, dev.id)
+            if not latest:
+                continue
+            dev_places = resolve_effective_places(dev)
+            matched_place = find_matching_place(latest.latitude, latest.longitude, dev_places)
+            place_name = latest.place_name or (matched_place.name if matched_place else None)
+            device_entries.append(
+                (
+                    latest.timestamp,
+                    FamilyMemberLocationDeviceOut(
+                        device_id=dev.id,
+                        device_name=dev.name,
+                        platform=dev.platform,
+                        latitude=latest.latitude,
+                        longitude=latest.longitude,
+                        updated_at=format_utc_iso(latest.timestamp),
+                        source=latest.source,
+                        precision=latest.precision or classify_precision(latest.source, latest.accuracy_meters),
+                        accuracy_meters=latest.accuracy_meters,
+                        place_name=place_name,
+                    ),
+                )
+            )
+
+        device_entries.sort(key=lambda item: item[0], reverse=True)
+        members_out.append(
+            FamilyMemberLiveLocationOut(
+                member_id=member.id,
+                user_id=member.user_id,
+                name=member.user.name if member.user else "",
+                role=member.role,
+                location_sharing_mode=sharing_mode,
+                is_self=is_self,
+                devices=[entry for _, entry in device_entries],
+            )
+        )
+
+    members_out.sort(key=lambda m: (not m.is_self, (m.name or "").lower()))
+    return FamilyLiveLocationsResponse(members=members_out, places=all_places)
+
+
 @router.get("/{device_id}/location/history", response_model=LocationHistoryResponse)
 def get_device_location_history(
     device_id: str,
@@ -800,6 +893,7 @@ def get_device_location_history(
     target_device_id: str | None = None,
     precision: PrecisionFilter = Query("all"),
     include_geoip: bool = False,
+    include_family: bool = False,
     device: Device = Depends(get_current_device),
     db: Session = Depends(get_db),
 ):
@@ -832,17 +926,39 @@ def get_device_location_history(
     else:
         scoped_devices = [device]
 
+    if include_family and device.family:
+        history_shared_user_ids = {
+            m.user_id
+            for m in device.family.members
+            if (m.location_sharing_mode or "off") == "live_and_history"
+        }
+        if history_shared_user_ids:
+            shared_devices = (
+                db.query(Device)
+                .filter(
+                    Device.family_id == device.family_id,
+                    Device.child_user_id.in_(history_shared_user_ids),
+                )
+                .all()
+            )
+            seen_device_ids = {d.id for d in scoped_devices}
+            for shared_dev in shared_devices:
+                if shared_dev.id not in seen_device_ids:
+                    seen_device_ids.add(shared_dev.id)
+                    scoped_devices.append(shared_dev)
+
     if target_device_id:
         allowed_ids = {d.id for d in scoped_devices}
         if target_device_id not in allowed_ids:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
         scoped_devices = [d for d in scoped_devices if d.id == target_device_id]
 
-    person_name: str | None = None
-    if device.child_user_id and device.family:
-        member = next((m for m in device.family.members if m.user_id == device.child_user_id), None)
-        if member and member.user:
-            person_name = member.user.name
+    member_name_by_user_id: dict[str, str | None] = {}
+    if device.family:
+        member_name_by_user_id = {
+            m.user_id: (m.user.name if m.user else None)
+            for m in device.family.members
+        }
 
     device_histories = []
     all_places: list[SavedPlace] = []
@@ -869,7 +985,7 @@ def get_device_location_history(
                 device=dev,
                 rows=rows,
                 places=places,
-                person_name=person_name,
+                person_name=member_name_by_user_id.get(dev.child_user_id) if dev.child_user_id else None,
                 precision_filter=precision,
                 include_geoip=include_geoip,
             )

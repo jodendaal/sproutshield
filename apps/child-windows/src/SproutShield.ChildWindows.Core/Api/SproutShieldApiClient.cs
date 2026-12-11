@@ -130,6 +130,7 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
         string? targetDeviceId = null,
         string precision = "all",
         bool includeGeoIp = false,
+        bool includeFamily = false,
         CancellationToken cancellationToken = default)
     {
         var query = new List<string>();
@@ -143,6 +144,8 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
             query.Add($"precision={Uri.EscapeDataString(precision)}");
         if (includeGeoIp)
             query.Add("include_geoip=true");
+        if (includeFamily)
+            query.Add("include_family=true");
 
         var qs = query.Count > 0 ? $"?{string.Join("&", query)}" : string.Empty;
         var response = await SendAuthorizedAsync(
@@ -152,6 +155,19 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
 
         await ThrowIfErrorAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<LocationHistoryResponse>(JsonOptions, cancellationToken: cancellationToken);
+    }
+
+    public async Task<FamilyLiveLocationsResponse?> GetFamilyLiveLocationsAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await SendAuthorizedAsync(
+            HttpMethod.Get,
+            $"/api/v1/devices/{Uri.EscapeDataString(deviceId)}/location/family",
+            cancellationToken);
+
+        await ThrowIfErrorAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<FamilyLiveLocationsResponse>(JsonOptions, cancellationToken: cancellationToken);
     }
 
     public async Task<ChildCheckInResponse?> PostLocationCheckInAsync(

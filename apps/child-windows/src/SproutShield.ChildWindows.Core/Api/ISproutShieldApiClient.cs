@@ -19,7 +19,11 @@ public interface ISproutShieldApiClient
         string? targetDeviceId = null,
         string precision = "all",
         bool includeGeoIp = false,
+        bool includeFamily = false,
         CancellationToken cancellationToken = default) => Task.FromResult<LocationHistoryResponse?>(new LocationHistoryResponse());
+    Task<FamilyLiveLocationsResponse?> GetFamilyLiveLocationsAsync(
+        string deviceId,
+        CancellationToken cancellationToken = default) => Task.FromResult<FamilyLiveLocationsResponse?>(new FamilyLiveLocationsResponse());
     Task<ChildCheckInResponse?> PostLocationCheckInAsync(
         string deviceId,
         double? latitude,

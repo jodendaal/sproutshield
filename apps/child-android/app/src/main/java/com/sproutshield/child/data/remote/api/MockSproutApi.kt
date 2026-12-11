@@ -7,6 +7,7 @@ import com.sproutshield.child.data.remote.model.CheckInRequest
 import com.sproutshield.child.data.remote.model.CheckInResponse
 import com.sproutshield.child.data.remote.model.DeviceTriageRequest
 import com.sproutshield.child.data.remote.model.DeviceTriageResponse
+import com.sproutshield.child.data.remote.model.FamilyLiveLocationsResponseDto
 import com.sproutshield.child.data.remote.model.LocationBatchRequest
 import com.sproutshield.child.data.remote.model.LocationBatchResponse
 import com.sproutshield.child.data.remote.model.LocationCheckInRequest
@@ -96,6 +97,18 @@ class MockSproutApi : SproutApi {
         return Response.success(samplePolicy)
     }
 
+    override suspend fun getFamilyLiveLocations(
+        deviceId: String,
+        authHeader: String
+    ): Response<FamilyLiveLocationsResponseDto> {
+        return Response.success(
+            FamilyLiveLocationsResponseDto(
+                members = emptyList(),
+                places = emptyList()
+            )
+        )
+    }
+
     override suspend fun getLocationHistory(
         deviceId: String,
         authHeader: String,
@@ -103,7 +116,8 @@ class MockSproutApi : SproutApi {
         toDate: String?,
         targetDeviceId: String?,
         precision: String,
-        includeGeoip: Boolean
+        includeGeoip: Boolean,
+        includeFamily: Boolean
     ): Response<LocationHistoryResponseDto> {
         return Response.success(
             LocationHistoryResponseDto(

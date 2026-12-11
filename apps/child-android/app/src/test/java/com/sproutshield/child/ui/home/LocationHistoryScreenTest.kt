@@ -2,6 +2,7 @@ package com.sproutshield.child.ui.home
 
 import android.view.MotionEvent
 import com.sproutshield.child.data.remote.model.DeviceLocationHistoryDto
+import com.sproutshield.child.data.remote.model.FamilyMemberLocationDeviceDto
 import com.sproutshield.child.data.remote.model.LocationHistoryPointDto
 import com.sproutshield.child.data.remote.model.LocationHistorySummaryDto
 import org.junit.Assert.assertEquals
@@ -170,5 +171,42 @@ class LocationHistoryScreenTest {
         assertEquals("2.5 km", formatDistance(2500.0, DistanceUnit.KM))
         assertEquals("328 ft", formatDistance(100.0, DistanceUnit.MI))
         assertEquals("1.0 mi", formatDistance(1609.344, DistanceUnit.MI))
+    }
+
+    @Test
+    fun `selectPrimaryFamilyDevice filters desktops by default and picks most recent`() {
+        val olderPhone = FamilyMemberLocationDeviceDto(
+            deviceId = "phone-1",
+            deviceName = "Pixel",
+            platform = "android",
+            latitude = 51.5,
+            longitude = -0.1,
+            updatedAt = "2026-12-11T10:00:00Z"
+        )
+        val newerPhone = FamilyMemberLocationDeviceDto(
+            deviceId = "phone-2",
+            deviceName = "Pixel 9",
+            platform = "android",
+            latitude = 51.51,
+            longitude = -0.11,
+            updatedAt = "2026-12-11T11:00:00Z"
+        )
+        val newerDesktop = FamilyMemberLocationDeviceDto(
+            deviceId = "pc-1",
+            deviceName = "Home PC",
+            platform = "windows",
+            latitude = 51.52,
+            longitude = -0.12,
+            updatedAt = "2026-12-11T12:00:00Z"
+        )
+
+        val mobileOnly = selectPrimaryFamilyDevice(listOf(olderPhone, newerDesktop, newerPhone), showDesktops = false)
+        assertEquals("phone-2", mobileOnly?.deviceId)
+
+        val withDesktops = selectPrimaryFamilyDevice(listOf(olderPhone, newerDesktop, newerPhone), showDesktops = true)
+        assertEquals("pc-1", withDesktops?.deviceId)
+
+        val desktopOnlyHidden = selectPrimaryFamilyDevice(listOf(newerDesktop), showDesktops = false)
+        assertEquals(null, desktopOnlyHidden)
     }
 }
