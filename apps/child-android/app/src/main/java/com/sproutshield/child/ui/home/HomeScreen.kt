@@ -1267,10 +1267,9 @@ private fun ChildActivityHome(
 
             if (allowTimeRequests) {
                 var showTimeRequestDialog by rememberSaveable { mutableStateOf(false) }
-                SproutCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                SproutSectionCard(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1889,14 +1888,27 @@ private fun RequestMoreTimeDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     listOf(15, 30, 60).forEach { mins ->
                         val selected = selectedMinutes == mins
-                        FilterChip(
-                            selected = selected,
+                        OutlinedButton(
                             onClick = { selectedMinutes = mins },
-                            label = { Text(if (mins == 60) "1 hour" else "+${mins}m") }
-                        )
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (selected) SproutPrimary else SproutBorder),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                        ) {
+                            Text(
+                                text = if (mins == 60) "1h" else "+${mins}m",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) SproutPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
