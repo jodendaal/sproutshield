@@ -34,6 +34,13 @@ import {
   type MapFocusTarget,
 } from "@/components/LocationMap";
 import LocationPlaybackBar from "@/components/LocationPlaybackBar";
+import {
+  advancePlaybackProgress,
+  getAdjacentPlaybackIndices,
+  PLAYBACK_TICK_MS,
+  playbackProgressFromTimestamp,
+  timestampAtPlaybackProgress,
+} from "@/lib/locationPlayback";
 
 const LocationMap = dynamic(() => import("@/components/LocationMap"), {
   ssr: false,
@@ -102,9 +109,9 @@ export default function LocationPage() {
   const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
 
   // Playback state
-  const [playbackTs, setPlaybackTs] = useState<number | null>(null);
+  const [playbackProgress, setPlaybackProgress] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState(0.5);
 
   // Add / Edit Place editor state
   const [editorMode, setEditorMode] = useState<"closed" | "add" | "edit">("closed");
@@ -293,7 +300,7 @@ export default function LocationPage() {
       setHistoryDevices(res.devices);
       setRetentionDays(res.retention_days ?? null);
       setIsPlaying(false);
-      setPlaybackTs(null);
+      setPlaybackProgress(null);
       setSelectedStopId(null);
     } catch (err: any) {
       setError(err.message || "Failed to load location history");
@@ -336,23 +343,28 @@ export default function LocationPage() {
     return { minTs: min, maxTs: max, ticks, stepTimestamps };
   }, [historyDevices]);
 
+  const playbackTs = useMemo(() => {
+    if (!playbackBounds || playbackProgress == null) return null;
+    return timestampAtPlaybackProgress(playbackBounds.stepTimestamps, playbackProgress);
+  }, [playbackBounds, playbackProgress]);
+
   useEffect(() => {
     if (!isPlaying || !playbackBounds) return;
-    const { minTs, maxTs } = playbackBounds;
-    const span = maxTs - minTs;
-    // Play full range in ~20s at 1x speed
-    const virtualPerTickMs = Math.max(1000, (span / 200) * playbackSpeed);
+    const maxIndex = playbackBounds.stepTimestamps.length - 1;
+    if (maxIndex <= 0) {
+      setIsPlaying(false);
+      return;
+    }
     const id = window.setInterval(() => {
-      setPlaybackTs((prev) => {
-        const cur = prev ?? minTs;
-        const next = cur + virtualPerTickMs;
-        if (next >= maxTs) {
+      setPlaybackProgress((prev) => {
+        const cur = prev ?? 0;
+        const { progress, finished } = advancePlaybackProgress(cur, maxIndex, playbackSpeed);
+        if (finished) {
           setIsPlaying(false);
-          return maxTs;
         }
-        return next;
+        return progress;
       });
-    }, 100);
+    }, PLAYBACK_TICK_MS);
     return () => window.clearInterval(id);
   }, [isPlaying, playbackBounds, playbackSpeed]);
 
@@ -744,7 +756,7 @@ export default function LocationPage() {
               onClick={() => {
                 setPageMode("live");
                 setIsPlaying(false);
-                setPlaybackTs(null);
+                setPlaybackProgress(null);
               }}
               style={{
                 padding: "0.35rem 0.75rem",
@@ -1055,7 +1067,10 @@ export default function LocationPage() {
               }}
               onSelectStop={(stop) => {
                 setSelectedStopId(stop.id);
-                setPlaybackTs(Date.parse(stop.started_at));
+                setIsPlaying(false);
+                if (playbackBounds) {
+                  setPlaybackProgress(playbackProgressFromTimestamp(playbackBounds.stepTimestamps, Date.parse(stop.started_at)));
+                }
               }}
             />
 
@@ -1105,54 +1120,49 @@ export default function LocationPage() {
             </div>
 
             {pageMode === "history" && playbackBounds && (() => {
+              const maxIndex = playbackBounds.stepTimestamps.length - 1;
+              const currentProgress = Math.min(maxIndex, Math.max(0, playbackProgress ?? 0));
               const currentTs = playbackTs ?? playbackBounds.minTs;
-              let prevStepTs: number | null = null;
-              let nextStepTs: number | null = null;
-              for (const ts of playbackBounds.stepTimestamps) {
-                if (ts < currentTs) {
-                  prevStepTs = ts;
-                } else if (ts > currentTs) {
-                  nextStepTs = ts;
-                  break;
-                }
-              }
+              const { prevIndex, nextIndex } = getAdjacentPlaybackIndices(currentProgress, maxIndex);
               return (
                 <LocationPlaybackBar
                   minTs={playbackBounds.minTs}
                   maxTs={playbackBounds.maxTs}
                   currentTs={currentTs}
+                  stepTimestamps={playbackBounds.stepTimestamps}
+                  progress={currentProgress}
                   isPlaying={isPlaying}
                   speed={playbackSpeed}
                   ticks={playbackBounds.ticks}
                   activeLabels={activePlaybackLabels}
-                  canStepPrev={prevStepTs !== null}
-                  canStepNext={nextStepTs !== null}
+                  canStepPrev={prevIndex !== null}
+                  canStepNext={nextIndex !== null}
                   onStepPrev={() => {
-                    if (prevStepTs !== null) {
+                    if (prevIndex !== null) {
                       setIsPlaying(false);
-                      setPlaybackTs(prevStepTs);
+                      setPlaybackProgress(prevIndex);
                     }
                   }}
                   onStepNext={() => {
-                    if (nextStepTs !== null) {
+                    if (nextIndex !== null) {
                       setIsPlaying(false);
-                      setPlaybackTs(nextStepTs);
+                      setPlaybackProgress(nextIndex);
                     }
                   }}
                   onPlayPause={() => {
-                    if (!isPlaying && (playbackTs == null || playbackTs >= playbackBounds.maxTs)) {
-                      setPlaybackTs(playbackBounds.minTs);
+                    if (!isPlaying && (playbackProgress == null || playbackProgress >= maxIndex)) {
+                      setPlaybackProgress(0);
                     }
                     setIsPlaying((p) => !p);
                   }}
-                  onSeek={(ts) => {
+                  onSeekProgress={(nextProgress) => {
                     setIsPlaying(false);
-                    setPlaybackTs(ts);
+                    setPlaybackProgress(nextProgress);
                   }}
                   onSpeedChange={setPlaybackSpeed}
                   onReset={() => {
                     setIsPlaying(false);
-                    setPlaybackTs(null);
+                    setPlaybackProgress(null);
                   }}
                 />
               );
@@ -1250,7 +1260,11 @@ export default function LocationPage() {
                           onClick={() => {
                             setSelectedStopId(stop.id);
                             setIsPlaying(false);
-                            setPlaybackTs(Date.parse(stop.started_at));
+                            if (playbackBounds) {
+                              setPlaybackProgress(
+                                playbackProgressFromTimestamp(playbackBounds.stepTimestamps, Date.parse(stop.started_at))
+                              );
+                            }
                             setFocusPoint((prev) => ({
                               latitude: stop.latitude,
                               longitude: stop.longitude,

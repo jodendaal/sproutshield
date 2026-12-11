@@ -583,7 +583,7 @@
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                               Width="14" Height="16" Stretch="None" />
                                     </Button>
-                                    <Button x:Name="LocSpeedBtn" Content="1x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
+                                    <Button x:Name="LocSpeedBtn" Content="0.5x" Background="#F1F5F9" Foreground="#0F172A" FontWeight="SemiBold" BorderThickness="0" Padding="11,6" Cursor="Hand" Click="LocSpeedBtn_Click" Margin="0,0,10,0">
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
                                                 <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">

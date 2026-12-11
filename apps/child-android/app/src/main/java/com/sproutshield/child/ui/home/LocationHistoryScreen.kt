@@ -97,7 +97,70 @@ import kotlin.math.roundToInt
 
 internal const val DEFAULT_HISTORY_MAP_ZOOM = 14.0
 internal const val MAX_INITIAL_HISTORY_FIT_ZOOM = 14.0
+internal const val PLAYBACK_TICK_MS = 50L
+internal const val PLAYBACK_SEGMENTS_PER_SECOND_AT_1X = 1.0
 private const val MIN_FIT_BOUNDING_SPAN_DEGREES = 1e-4
+
+internal fun timestampAtPlaybackProgress(stepTimestamps: List<Long>, progress: Double): Long {
+    if (stepTimestamps.isEmpty()) return 0L
+    val maxIndex = stepTimestamps.size - 1
+    if (maxIndex <= 0) return stepTimestamps[0]
+
+    val clamped = progress.coerceIn(0.0, maxIndex.toDouble())
+    val idx = kotlin.math.floor(clamped).toInt()
+    if (idx >= maxIndex) {
+        return stepTimestamps[maxIndex]
+    }
+    val frac = clamped - idx.toDouble()
+    val t0 = stepTimestamps[idx]
+    val t1 = stepTimestamps[idx + 1]
+    return t0 + ((t1 - t0) * frac).roundToInt().toLong()
+}
+
+internal fun playbackProgressFromTimestamp(stepTimestamps: List<Long>, timestampMs: Long): Double {
+    if (stepTimestamps.size <= 1) return 0.0
+    val maxIndex = stepTimestamps.size - 1
+    if (timestampMs <= stepTimestamps[0]) return 0.0
+    if (timestampMs >= stepTimestamps[maxIndex]) return maxIndex.toDouble()
+
+    var lo = 0
+    var hi = maxIndex
+    while (lo + 1 < hi) {
+        val mid = (lo + hi) ushr 1
+        if (stepTimestamps[mid] <= timestampMs) lo = mid else hi = mid
+    }
+
+    val t0 = stepTimestamps[lo]
+    val t1 = stepTimestamps[lo + 1]
+    val span = (t1 - t0).coerceAtLeast(1L)
+    return lo.toDouble() + (timestampMs - t0).toDouble() / span.toDouble()
+}
+
+internal fun advancePlaybackProgress(
+    currentProgress: Double,
+    maxIndex: Int,
+    speed: Double,
+    tickMs: Long = PLAYBACK_TICK_MS,
+    segmentsPerSecondAt1x: Double = PLAYBACK_SEGMENTS_PER_SECOND_AT_1X
+): Pair<Double, Boolean> {
+    if (maxIndex <= 0) return 0.0 to true
+    val delta = (tickMs.toDouble() / 1000.0) * segmentsPerSecondAt1x * speed.coerceAtLeast(0.1)
+    val next = currentProgress + delta
+    return if (next >= maxIndex.toDouble()) {
+        maxIndex.toDouble() to true
+    } else {
+        next.coerceAtLeast(0.0) to false
+    }
+}
+
+internal fun getAdjacentPlaybackIndices(progress: Double, maxIndex: Int): Pair<Int?, Int?> {
+    if (maxIndex <= 0) return null to null
+    val clamped = progress.coerceIn(0.0, maxIndex.toDouble())
+    val eps = 1e-6
+    val prevIndex = if (clamped <= eps) null else (kotlin.math.ceil(clamped - eps).toInt() - 1).coerceAtLeast(0)
+    val nextIndex = if (clamped >= maxIndex.toDouble() - eps) null else (kotlin.math.floor(clamped + eps).toInt() + 1).coerceAtMost(maxIndex)
+    return prevIndex to nextIndex
+}
 
 internal sealed interface InitialMapCameraPlan {
     data class CenterAt(
@@ -211,9 +274,9 @@ fun LocationHistorySection(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var selectedStop by remember { mutableStateOf<LocationHistoryStopDto?>(null) }
-    var playbackTsMs by remember { mutableStateOf<Long?>(null) }
+    var playbackProgress by remember { mutableStateOf<Double?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
-    var playbackSpeed by remember { mutableIntStateOf(1) }
+    var playbackSpeed by remember { mutableStateOf(0.5) }
     var mapFocusPoint by remember { mutableStateOf<GeoPoint?>(null) }
     val mapCameraState = remember { OsmMapCameraState() }
 
@@ -256,7 +319,7 @@ fun LocationHistorySection(
                 places = res.places
                 retentionDays = res.retentionDays
                 isPlaying = false
-                playbackTsMs = null
+                playbackProgress = null
                 selectedStop = null
             }.onFailure { err ->
                 errorMsg = err.localizedMessage ?: "Failed to load location history"
@@ -289,20 +352,21 @@ fun LocationHistorySection(
             .sorted()
     }
 
-    LaunchedEffect(isPlaying, playbackBounds, playbackSpeed) {
-        val bounds = playbackBounds ?: return@LaunchedEffect
-        if (!isPlaying) return@LaunchedEffect
-        val span = (bounds.second - bounds.first).coerceAtLeast(1L)
-        val step = ((span / 180L) * playbackSpeed).coerceAtLeast(1000L)
+    val playbackTsMs = remember(stepTimestamps, playbackProgress) {
+        val progress = playbackProgress ?: return@remember null
+        if (stepTimestamps.isEmpty()) null else timestampAtPlaybackProgress(stepTimestamps, progress)
+    }
+
+    LaunchedEffect(isPlaying, stepTimestamps, playbackSpeed) {
+        val maxIndex = stepTimestamps.size - 1
+        if (!isPlaying || maxIndex <= 0) return@LaunchedEffect
         while (isPlaying) {
-            delay(100L)
-            val current = playbackTsMs ?: bounds.first
-            val next = current + step
-            if (next >= bounds.second) {
-                playbackTsMs = bounds.second
+            delay(PLAYBACK_TICK_MS)
+            val current = playbackProgress ?: 0.0
+            val (next, finished) = advancePlaybackProgress(current, maxIndex, playbackSpeed)
+            playbackProgress = next
+            if (finished) {
                 isPlaying = false
-            } else {
-                playbackTsMs = next
             }
         }
     }
@@ -463,7 +527,9 @@ fun LocationHistorySection(
                             onStopTapped = { stop ->
                                 selectedStop = stop
                                 isPlaying = false
-                                playbackTsMs = parseInstantMs(stop.startedAt)
+                                playbackProgress = parseInstantMs(stop.startedAt)?.let {
+                                    playbackProgressFromTimestamp(stepTimestamps, it)
+                                }
                             }
                         )
                     }
@@ -519,9 +585,10 @@ fun LocationHistorySection(
 
         // Playback Bar
         playbackBounds?.let { (minTs, maxTs) ->
+            val maxIndex = (stepTimestamps.size - 1).coerceAtLeast(1)
+            val currentProgress = (playbackProgress ?: 0.0).coerceIn(0.0, maxIndex.toDouble())
             val currentTs = (playbackTsMs ?: minTs).coerceIn(minTs, maxTs)
-            val prevTs = stepTimestamps.lastOrNull { it < currentTs }
-            val nextTs = stepTimestamps.firstOrNull { it > currentTs }
+            val (prevIndex, nextIndex) = getAdjacentPlaybackIndices(currentProgress, maxIndex)
             SproutSectionCard(
                 contentPadding = PaddingValues(12.dp),
                 modifier = Modifier.padding(bottom = 12.dp)
@@ -533,13 +600,13 @@ fun LocationHistorySection(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            prevTs?.let {
+                            prevIndex?.let {
                                 isPlaying = false
                                 mapFocusPoint = null
-                                playbackTsMs = it
+                                playbackProgress = it.toDouble()
                             }
                         },
-                        enabled = prevTs != null,
+                        enabled = prevIndex != null,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
                     ) {
@@ -548,8 +615,8 @@ fun LocationHistorySection(
                     FilledTonalButton(
                         onClick = {
                             mapFocusPoint = null
-                            if (!isPlaying && (playbackTsMs == null || playbackTsMs!! >= maxTs)) {
-                                playbackTsMs = minTs
+                            if (!isPlaying && (playbackProgress == null || playbackProgress!! >= maxIndex.toDouble())) {
+                                playbackProgress = 0.0
                             }
                             isPlaying = !isPlaying
                         },
@@ -560,13 +627,13 @@ fun LocationHistorySection(
                     }
                     OutlinedButton(
                         onClick = {
-                            nextTs?.let {
+                            nextIndex?.let {
                                 isPlaying = false
                                 mapFocusPoint = null
-                                playbackTsMs = it
+                                playbackProgress = it.toDouble()
                             }
                         },
-                        enabled = nextTs != null,
+                        enabled = nextIndex != null,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
                     ) {
@@ -575,16 +642,17 @@ fun LocationHistorySection(
                     OutlinedButton(
                         onClick = {
                             playbackSpeed = when (playbackSpeed) {
-                                1 -> 2
-                                2 -> 5
-                                5 -> 10
-                                else -> 1
+                                0.5 -> 1.0
+                                1.0 -> 2.0
+                                2.0 -> 5.0
+                                5.0 -> 10.0
+                                else -> 0.5
                             }
                         },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
                     ) {
-                        Text("${playbackSpeed}x")
+                        Text(if (playbackSpeed == 0.5) "0.5x" else "${playbackSpeed.toInt()}x")
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
@@ -594,11 +662,11 @@ fun LocationHistorySection(
                     )
                 }
                 Slider(
-                    value = ((currentTs - minTs).toFloat() / (maxTs - minTs).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f),
+                    value = (currentProgress / maxIndex.toDouble()).toFloat().coerceIn(0f, 1f),
                     onValueChange = { frac ->
                         isPlaying = false
                         mapFocusPoint = null
-                        playbackTsMs = minTs + ((maxTs - minTs) * frac).toLong()
+                        playbackProgress = (maxIndex.toDouble() * frac.toDouble()).coerceIn(0.0, maxIndex.toDouble())
                     }
                 )
             }
@@ -658,7 +726,9 @@ fun LocationHistorySection(
                                 .clickable {
                                     selectedStop = stop
                                     isPlaying = false
-                                    playbackTsMs = parseInstantMs(stop.startedAt)
+                                    playbackProgress = parseInstantMs(stop.startedAt)?.let {
+                                        playbackProgressFromTimestamp(stepTimestamps, it)
+                                    }
                                     mapFocusPoint = GeoPoint(stop.latitude, stop.longitude)
                                 }
                         ) {

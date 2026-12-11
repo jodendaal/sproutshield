@@ -716,33 +716,7 @@ export default function LocationMap({
           }
         }
 
-        // Synchronized multi-person playback marker
-        if (playbackTimestampMs != null) {
-          const interp = interpolateDeviceAtTime(devHist, playbackTimestampMs);
-          if (interp) {
-            const locInfo: LocationInfo = {
-              deviceId: devHist.device_id,
-              name: devHist.device_name,
-              personName: devHist.person_name,
-              platform: devHist.platform,
-              currentPlaceName: interp.placeName,
-              latitude: interp.latitude,
-              longitude: interp.longitude,
-              updatedAt: new Date(playbackTimestampMs).toISOString(),
-            };
-            const displayName = devHist.person_name || devHist.device_name;
-            pillItems.push({
-              loc: locInfo,
-              color,
-              isDesktop: (devHist.platform || "").toLowerCase() === "windows",
-              isSelected: true,
-              dimmed: interp.dimmed,
-              popupHtml: `<strong>${escapeHtml(displayName)}</strong><br/>${
-                interp.placeName ? `At ${escapeHtml(interp.placeName)}` : "In transit"
-              }`,
-            });
-          }
-        }
+        // Static history layers only; playback markers are rendered in a dedicated effect below.
       });
 
       if (historyViewMode === "heatmap" && heatPoints.length > 0) {
@@ -752,10 +726,12 @@ export default function LocationMap({
       }
     }
 
-    renderMarkersRef.current = () => {
-      drawClusteredDevicePills(map, markersLayer, pillItems);
-    };
-    renderMarkersRef.current();
+    if (mode === "live") {
+      renderMarkersRef.current = () => {
+        drawClusteredDevicePills(map, markersLayer, pillItems);
+      };
+      renderMarkersRef.current();
+    }
 
     lastBoundsRef.current = bounds;
 
@@ -776,9 +752,54 @@ export default function LocationMap({
     historyDevices,
     historyViewMode,
     selectedStopId,
-    playbackTimestampMs,
     deviceColorMap,
   ]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const markersLayer = markersLayerRef.current;
+    if (!map || !markersLayer || mode !== "history") return;
+
+    if (playbackTimestampMs == null) {
+      markersLayer.clearLayers();
+      renderMarkersRef.current = () => {
+        markersLayer.clearLayers();
+      };
+      return;
+    }
+
+    const pillItems: PillRenderItem[] = [];
+    historyDevices.forEach((devHist, devIdx) => {
+      const interp = interpolateDeviceAtTime(devHist, playbackTimestampMs);
+      if (!interp) return;
+      const color = deviceColorMap[devHist.device_id] || getDeviceColor(devHist.device_id, devIdx);
+      const displayName = devHist.person_name || devHist.device_name;
+      pillItems.push({
+        loc: {
+          deviceId: devHist.device_id,
+          name: devHist.device_name,
+          personName: devHist.person_name,
+          platform: devHist.platform,
+          currentPlaceName: interp.placeName,
+          latitude: interp.latitude,
+          longitude: interp.longitude,
+          updatedAt: new Date(playbackTimestampMs).toISOString(),
+        },
+        color,
+        isDesktop: (devHist.platform || "").toLowerCase() === "windows",
+        isSelected: true,
+        dimmed: interp.dimmed,
+        popupHtml: `<strong>${escapeHtml(displayName)}</strong><br/>${
+          interp.placeName ? `At ${escapeHtml(interp.placeName)}` : "In transit"
+        }`,
+      });
+    });
+
+    renderMarkersRef.current = () => {
+      drawClusteredDevicePills(map, markersLayer, pillItems);
+    };
+    renderMarkersRef.current();
+  }, [mode, historyDevices, playbackTimestampMs, deviceColorMap]);
 
   useEffect(() => {
     const map = mapRef.current;

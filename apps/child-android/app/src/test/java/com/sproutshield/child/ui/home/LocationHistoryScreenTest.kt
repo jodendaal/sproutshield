@@ -73,4 +73,66 @@ class LocationHistoryScreenTest {
     fun `returns null for unrelated motion events`() {
         assertNull(shouldDisallowParentIntercept(MotionEvent.ACTION_HOVER_MOVE))
     }
+
+    @Test
+    fun `playback advances at even pace regardless of timestamp gaps`() {
+        // 6-hour gap between point 0 and 1, 1-minute gap between point 1 and 2
+        val timestamps = listOf(0L, 6 * 3600_000L, 6 * 3600_000L + 60_000L)
+        val ticksPerSegment = (1000L / PLAYBACK_TICK_MS).toInt()
+        var progress = 0.0
+        for (i in 0 until ticksPerSegment) {
+            val (next, finished) = advancePlaybackProgress(progress, timestamps.size - 1, speed = 1.0)
+            assertFalse(finished)
+            progress = next
+        }
+        assertEquals(1.0, progress, 1e-6)
+        assertEquals(timestamps[1], timestampAtPlaybackProgress(timestamps, progress))
+
+        var finishedAtEnd = false
+        for (i in 0 until ticksPerSegment) {
+            val (next, finished) = advancePlaybackProgress(progress, timestamps.size - 1, speed = 1.0)
+            progress = next
+            finishedAtEnd = finished
+        }
+        assertTrue(finishedAtEnd)
+        assertEquals(2.0, progress, 1e-6)
+        assertEquals(timestamps[2], timestampAtPlaybackProgress(timestamps, progress))
+    }
+
+    @Test
+    fun `timestampAtPlaybackProgress and playbackProgressFromTimestamp round-trip`() {
+        val timestamps = listOf(1000L, 11000L, 12000L)
+        assertEquals(1000L, timestampAtPlaybackProgress(timestamps, -1.0))
+        assertEquals(6000L, timestampAtPlaybackProgress(timestamps, 0.5))
+        assertEquals(11500L, timestampAtPlaybackProgress(timestamps, 1.5))
+        assertEquals(12000L, timestampAtPlaybackProgress(timestamps, 5.0))
+
+        assertEquals(0.0, playbackProgressFromTimestamp(timestamps, 500L), 1e-6)
+        assertEquals(0.5, playbackProgressFromTimestamp(timestamps, 6000L), 1e-6)
+        assertEquals(1.5, playbackProgressFromTimestamp(timestamps, 11500L), 1e-6)
+        assertEquals(2.0, playbackProgressFromTimestamp(timestamps, 20000L), 1e-6)
+    }
+
+    @Test
+    fun `advancePlaybackProgress scales with speed and clamps at maxIndex`() {
+        val (pHalf, finHalf) = advancePlaybackProgress(0.0, maxIndex = 3, speed = 0.5)
+        assertFalse(finHalf)
+        assertEquals(0.025, pHalf, 1e-6)
+
+        val (p2x, fin2x) = advancePlaybackProgress(0.0, maxIndex = 3, speed = 2.0)
+        assertFalse(fin2x)
+        assertEquals(0.10, p2x, 1e-6)
+
+        val (p10x, fin10x) = advancePlaybackProgress(2.8, maxIndex = 3, speed = 10.0)
+        assertTrue(fin10x)
+        assertEquals(3.0, p10x, 1e-6)
+    }
+
+    @Test
+    fun `getAdjacentPlaybackIndices handles integer and fractional progress`() {
+        assertEquals(null to 1, getAdjacentPlaybackIndices(0.0, 3))
+        assertEquals(0 to 1, getAdjacentPlaybackIndices(0.4, 3))
+        assertEquals(0 to 2, getAdjacentPlaybackIndices(1.0, 3))
+        assertEquals(2 to null, getAdjacentPlaybackIndices(3.0, 3))
+    }
 }

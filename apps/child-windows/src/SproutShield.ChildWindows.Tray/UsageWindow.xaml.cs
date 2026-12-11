@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using SproutShield.ChildWindows.Core;
 using SproutShield.ChildWindows.Core.Api;
 using SproutShield.ChildWindows.Core.Enforcement.WebFiltering;
 using SproutShield.ChildWindows.Core.Models;
@@ -96,11 +97,12 @@ public partial class UsageWindow : Window
     private long _playbackMinMs;
     private long _playbackMaxMs;
     private long _playbackCurrentMs;
-    private int _playbackSpeed = 1;
+    private double _playbackProgress;
+    private double _playbackSpeed = 0.5;
     private bool _isPlaying;
     private List<long> _playbackStepTimes = new();
     private bool _suppressPlaybackSliderChange;
-    private readonly DispatcherTimer _playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly DispatcherTimer _playbackTimer = new() { Interval = TimeSpan.FromMilliseconds(LocationPlaybackPacer.TickMs) };
 
     public UsageWindow(ISproutShieldApiClient apiClient, ICredentialStore credentialStore)
     {
@@ -713,20 +715,27 @@ public partial class UsageWindow : Window
 
     private void UpdatePlaybackStepButtons()
     {
-        LocPrevStepBtn.IsEnabled = _playbackStepTimes.Any(t => t < _playbackCurrentMs);
-        LocNextStepBtn.IsEnabled = _playbackStepTimes.Any(t => t > _playbackCurrentMs);
+        var maxIndex = _playbackStepTimes.Count - 1;
+        var (prevIndex, nextIndex) = LocationPlaybackPacer.GetAdjacentIndices(_playbackProgress, maxIndex);
+        LocPrevStepBtn.IsEnabled = prevIndex.HasValue;
+        LocNextStepBtn.IsEnabled = nextIndex.HasValue;
     }
 
-    private void SetPlaybackTime(long tsMs, bool updateSlider = true, bool notifyMap = true)
+    private void SetPlaybackProgress(double progress, bool updateSlider = true, bool notifyMap = true)
     {
-        if (_playbackMaxMs <= _playbackMinMs) return;
-        _playbackCurrentMs = Math.Clamp(tsMs, _playbackMinMs, _playbackMaxMs);
+        if (_playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var maxIndex = _playbackStepTimes.Count - 1;
+        _playbackProgress = Math.Clamp(progress, 0.0, maxIndex);
+        _playbackCurrentMs = Math.Clamp(
+            LocationPlaybackPacer.TimestampAtProgress(_playbackStepTimes, _playbackProgress),
+            _playbackMinMs,
+            _playbackMaxMs);
         LocPlaybackTimeText.Text = DateTimeOffset.FromUnixTimeMilliseconds(_playbackCurrentMs).ToLocalTime().ToString("MMM d, HH:mm");
         UpdatePlaybackStepButtons();
 
         if (updateSlider)
         {
-            var frac = (double)(_playbackCurrentMs - _playbackMinMs) / (_playbackMaxMs - _playbackMinMs);
+            var frac = _playbackProgress / maxIndex;
             _suppressPlaybackSliderChange = true;
             try
             {
@@ -744,21 +753,18 @@ public partial class UsageWindow : Window
         }
     }
 
+    private void SetPlaybackTime(long tsMs, bool updateSlider = true, bool notifyMap = true)
+    {
+        if (_playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var progress = LocationPlaybackPacer.ProgressFromTimestamp(_playbackStepTimes, tsMs);
+        SetPlaybackProgress(progress, updateSlider, notifyMap);
+    }
+
     private void LocPrevStepBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_playbackMaxMs <= _playbackMinMs) return;
-        var hasPrev = false;
-        long prevTs = 0;
-        for (var i = _playbackStepTimes.Count - 1; i >= 0; i--)
-        {
-            if (_playbackStepTimes[i] < _playbackCurrentMs)
-            {
-                prevTs = _playbackStepTimes[i];
-                hasPrev = true;
-                break;
-            }
-        }
-        if (!hasPrev) return;
+        if (_playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var (prevIndex, _) = LocationPlaybackPacer.GetAdjacentIndices(_playbackProgress, _playbackStepTimes.Count - 1);
+        if (!prevIndex.HasValue) return;
 
         if (_isPlaying)
         {
@@ -766,24 +772,14 @@ public partial class UsageWindow : Window
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
         }
-        SetPlaybackTime(prevTs);
+        SetPlaybackProgress(prevIndex.Value);
     }
 
     private void LocNextStepBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_playbackMaxMs <= _playbackMinMs) return;
-        var hasNext = false;
-        long nextTs = 0;
-        for (var i = 0; i < _playbackStepTimes.Count; i++)
-        {
-            if (_playbackStepTimes[i] > _playbackCurrentMs)
-            {
-                nextTs = _playbackStepTimes[i];
-                hasNext = true;
-                break;
-            }
-        }
-        if (!hasNext) return;
+        if (_playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var (_, nextIndex) = LocationPlaybackPacer.GetAdjacentIndices(_playbackProgress, _playbackStepTimes.Count - 1);
+        if (!nextIndex.HasValue) return;
 
         if (_isPlaying)
         {
@@ -791,14 +787,15 @@ public partial class UsageWindow : Window
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
         }
-        SetPlaybackTime(nextTs);
+        SetPlaybackProgress(nextIndex.Value);
     }
 
     private void LocPlayPauseBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_playbackMaxMs <= _playbackMinMs) return;
-        if (!_isPlaying && _playbackCurrentMs >= _playbackMaxMs)
-            SetPlaybackTime(_playbackMinMs);
+        if (_playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var maxIndex = _playbackStepTimes.Count - 1;
+        if (!_isPlaying && _playbackProgress >= maxIndex)
+            SetPlaybackProgress(0.0);
         _isPlaying = !_isPlaying;
         LocPlayPauseBtn.Content = _isPlaying ? "⏸ Pause" : "▶ Play";
         if (_isPlaying) _playbackTimer.Start();
@@ -807,34 +804,33 @@ public partial class UsageWindow : Window
 
     private void LocSpeedBtn_Click(object sender, RoutedEventArgs e)
     {
-        _playbackSpeed = _playbackSpeed switch { 1 => 2, 2 => 5, 5 => 10, _ => 1 };
-        LocSpeedBtn.Content = $"{_playbackSpeed}x";
+        _playbackSpeed = _playbackSpeed switch { 0.5 => 1.0, 1.0 => 2.0, 2.0 => 5.0, 5.0 => 10.0, _ => 0.5 };
+        LocSpeedBtn.Content = _playbackSpeed == 0.5 ? "0.5x" : $"{(int)_playbackSpeed}x";
     }
 
     private void LocPlaybackSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressPlaybackSliderChange || _playbackMaxMs <= _playbackMinMs) return;
+        if (_suppressPlaybackSliderChange || _playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
         var frac = Math.Clamp(e.NewValue / 1000.0, 0.0, 1.0);
-        var tsMs = _playbackMinMs + (long)((_playbackMaxMs - _playbackMinMs) * frac);
-        SetPlaybackTime(tsMs, updateSlider: false, notifyMap: true);
+        var progress = (_playbackStepTimes.Count - 1) * frac;
+        SetPlaybackProgress(progress, updateSlider: false, notifyMap: true);
     }
 
     private void PlaybackTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isPlaying || _playbackMaxMs <= _playbackMinMs) return;
-        var span = _playbackMaxMs - _playbackMinMs;
-        var step = Math.Max(1000L, (span / 180L) * _playbackSpeed);
-        var next = _playbackCurrentMs + step;
-        if (next >= _playbackMaxMs)
+        if (!_isPlaying || _playbackStepTimes.Count < 2 || _playbackMaxMs <= _playbackMinMs) return;
+        var maxIndex = _playbackStepTimes.Count - 1;
+        var (next, finished) = LocationPlaybackPacer.AdvanceProgress(_playbackProgress, maxIndex, _playbackSpeed);
+        if (finished)
         {
             _isPlaying = false;
             _playbackTimer.Stop();
             LocPlayPauseBtn.Content = "▶ Play";
-            SetPlaybackTime(_playbackMaxMs);
+            SetPlaybackProgress(maxIndex);
         }
         else
         {
-            SetPlaybackTime(next);
+            SetPlaybackProgress(next);
         }
     }
 

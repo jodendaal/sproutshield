@@ -1,6 +1,7 @@
 "use client";
 
 import { FastForward, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import { playbackProgressFromTimestamp } from "@/lib/locationPlayback";
 
 export interface PlaybackMarkerTick {
   timestampMs: number;
@@ -19,12 +20,14 @@ interface LocationPlaybackBarProps {
   minTs: number;
   maxTs: number;
   currentTs: number;
+  stepTimestamps: number[];
+  progress: number;
   isPlaying: boolean;
   speed: number;
   ticks?: PlaybackMarkerTick[];
   activeLabels?: ActivePlaybackLabel[];
   onPlayPause: () => void;
-  onSeek: (ts: number) => void;
+  onSeekProgress: (progress: number) => void;
   onSpeedChange: (speed: number) => void;
   onReset: () => void;
   onStepPrev?: () => void;
@@ -33,7 +36,7 @@ interface LocationPlaybackBarProps {
   canStepNext?: boolean;
 }
 
-const SPEEDS = [1, 2, 5, 10];
+const SPEEDS = [0.5, 1, 2, 5, 10];
 
 function formatPlaybackTime(ts: number, spansMultipleDays: boolean): string {
   const d = new Date(ts);
@@ -53,12 +56,14 @@ export default function LocationPlaybackBar({
   minTs,
   maxTs,
   currentTs,
+  stepTimestamps,
+  progress,
   isPlaying,
   speed,
   ticks = [],
   activeLabels = [],
   onPlayPause,
-  onSeek,
+  onSeekProgress,
   onSpeedChange,
   onReset,
   onStepPrev,
@@ -69,6 +74,9 @@ export default function LocationPlaybackBar({
   const span = Math.max(1, maxTs - minTs);
   const spansMultipleDays = span > 24 * 60 * 60 * 1000;
   const clampedTs = Math.min(maxTs, Math.max(minTs, currentTs));
+  const maxIndex = Math.max(1, stepTimestamps.length - 1);
+  const clampedProgress = Math.min(maxIndex, Math.max(0, progress));
+  const sliderStep = Math.max(0.005, Math.min(0.02, maxIndex / 500));
 
   function cycleSpeed() {
     const idx = SPEEDS.indexOf(speed);
@@ -186,11 +194,11 @@ export default function LocationPlaybackBar({
         <div style={{ position: "relative", flex: 1, minWidth: 140, display: "flex", alignItems: "center" }}>
           <input
             type="range"
-            min={minTs}
-            max={maxTs}
-            step={Math.max(1000, Math.floor(span / 400))}
-            value={clampedTs}
-            onChange={(e) => onSeek(Number(e.target.value))}
+            min={0}
+            max={maxIndex}
+            step={sliderStep}
+            value={clampedProgress}
+            onChange={(e) => onSeekProgress(Number(e.target.value))}
             aria-label="Playback timeline"
             style={{ width: "100%", accentColor: "#0f766e", cursor: "pointer" }}
           />
@@ -206,7 +214,10 @@ export default function LocationPlaybackBar({
               }}
             >
               {ticks.map((tick, i) => {
-                const pct = ((tick.timestampMs - minTs) / span) * 100;
+                const pct =
+                  stepTimestamps.length > 1
+                    ? (playbackProgressFromTimestamp(stepTimestamps, tick.timestampMs) / maxIndex) * 100
+                    : ((tick.timestampMs - minTs) / span) * 100;
                 if (pct < 0 || pct > 100) return null;
                 return (
                   <span
