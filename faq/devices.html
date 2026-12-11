@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How do I add, rename or remove devices? — SproutShield FAQ</title>
+  <meta name="description" content="Pair devices with quick-pair codes, rename them, pause their internet, and find each device's safety and usage controls.">
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../why/">Why SproutShield</a>
+        <a href="../features/">Features</a>
+        <a href="../docs/">Docs</a>
+        <a href="../faq/" aria-current="page">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <nav class="crumbs"><a href="../docs/">Docs</a> › <a href="./">FAQ</a> › Devices</nav>
+        <h1>How do I add, rename or remove devices?</h1>
+        <div class="quick-answer"><p><strong>Short answer:</strong> everything lives on the <strong>Devices</strong> page. Click <strong>+ Add a device</strong> for the 3-step setup wizard (or <strong>Quick pair code</strong> for a direct code), then use the <strong>⋯</strong> menu on each device row for safety rules, usage, internet pause, re-pairing, and removal.</p></div>
+
+        <h2>Pairing a device</h2>
+        <ol>
+          <li>Open <strong>Devices</strong> in the portal and choose <strong>+ Add a device</strong> (guided 3-step setup) or <strong>Quick pair code</strong>.</li>
+          <li>Name the device, pick <em>Android Phone / Tablet</em> or <em>Windows PC</em>, optionally assign a family member or shared web profile, and click <strong>Generate pairing code</strong>.</li>
+          <li>On the child's or relative's device, open the SproutShield app and enter the 8-character pairing code (or scan the QR code). The device appears in <strong>Connected devices</strong> once it checks in.</li>
+        </ol>
+        <p>A pairing code is single-use and expires; if it expires before you enter it, generate a fresh one from the portal.</p>
+
+        <h2>Understanding protection status &amp; per-device actions</h2>
+        <p>Each device row shows its live <strong>Protection</strong> badge (<em>Protected</em>, <em>Accessibility off</em>, <em>Private DNS conflict</em>, <em>Internet paused</em>, or <em>Setup pending</em>), which person it belongs to, its app version, and when it was last seen. Open the <strong>⋯</strong> menu on any row to:</p>
+        <ul>
+          <li><strong>Rules &amp; policy</strong> — open <strong>Safety Rules</strong> for web safety, screen time, app blocking, scam shield, and device updates.</li>
+          <li><strong>Screen time &amp; usage</strong> — view per-app foreground time for that device.</li>
+          <li><strong>Pause internet (1h) / Pause internet</strong> — cut the device's internet for 1 hour or until you click <strong>Resume internet</strong>.</li>
+          <li><strong>Re-pair device / Remove device</strong> — revoke a lost device's token and issue a new code, or remove it completely.</li>
+        </ul>
+        <figure>
+          <img src="../docs/img/devices.png" width="2560" height="1600" loading="lazy" alt="The Devices page listing connected devices with person assignments, protection badges, last seen times, and action menus.">
+          <figcaption>The Devices page: connected devices, protection status, and per-device controls.</figcaption>
+        </figure>
+        <figure>
+          <img class="mobile-shot" src="../docs/img/m-devices.png" width="780" height="1688" loading="lazy" alt="The Devices page on a phone-sized screen.">
+          <figcaption>The same page on a phone: the portal is fully usable on mobile.</figcaption>
+        </figure>
+
+        <h2>Device updates</h2>
+        <p>Each device's <strong>Safety Rules → Device Updates</strong> tab lets you choose <em>All updates</em> (recommended — automatic in the background on Windows), <em>Important security updates only</em>, or <em>Off</em> for manual updates. Android shows a 1-tap update prompt in Parent Settings.</p>
+
+        <p class="related"><strong>Related:</strong> <a href="app-blocking.html">App blocking</a> · <a href="screen-time.html">Screen time &amp; usage</a> · <a href="troubleshooting.html">Troubleshooting</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="logo" href="../">
+            <svg aria-hidden="true" width="28" height="32" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>SproutShield</span>
+          </a>
+          <p>Free, source-available family safety, parental control, and scam protection for Android and Windows.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="../why/">Why SproutShield</a></li>
+            <li><a href="../features/">Features</a></li>
+            <li><a href="../#dashboard">Dashboard tour</a></li>
+            <li><a href="../#download">Download apps</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul>
+            <li><a href="../docs/">Documentation hub</a></li>
+            <li><a href="../faq/">Parent portal FAQ</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">Docker setup guide</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/HOSTING_OPTIONS.md">Hosting options</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Project &amp; Trust</h3>
+          <ul>
+            <li><a href="https://github.com/sproutshield/sproutshield">GitHub repository</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/releases">Releases</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy policy</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code signing</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p><strong>SproutShield</strong> by <a href="https://github.com/jodendaal">jodendaal</a> and contributors. Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">Elastic License 2.0</a>.</p>
+        <p><a href="https://github.com/sproutshield/sproutshield/issues">Report an issue</a></p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

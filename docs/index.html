@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — SproutShield</title>
+  <meta name="description" content="SproutShield documentation: the full parent-portal video tour, help articles for every parent-portal feature, and technical docs for self-hosting.">
+  <link rel="icon" href="../logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="../">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../why/">Why SproutShield</a>
+        <a href="../features/">Features</a>
+        <a href="../compare/">Compare</a>
+        <a href="./" aria-current="page">Docs</a>
+        <a href="../faq/">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="article-section">
+      <div class="container article">
+        <h1>Documentation</h1>
+        <p class="faq-lede">Everything you need to run SproutShield: how the platform fits together, a narrated video tour of the parent portal, help articles for every feature, and technical docs for self-hosting.</p>
+
+        <h2>How SproutShield fits together</h2>
+        <div class="how-grid">
+          <div class="how-step">
+            <span class="step-num">Step 1</span>
+            <h3>Host the dashboard</h3>
+            <p>Run the family dashboard and backend with Docker Compose on a home PC, NAS, or VPS.</p>
+          </div>
+          <div class="how-step">
+            <span class="step-num">Step 2</span>
+            <h3>Pair Android &amp; Windows</h3>
+            <p>Install the child app on each device and connect it using an 8-character pairing code or QR.</p>
+          </div>
+          <div class="how-step">
+            <span class="step-num">Step 3</span>
+            <h3>Set rules &amp; review alerts</h3>
+            <p>Pick Child, Teen, or Older Adult presets, tune Scam Shield, and review grouped alerts.</p>
+          </div>
+        </div>
+
+        <h2>Watch: the parent portal tour</h2>
+        <p>A narrated walkthrough of the family dashboard — overview, family roles, pairing, safety rules, screen time, alerts, and geofences — on a seeded demo family.</p>
+        <figure>
+          <video id="tour-video" controls preload="metadata" poster="img/dashboard.png">
+            <source src="../video/tour.mp4" type="video/mp4">
+            <track kind="captions" src="../video/tour.vtt" srclang="en" label="English">
+            Your browser does not support embedded video. <a href="../video/tour.mp4">Download the tour</a> instead.
+          </video>
+          <figcaption>Guided parent-portal tour — narrated walkthrough with on-screen callouts and captions.</figcaption>
+        </figure>
+        <div class="chapter-bar" aria-label="Jump to video chapter">
+          <span>Jump to:</span>
+          <button type="button" class="chapter-btn" data-seek="8.6">1. Overview</button>
+          <button type="button" class="chapter-btn" data-seek="20.4">2. Family &amp; Roles</button>
+          <button type="button" class="chapter-btn" data-seek="31.8">3. Devices &amp; Pairing</button>
+          <button type="button" class="chapter-btn" data-seek="55.0">4. Safety Rules</button>
+          <button type="button" class="chapter-btn" data-seek="92.3">5. Screen Time</button>
+          <button type="button" class="chapter-btn" data-seek="102.8">6. Alerts</button>
+          <button type="button" class="chapter-btn" data-seek="115.2">7. Location &amp; Geofences</button>
+        </div>
+
+        <h2>Parent portal help</h2>
+        <p>Step-by-step help articles for everything you can do in the parent portal, with screenshots and short scenario clips.</p>
+        <div class="doc-grid">
+          <a class="doc-card" href="../faq/getting-started.html">
+            <h3>Getting started</h3>
+            <p>Create your account, family and first paired device.</p>
+          </a>
+          <a class="doc-card" href="../faq/devices.html">
+            <h3>Devices &amp; pairing</h3>
+            <p>Add, rename and remove devices; quick-pair codes.</p>
+          </a>
+          <a class="doc-card" href="../faq/app-blocking.html">
+            <h3>App blocking</h3>
+            <p>Block distracting apps and games on Android and Windows.</p>
+          </a>
+          <a class="doc-card" href="../faq/web-filtering.html">
+            <h3>Website &amp; search protection</h3>
+            <p>Filter web content and tune category sensitivity.</p>
+          </a>
+          <a class="doc-card" href="../faq/scam-shield.html">
+            <h3>Scam &amp; Risk Shield</h3>
+            <p>On-device scam scanning, warnings and AI second opinion.</p>
+          </a>
+          <a class="doc-card" href="../faq/screen-time.html">
+            <h3>Screen time &amp; usage</h3>
+            <p>Per-app usage, schedules and instant internet pause.</p>
+          </a>
+          <a class="doc-card" href="../faq/alerts.html">
+            <h3>Alerts</h3>
+            <p>Review, dismiss and act on safety alerts.</p>
+          </a>
+          <a class="doc-card" href="../faq/geofencing.html">
+            <h3>Geofencing &amp; check-ins</h3>
+            <p>Saved places, enter/leave alerts and check-ins.</p>
+          </a>
+          <a class="doc-card" href="../faq/family.html">
+            <h3>Family &amp; members</h3>
+            <p>Members, roles, admins and carers.</p>
+          </a>
+          <a class="doc-card" href="../faq/privacy-data.html">
+            <h3>Privacy &amp; data</h3>
+            <p>What is collected, where it lives, what leaves the device.</p>
+          </a>
+          <a class="doc-card" href="../faq/troubleshooting.html">
+            <h3>Troubleshooting</h3>
+            <p>Fixes for devices that stop reporting or pairing.</p>
+          </a>
+        </div>
+
+        <h2>Technical documentation</h2>
+        <p>For self-hosters and contributors: setup, architecture and integration guides on GitHub.</p>
+        <div class="doc-grid">
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">
+            <h3>Setup guide</h3>
+            <p>Get the backend and dashboard running with Docker Compose.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">
+            <h3>Real-device test</h3>
+            <p>Step-by-step Android pairing and blocking walkthrough.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/ARCHITECTURE.md">
+            <h3>Architecture</h3>
+            <p>How the Android app, dashboard, backend, and optional LLM fit together.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/LLM_INTEGRATION.md">
+            <h3>LLM integration</h3>
+            <p>Connect local Ollama or a LiteLLM proxy for risk analysis.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">
+            <h3>Privacy</h3>
+            <p>What SproutShield stores, processes and shares.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/CONTRIBUTING.md">
+            <h3>Contribute</h3>
+            <p>Join the project. We have guidance for human and AI contributors.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="logo" href="../">
+            <svg aria-hidden="true" width="28" height="32" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>SproutShield</span>
+          </a>
+          <p>Free, source-available family safety, parental control, and scam protection for Android and Windows.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="../why/">Why SproutShield</a></li>
+            <li><a href="../features/">Features</a></li>
+            <li><a href="../#dashboard">Dashboard tour</a></li>
+            <li><a href="../#download">Download apps</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul>
+            <li><a href="../docs/">Documentation hub</a></li>
+            <li><a href="../faq/">Parent portal FAQ</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">Docker setup guide</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/HOSTING_OPTIONS.md">Hosting options</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Project &amp; Trust</h3>
+          <ul>
+            <li><a href="https://github.com/sproutshield/sproutshield">GitHub repository</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/releases">Releases</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy policy</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code signing</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p><strong>SproutShield</strong> by <a href="https://github.com/jodendaal">jodendaal</a> and contributors. Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">Elastic License 2.0</a>.</p>
+        <p><a href="https://github.com/sproutshield/sproutshield/issues">Report an issue</a></p>
+      </div>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      var video = document.getElementById("tour-video");
+      if (!video) return;
+      document.querySelectorAll(".chapter-btn[data-seek]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var t = parseFloat(btn.getAttribute("data-seek") || "0");
+          video.currentTime = t;
+          video.play();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

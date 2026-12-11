@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SproutShield — Free, self-hosted family safety &amp; scam protection</title>
+  <meta name="description" content="SproutShield is a free, source-available family safety, parental control, and scam protection platform for Android and Windows — built for children, elderly relatives, and anyone who wants privacy-first protection online.">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="./">
+        <svg aria-hidden="true" width="32" height="36" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>SproutShield</span>
+      </a>
+      <nav class="nav-links">
+        <a href="why/">Why SproutShield</a>
+        <a href="features/">Features</a>
+        <a href="compare/">Compare</a>
+        <a href="docs/">Docs</a>
+        <a href="faq/">FAQ</a>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container hero-layout">
+        <div>
+          <p class="eyebrow">Family safety &nbsp;/&nbsp; Self-hosted</p>
+          <h1>A heads-up when something feels <em>off.</em></h1>
+          <p class="lead">
+            Protect children, teens, and older relatives from scams, unsafe sites, and threatening messages on Android and Windows. The first check happens on the device; you host the family dashboard.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#download">Get started <span aria-hidden="true">→</span></a>
+            <a class="hero-link" href="#dashboard">See the dashboard</a>
+          </div>
+          <p class="hero-note">
+            Free core features · Self-hosted · Elastic License 2.0
+          </p>
+        </div>
+        <aside class="example" aria-label="Illustrative scam warning">
+          <div class="example-top"><span>SCAM SHIELD</span><span>Example</span></div>
+          <p class="example-label">Incoming message</p>
+          <blockquote>&ldquo;Hi Mum, my phone broke. Can you send some money to this new account?&rdquo;</blockquote>
+          <div class="warning"><strong>Possible impersonation scam</strong>
+            <p>Pause before sending money. Call the person on a number you already know.</p>
+          </div>
+          <small>Illustration, not a live scan.</small>
+        </aside>
+      </div>
+    </section>
+
+    <section class="trust-strip" aria-label="Privacy and platform commitments">
+      <div class="container">
+        <ul class="trust-items">
+          <li>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            On-device AI first
+          </li>
+          <li>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Zero raw message storage
+          </li>
+          <li>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            Self-hosted with Docker
+          </li>
+          <li>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            Android &amp; Windows
+          </li>
+          <li>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 12l2 2 4-4"/></svg>
+            No trackers or ads
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section-soft" id="generations">
+      <div class="container">
+        <p class="section-kicker">Safety built on trust</p>
+        <h2>Built for every generation in your home</h2>
+        <p class="section-lead">Online risks look different at 9, 15, and 75. Pick a family role to see how SproutShield adapts without turning devices into surveillance tools.</p>
+
+        <div class="pillar-switcher" data-switcher="generations">
+          <div class="pillar-tabs" role="tablist" aria-label="Family generation roles">
+            <button type="button" class="pillar-tab" role="tab" id="home-tab-child" aria-selected="true" aria-controls="home-panel-child">
+              <span class="pillar-tab-title">Children <span class="pillar-tab-badge">Child role</span></span>
+              <p>SafeSearch, age-appropriate web filtering, app blocking, and bedtime routines.</p>
+            </button>
+            <button type="button" class="pillar-tab" role="tab" id="home-tab-teen" aria-selected="false" aria-controls="home-panel-teen">
+              <span class="pillar-tab-title">Teens <span class="pillar-tab-badge">Teen role</span></span>
+              <p>Balanced app limits, transparent &ldquo;My Activity&rdquo; charts, and high-risk alerts.</p>
+            </button>
+            <button type="button" class="pillar-tab" role="tab" id="home-tab-elder" aria-selected="false" aria-controls="home-panel-elder">
+              <span class="pillar-tab-title">Older Adults <span class="pillar-tab-badge">Older Adult role</span></span>
+              <p>Calm Scam Shield warnings for impersonation, fake bank calls, and remote-access traps.</p>
+            </button>
+          </div>
+
+          <div class="pillar-panels">
+            <div class="pillar-panel" role="tabpanel" id="home-panel-child" aria-labelledby="home-tab-child">
+              <h3>Guardrails that keep kids safe while they explore</h3>
+              <p>Start with the <strong>Strict Child</strong> preset, lock SafeSearch and YouTube Restricted Mode on, and keep school nights screen-free.</p>
+              <ul class="check-list">
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Category web filtering on home Wi-Fi, mobile data, and public networks</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Saved Places geofences for automatic school and home arrival alerts</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>One-tap instant internet pause for dinner or homework time</span></li>
+              </ul>
+              <a class="deep-dive-link" href="why/#generations">See why families choose SproutShield <span aria-hidden="true">→</span></a>
+            </div>
+
+            <div class="pillar-panel" role="tabpanel" id="home-panel-teen" aria-labelledby="home-tab-teen" hidden>
+              <h3>Healthy habits without spying on private chats</h3>
+              <p>Teens can check their own <strong>My Activity</strong> screen-time breakdown right inside the app while parent controls stay behind a PIN.</p>
+              <ul class="check-list">
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Per-app daily limits (e.g., 60m social or gaming) instead of all-or-nothing bans</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Balanced Teen</strong> shared web profile across phone and study laptop</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Redacted safety alerts for grooming or threats — never raw messages</span></li>
+              </ul>
+              <a class="deep-dive-link" href="why/#privacy">How we protect without spying <span aria-hidden="true">→</span></a>
+            </div>
+
+            <div class="pillar-panel" role="tabpanel" id="home-panel-elder" aria-labelledby="home-tab-elder" hidden>
+              <h3>A calm pause button when scammers try to rush</h3>
+              <p>Older relatives stay independent while Scam Shield watches locally for urgent payment demands, fake support calls, and phishing links.</p>
+              <ul class="check-list">
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>On-screen Scam Shield popup warns before money or remote access is shared</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Detects gift-card urgency, &ldquo;Hi mum&rdquo; impersonation, and AnyDesk/TeamViewer traps</span></li>
+                <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Optional instant push alerts notify a trusted family carer</span></li>
+              </ul>
+              <a class="deep-dive-link" href="features/#scam-shield">Explore Scam &amp; Risk Shield <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="promo" id="promo" aria-labelledby="promo-title">
+      <div class="container">
+        <p class="section-kicker">Product walkthrough</p>
+        <h2 id="promo-title">See SproutShield in action</h2>
+        <p class="section-lead">What protection looks like in a real family: scam warnings caught on-device, geofence check-ins, and a dashboard that keeps your data yours.</p>
+        <figure class="promo-figure">
+          <video controls preload="metadata" poster="docs/img/dashboard.png">
+            <source src="video/promo.mp4" type="video/mp4">
+            <track kind="captions" src="video/promo.vtt" srclang="en" label="English">
+            Your browser cannot play the video. <a href="video/promo.mp4">Download the promo</a> instead.
+          </video>
+          <figcaption>SproutShield overview — narrated walkthrough with on-screen callouts and captions.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="dashboard-tour" id="dashboard" aria-labelledby="tour-title">
+      <div class="container">
+        <p class="section-kicker">Interactive preview</p>
+        <h2 id="tour-title">Inside the family dashboard</h2>
+        <p class="section-lead">Explore six screens from the real dashboard using the fictional Maple family. Choose a page to preview it, or open its screenshot at full size.</p>
+        <fieldset class="tour-picker">
+          <legend>Choose a dashboard page</legend>
+          <input type="radio" name="tour" id="tour-overview" checked><label for="tour-overview">Home</label>
+          <figure>
+            <figcaption><strong>What needs your attention today?</strong> Both devices are online, today&rsquo;s screen time is summarised, and high-severity alerts sit right at the top.</figcaption>
+            <a href="dashboard-preview.png"><img src="dashboard-preview.png" width="1200" height="1132" loading="lazy" alt="Maple family Home dashboard showing high-severity alerts needing attention, today's screen time, online devices, and recent alerts."><span>View full-size home page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-family"><label for="tour-family">Family</label>
+          <figure>
+            <figcaption><strong>Who belongs to this family?</strong> Manage Admins &amp; Carers, Protected members (Child, Teen, or Older Adult), and reusable Shared Web Profiles.</figcaption>
+            <a href="dashboard-family.png"><img src="dashboard-family.png" width="1200" height="1121" loading="lazy" alt="Family page showing Admins & Carers, Protected members Ash Maple and Evelyn Maple, and Shared Web Profiles."><span>View full-size family page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-devices"><label for="tour-devices">Devices</label>
+          <figure>
+            <figcaption><strong>Is every device protected?</strong> Check live protection status, app version, and last seen time — or use the actions menu for rules, usage, and instant pause.</figcaption>
+            <a href="dashboard-devices.png"><img src="dashboard-devices.png" width="1200" height="752" loading="lazy" alt="Connected devices table showing Family phone and Study laptop with Protected badges, versions, and actions menu."><span>View full-size devices page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-usage"><label for="tour-usage">Screen Time</label>
+          <figure>
+            <figcaption><strong>How was screen time spent?</strong> Compare time by app, category, and device rather than relying on a single daily total.</figcaption>
+            <a href="dashboard-usage.png"><img src="dashboard-usage.png" width="1200" height="1131" loading="lazy" alt="Screen time & usage summary showing today's total, top app, top category, and Donut breakdown chart."><span>View full-size screen time page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-alerts"><label for="tour-alerts">Alerts</label>
+          <figure>
+            <figcaption><strong>Which warnings still need review?</strong> Enable instant push alerts, filter by severity or device, and click any grouped alert for parent guidance and context.</figcaption>
+            <a href="dashboard-alerts.png"><img src="dashboard-alerts.png" width="1200" height="1325" loading="lazy" alt="Alerts page with Instant Push Alerts card, Needs review filters, and grouped high- and medium-severity alerts."><span>View full-size alerts page</span></a>
+          </figure>
+          <input type="radio" name="tour" id="tour-location"><label for="tour-location">Location</label>
+          <figure>
+            <figcaption><strong>Where did a device last report from?</strong> View live device pins alongside Saved Places geofences for automatic arrival and departure alerts.</figcaption>
+            <a href="dashboard-location.png"><img src="dashboard-location.png" width="1200" height="831" loading="lazy" alt="Location & Saved Places page with map pins, geofence circles, and Saved Places list."><span>View full-size location page</span></a>
+            <small>Map &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
+          </figure>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="features" id="features">
+      <div class="container">
+        <p class="section-kicker">Core capabilities</p>
+        <h2>What SproutShield does</h2>
+        <p class="section-lead">All the everyday protections your family needs, designed to run quietly on-device and under your control.</p>
+        <div class="feature-grid">
+          <div class="feature">
+            <div class="icon-badge is-amber">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            </div>
+            <h3>Scam Shield for elders &amp; adults</h3>
+            <p>Detects gift-card scams, &ldquo;Hi mum&rdquo; impersonation, fake tax/bank threats, and remote-access traps (AnyDesk, TeamViewer) — with optional on-screen warnings before money is sent.</p>
+          </div>
+          <div class="feature">
+            <div class="icon-badge is-sky">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            </div>
+            <h3>App &amp; website blocking</h3>
+            <p>Manage app rules, SafeSearch, YouTube Restricted Mode, and protective DNS categories across Android phones and Windows PCs from one simple family dashboard.</p>
+          </div>
+          <div class="feature">
+            <div class="icon-badge">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+            </div>
+            <h3>On-device checks first</h3>
+            <p>The app checks text locally with ONNX models. You can choose to send suspicious text to your own AI server for an ephemeral second opinion without storing raw messages.</p>
+          </div>
+          <div class="feature">
+            <div class="icon-badge is-sage">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <h3>Transparent screen time</h3>
+            <p>Protected users can view their own &ldquo;My Activity&rdquo; breakdown right in the app, while parent/carer rules, schedules, and instant internet pause stay locked behind a PIN.</p>
+          </div>
+          <div class="feature">
+            <div class="icon-badge is-coral">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </div>
+            <h3>Location &amp; tamper resilience</h3>
+            <p>Privacy-first device check-ins and Saved Places geofences, backed by a self-healing Windows service watchdog and Android tamper alerts.</p>
+          </div>
+          <div class="feature">
+            <div class="icon-badge">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </div>
+            <h3>Self-hosted &amp; source-available</h3>
+            <p>Run the dashboard and backend with Docker on a server you control. The source code is public, and no SproutShield cloud subscription is required.</p>
+          </div>
+        </div>
+        <div class="section-cta">
+          <a class="btn btn-primary" href="features/">Explore all features <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section id="platforms">
+      <div class="container">
+        <p class="section-kicker">Compatibility</p>
+        <h2>Works on Android, Windows &amp; your own server</h2>
+        <p class="section-lead">Pick a platform to see what&rsquo;s supported and how it connects to your family dashboard.</p>
+
+        <div data-switcher="home-platforms">
+          <div class="platform-pills" role="tablist" aria-label="Supported platforms">
+            <button type="button" class="platform-pill" role="tab" id="hp-android" aria-selected="true" aria-controls="hp-panel-android">Android</button>
+            <button type="button" class="platform-pill" role="tab" id="hp-windows" aria-selected="false" aria-controls="hp-panel-windows">Windows</button>
+            <button type="button" class="platform-pill" role="tab" id="hp-server" aria-selected="false" aria-controls="hp-panel-server">Self-Hosted Dashboard</button>
+          </div>
+
+          <div class="platform-card" role="tabpanel" id="hp-panel-android" aria-labelledby="hp-android">
+            <div class="platform-card-grid">
+              <div class="platform-meta">
+                <h3>Android phones &amp; tablets</h3>
+                <span class="platform-req">Android 8.0 and newer</span>
+                <p>Install the signed <code>sproutshield-android.apk</code> from GitHub Releases and pair with your dashboard code.</p>
+                <a class="btn btn-secondary" href="features/#platforms">Full compatibility matrix</a>
+              </div>
+              <div>
+                <ul class="check-list">
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>On-device ONNX Scam &amp; Risk Shield + calm popup warnings</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Local VPN DNS web filtering, SafeSearch &amp; app blocking</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Geofence check-ins, instant pause &amp; tamper alerts</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card" role="tabpanel" id="hp-panel-windows" aria-labelledby="hp-windows" hidden>
+            <div class="platform-card-grid">
+              <div class="platform-meta">
+                <h3>Windows PCs &amp; laptops</h3>
+                <span class="platform-req">Windows 10 &amp; Windows 11</span>
+                <p>Run the <code>-setup.exe</code> installer as Administrator to install the Windows Service, tray app, and watchdog.</p>
+                <a class="btn btn-secondary" href="features/#platforms">Full compatibility matrix</a>
+              </div>
+              <div>
+                <ul class="check-list">
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>UI Automation text checks &amp; remote-access scam detection</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Local DNS proxy, NRPT, hosts filtering &amp; process blocking</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>&ldquo;My Activity&rdquo; tray charts &amp; Parent PIN lock</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="platform-card" role="tabpanel" id="hp-panel-server" aria-labelledby="hp-server" hidden>
+            <div class="platform-card-grid">
+              <div class="platform-meta">
+                <h3>Your own family server</h3>
+                <span class="platform-req">Docker Compose</span>
+                <p>Host at home on a PC, NAS, or Raspberry Pi, behind Cloudflare Tunnel, or on Oracle Cloud Always Free.</p>
+                <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield/blob/main/docs/HOSTING_OPTIONS.md">Compare hosting options</a>
+              </div>
+              <div>
+                <ul class="check-list">
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Next.js parent dashboard accessible from any browser</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Multi-admin &amp; carer support with Shared Web Profiles</span></li>
+                  <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Optional local Ollama or LiteLLM gateway for AI second opinions</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-alt download" id="download">
+      <div class="container">
+        <p class="section-kicker">Quick start</p>
+        <h2>Get started on Android &amp; Windows</h2>
+        <p class="section-lead">
+          First, use the setup guide to start your family dashboard with Docker. Then download the Android APK or Windows installer from the latest release and pair the device with a code from your dashboard.
+        </p>
+        <div class="download-actions">
+          <a class="btn btn-primary" href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">1. Set up the dashboard</a>
+          <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield/releases/latest">2. Download the apps</a>
+        </div>
+        <div class="install-help">
+          <h3>Before you install</h3>
+          <details>
+            <summary>Which file do I need for Windows?</summary>
+            <p>On Windows 10 or 11, choose the file ending in <code>-setup.exe</code> from the latest release, not the standalone ZIP. Run it as Administrator to install the background service and tray app. Then open SproutShield Setup and enter the pairing code from your dashboard.</p>
+          </details>
+          <details>
+            <summary>How do I install it on Android?</summary>
+            <p>On Android 8 or newer, download <code>sproutshield-android.apk</code> from the official release. This is the signed official release installed outside Google Play. Pair it using the dashboard code. To use app blocking or on-screen text checks, enable the SproutShield accessibility service in Android Settings. See the <a href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">device walkthrough</a>.</p>
+          </details>
+          <details>
+            <summary>What if a warning is wrong?</summary>
+            <p>A warning is a reason to pause, not proof that someone is scamming you. For example, verify an unexpected money request by calling a number you already trust. SproutShield can also miss risks, so no warning is not an all-clear.</p>
+            <p>If you are testing, enable interactive debug feedback to rate an alert as <strong>Correct alert</strong> or <strong>Actually safe</strong>. Ratings can include captured text. Keep exported feedback private.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="docs" id="docs">
+      <div class="container">
+        <p class="section-kicker">Guides &amp; architecture</p>
+        <h2>Documentation</h2>
+        <p class="section-lead">Step-by-step parent portal help, video walkthroughs, and technical guides for self-hosters.</p>
+        <div class="doc-grid">
+          <a class="doc-card" href="docs/">
+            <h3>Documentation hub</h3>
+            <p>Video tour of the parent portal, plus every technical guide.</p>
+          </a>
+          <a class="doc-card" href="faq/">
+            <h3>Parent portal FAQ</h3>
+            <p>Help articles for every feature: pairing, blocking, geofencing, alerts and more.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">
+            <h3>Setup guide</h3>
+            <p>Get the backend and dashboard running with Docker Compose.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/REAL_DEVICE_TEST.md">
+            <h3>Real-device test</h3>
+            <p>Step-by-step Android pairing and blocking walkthrough.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/ARCHITECTURE.md">
+            <h3>Architecture</h3>
+            <p>How the Android app, dashboard, backend, and optional LLM fit together.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/docs/LLM_INTEGRATION.md">
+            <h3>LLM integration</h3>
+            <p>Connect local Ollama or a LiteLLM proxy for risk analysis.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/CONTRIBUTING.md">
+            <h3>Contribute</h3>
+            <p>Join the project. We have guidance for human and AI contributors.</p>
+          </a>
+          <a class="doc-card" href="https://github.com/sproutshield/sproutshield/blob/main/SECURITY.md">
+            <h3>Security</h3>
+            <p>Report vulnerabilities and read our self-hosting security practices.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="mission">
+      <div class="container">
+        <p class="section-kicker">Our mission</p>
+        <h2>Why we built SproutShield</h2>
+        <blockquote>
+          &ldquo;Everyone deserves protection from online harm and scams — children, elderly parents, and anyone else — regardless of income.&rdquo;
+        </blockquote>
+        <p>
+          SproutShield started out as a way to help parents protect their children online (which is where the name comes from!). Along the way, we realised elderly relatives and adults face many of the exact same online threats — from phishing and impersonation to remote-access scams — so we expanded SproutShield to protect both kids and adults without turning anyone&rsquo;s device into a surveillance tool.
+        </p>
+        <p>
+          SproutShield will always keep its core safety features free to self-host and source-available. If you can help with hosting, security audits, or sponsorship, we&rsquo;d love to hear from you.
+        </p>
+        <a class="btn btn-secondary" href="https://github.com/sproutshield/sproutshield/issues">Open an issue</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="logo" href="./">
+            <svg aria-hidden="true" width="28" height="32" viewBox="0 0 32 36" fill="none"><path d="M16 2 29 7v10c0 8-6 13-13 17C9 30 3 25 3 17V7Z" fill="#124d40"/><path d="M16 26v-8m0 3C10 21 8 17 8 13c5 0 8 2 8 7Zm0-4c0-5 3-8 9-8-1 6-4 9-9 9Z" stroke="#bceaa4" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span>SproutShield</span>
+          </a>
+          <p>Free, source-available family safety, parental control, and scam protection for Android and Windows.</p>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="why/">Why SproutShield</a></li>
+            <li><a href="features/">Features</a></li>
+            <li><a href="#dashboard">Dashboard tour</a></li>
+            <li><a href="#download">Download apps</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul>
+            <li><a href="docs/">Documentation hub</a></li>
+            <li><a href="faq/">Parent portal FAQ</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/SETUP.md">Docker setup guide</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/docs/HOSTING_OPTIONS.md">Hosting options</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Project &amp; Trust</h3>
+          <ul>
+            <li><a href="https://github.com/sproutshield/sproutshield">GitHub repository</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/releases">Releases</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/PRIVACY.md">Privacy policy</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/SECURITY.md">Security</a></li>
+            <li><a href="https://github.com/sproutshield/sproutshield/blob/main/CODE_SIGNING.md">Code signing</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p><strong>SproutShield</strong> by <a href="https://github.com/jodendaal">jodendaal</a> and contributors. Licensed under the <a href="https://github.com/sproutshield/sproutshield/blob/main/LICENSE">Elastic License 2.0</a>.</p>
+        <p><a href="https://github.com/sproutshield/sproutshield/issues">Report an issue</a></p>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      document.querySelectorAll('[data-switcher]').forEach(function (root) {
+        var tabs = root.querySelectorAll('[role="tab"]');
+        tabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            var targetId = tab.getAttribute('aria-controls');
+            tabs.forEach(function (t) {
+              var active = t === tab;
+              t.setAttribute('aria-selected', active ? 'true' : 'false');
+              var panel = document.getElementById(t.getAttribute('aria-controls'));
+              if (panel) panel.hidden = !active;
+            });
+            var activePanel = document.getElementById(targetId);
+            if (activePanel) activePanel.hidden = false;
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
