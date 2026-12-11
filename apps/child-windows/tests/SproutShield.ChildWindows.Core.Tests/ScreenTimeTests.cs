@@ -266,5 +266,34 @@ public class ScreenTimeTests
             policy, "RobloxPlayerBeta", true, usage, utcNow.AddMinutes(20), localNow.AddMinutes(20));
         Assert.True(afterSchedExpiry.ShouldBlock);
         Assert.Equal("schedule:Bedtime", afterSchedExpiry.Reason);
+
+        // When only per-app limits are set (no overall DailyLimitMinutes), a device-wide bonus grant also extends the app limit
+        var appOnlyPolicy = new Policy
+        {
+            Version = 3,
+            ScreenTime = new ScreenTimeSettings
+            {
+                DailyLimitMinutes = null,
+                AppLimits = new List<AppDailyLimit> { new() { Target = "youtube", DailyMinutes = 5 } },
+                TimeGrants = new List<TimeGrant>
+                {
+                    new()
+                    {
+                        Id = "g-dev-only",
+                        Scope = "device",
+                        BonusMinutes = 15,
+                        GrantedAt = utcNow.AddMinutes(-1),
+                        ExpiresAt = utcNow.AddHours(12),
+                    },
+                },
+            },
+        };
+        var ytUsage = new DailyUsageSnapshot
+        {
+            Date = "2026-12-10",
+            TotalSeconds = 10 * 60,
+            AppSeconds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["youtube"] = 10 * 60 },
+        };
+        Assert.False(ScreenTimeEvaluator.EvaluateApp(appOnlyPolicy, "youtube", true, ytUsage, utcNow, localNow).ShouldBlock);
     }
 }

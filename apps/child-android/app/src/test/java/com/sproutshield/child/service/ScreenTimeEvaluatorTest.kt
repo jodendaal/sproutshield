@@ -234,5 +234,32 @@ class ScreenTimeEvaluatorTest {
         )
         assertTrue(blockedAfterScheduleExpiry.shouldBlock)
         assertEquals("schedule:Bedtime", blockedAfterScheduleExpiry.reasonCode)
+
+        // When only per-app limits exist (no overall device dailyLimitMinutes), a device bonus grant also extends the app limit
+        val appOnlyPolicy = Policy(
+            version = 3,
+            screenTime = ScreenTimeSettings(
+                dailyLimitMinutes = null,
+                appLimits = listOf(AppDailyLimit(target = "com.google.android.youtube", dailyMinutes = 5)),
+                timeGrants = listOf(
+                    TimeGrant(
+                        id = "g-dev-only",
+                        scope = "device",
+                        bonusMinutes = 15,
+                        grantedAtEpochMs = nowMs - 60_000L,
+                        expiresAtEpochMs = nowMs + 3_600_000L
+                    )
+                )
+            )
+        )
+        val ytAllowed = ScreenTimeEvaluator.evaluateApp(
+            policy = appOnlyPolicy,
+            packageName = "com.google.android.youtube",
+            selfPackageName = "com.sproutshield.child",
+            todayUsageSecondsByPackage = mapOf("com.google.android.youtube" to 10 * 60),
+            localNow = localNow,
+            nowEpochMs = nowMs
+        )
+        assertFalse(ytAllowed.shouldBlock)
     }
 }

@@ -1,5 +1,11 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Extensions.DependencyInjection;
+using SproutShield.ChildWindows.Core.Api;
+using SproutShield.ChildWindows.Core.Models;
+using SproutShield.ChildWindows.Core.Security;
+using Button = System.Windows.Controls.Button;
 using MediaColor = System.Windows.Media.Color;
 
 namespace SproutShield.ChildWindows.Tray;
@@ -20,6 +26,11 @@ public partial class AppBlockedWindow : Window
     private static readonly SolidColorBrush TimeBadgeBg = new(MediaColor.FromRgb(0xFE, 0xF3, 0xC7));
     private static readonly SolidColorBrush TimeBadgeBorder = new(MediaColor.FromRgb(0xFD, 0xE6, 0x8A));
     private static readonly SolidColorBrush TimeBadgeFg = new(MediaColor.FromRgb(0x92, 0x40, 0x0E));
+    private static readonly SolidColorBrush DefaultGuidanceFg = new(MediaColor.FromRgb(0x47, 0x55, 0x69));
+    private static readonly SolidColorBrush ActiveGuidanceFg = new(MediaColor.FromRgb(0x0F, 0x76, 0x6E));
+
+    private string _currentAppName = string.Empty;
+    private string? _currentReason;
 
     public readonly record struct NoticeCopy(
         string HeaderTitle,
@@ -127,6 +138,9 @@ public partial class AppBlockedWindow : Window
 
     private void UpdateContent(string appName, string? reason)
     {
+        _currentAppName = appName;
+        _currentReason = reason;
+
         var copy = BuildCopy(appName, reason);
         Title = copy.HeaderTitle.Replace(" · ", " — ");
         HeaderTitleText.Text = copy.HeaderTitle;
@@ -139,12 +153,193 @@ public partial class AppBlockedWindow : Window
             ReasonBadge.Background = TimeBadgeBg;
             ReasonBadge.BorderBrush = TimeBadgeBorder;
             ReasonBadgeText.Foreground = TimeBadgeFg;
+            RequestMoreTimeButton.Visibility = Visibility.Visible;
+            CheckApprovalButton.Visibility = Visibility.Collapsed;
+            GuidanceText.Text = "Need a bit more time? Send a quick request to a parent right from here.";
+            GuidanceText.Foreground = DefaultGuidanceFg;
         }
         else
         {
             ReasonBadge.Background = PolicyBadgeBg;
             ReasonBadge.BorderBrush = PolicyBadgeBorder;
             ReasonBadgeText.Foreground = PolicyBadgeFg;
+            RequestMoreTimeButton.Visibility = Visibility.Collapsed;
+            CheckApprovalButton.Visibility = Visibility.Collapsed;
+            GuidanceText.Text = "If you think this is a mistake or need more time, ask a parent or guardian to update your family policy.";
+            GuidanceText.Foreground = DefaultGuidanceFg;
+        }
+    }
+
+    private (string Scope, string? Target) ResolveScopeAndTarget()
+    {
+        if (!string.IsNullOrWhiteSpace(_currentReason))
+        {
+            if (_currentReason.StartsWith("daily_app_limit:", StringComparison.OrdinalIgnoreCase))
+            {
+                var target = _currentReason["daily_app_limit:".Length..].Trim();
+                return ("app", string.IsNullOrWhiteSpace(target) ? _currentAppName : target);
+            }
+            if (_currentReason.StartsWith("schedule:", StringComparison.OrdinalIgnoreCase))
+            {
+                var sched = _currentReason["schedule:".Length..].Trim();
+                return ("schedule", string.IsNullOrWhiteSpace(sched) ? null : sched);
+            }
+        }
+        return ("device", null);
+    }
+
+    private async void RequestMoreTimeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var services = App.Services;
+        var credStore = services?.GetService<ICredentialStore>();
+        var apiClient = services?.GetService<ISproutShieldApiClient>();
+        if (credStore is null || apiClient is null)
+            return;
+
+        var credentials = await credStore.LoadAsync();
+        if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
+            return;
+
+        apiClient.SetAccessToken(credentials.AccessToken);
+
+        try
+        {
+            var policy = await apiClient.GetPolicyAsync(credentials.DeviceId);
+            if (policy?.ScreenTime is not null && !policy.ScreenTime.AllowTimeRequests)
+            {
+                RequestMoreTimeButton.Visibility = Visibility.Collapsed;
+                GuidanceText.Text = "Time requests are turned off by your family policy.";
+                GuidanceText.Foreground = DefaultGuidanceFg;
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through and let server validate on submit.
+        }
+
+        var dialog = new Window
+        {
+            Title = $"More time for {_currentAppName}",
+            Width = 360,
+            Height = 250,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Topmost = true,
+            ResizeMode = ResizeMode.NoResize,
+            Background = System.Windows.Media.Brushes.White,
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
+        };
+
+        var minsCombo = new System.Windows.Controls.ComboBox { Margin = new Thickness(0, 6, 0, 12), SelectedIndex = 0 };
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+15 minutes", Tag = 15 });
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+30 minutes", Tag = 30 });
+        minsCombo.Items.Add(new ComboBoxItem { Content = "+1 hour", Tag = 60 });
+
+        var reasonBox = new System.Windows.Controls.TextBox { Margin = new Thickness(0, 6, 0, 14), MaxLength = 120, Padding = new Thickness(6, 5, 6, 5) };
+
+        var sendBtn = new Button
+        {
+            Content = "Send Request",
+            Padding = new Thickness(14, 6, 14, 6),
+            Background = new SolidColorBrush(MediaColor.FromRgb(0x0F, 0x76, 0x6E)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(0),
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        var cancelBtn = new Button { Content = "Cancel", Padding = new Thickness(12, 6, 12, 6) };
+
+        var submitted = false;
+        sendBtn.Click += (_, _) => { submitted = true; dialog.Close(); };
+        cancelBtn.Click += (_, _) => dialog.Close();
+
+        var btnRow = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        btnRow.Children.Add(cancelBtn);
+        btnRow.Children.Add(sendBtn);
+
+        var stack = new StackPanel { Margin = new Thickness(18) };
+        stack.Children.Add(new TextBlock { Text = $"Ask a parent for extra time for {_currentAppName}:", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(minsCombo);
+        stack.Children.Add(new TextBlock { Text = "Reason (optional):", FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(reasonBox);
+        stack.Children.Add(btnRow);
+        dialog.Content = stack;
+        dialog.ShowDialog();
+
+        if (!submitted) return;
+
+        RequestMoreTimeButton.IsEnabled = false;
+        try
+        {
+            var (scope, target) = ResolveScopeAndTarget();
+            var requestedMinutes = (minsCombo.SelectedItem as ComboBoxItem)?.Tag is int m ? m : 15;
+            var created = await apiClient.PostTimeRequestAsync(credentials.DeviceId, new TimeRequestCreate
+            {
+                Scope = scope,
+                Target = target,
+                RequestedMinutes = requestedMinutes,
+                Reason = string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
+            });
+
+            if (created is not null)
+            {
+                GuidanceText.Text = $"Asked parent for +{created.RequestedMinutes}m for {_currentAppName} (pending). Click Check Status after they approve.";
+                GuidanceText.Foreground = ActiveGuidanceFg;
+                CheckApprovalButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                GuidanceText.Text = "Could not send request right now. Time requests may be disabled or the server is unreachable.";
+                GuidanceText.Foreground = DefaultGuidanceFg;
+            }
+        }
+        finally
+        {
+            RequestMoreTimeButton.IsEnabled = true;
+        }
+    }
+
+    private async void CheckApprovalButton_Click(object sender, RoutedEventArgs e)
+    {
+        var services = App.Services;
+        var credStore = services?.GetService<ICredentialStore>();
+        var apiClient = services?.GetService<ISproutShieldApiClient>();
+        if (credStore is null || apiClient is null)
+            return;
+
+        CheckApprovalButton.IsEnabled = false;
+        try
+        {
+            await App.SyncPolicyNowAsync();
+            var credentials = await credStore.LoadAsync();
+            if (credentials is null || string.IsNullOrWhiteSpace(credentials.DeviceId))
+                return;
+
+            apiClient.SetAccessToken(credentials.AccessToken);
+            var recent = await apiClient.GetRecentTimeRequestsAsync(credentials.DeviceId);
+            var latest = recent.FirstOrDefault();
+            if (string.Equals(latest?.Status, "approved", StringComparison.OrdinalIgnoreCase))
+            {
+                var mins = latest!.GrantedMinutes ?? latest.RequestedMinutes;
+                GuidanceText.Text = $"Approved! +{mins}m added — you can reopen {_currentAppName} now.";
+                GuidanceText.Foreground = ActiveGuidanceFg;
+            }
+            else if (string.Equals(latest?.Status, "denied", StringComparison.OrdinalIgnoreCase))
+            {
+                GuidanceText.Text = !string.IsNullOrWhiteSpace(latest!.ParentNote)
+                    ? $"Not this time: {latest.ParentNote}"
+                    : "Parent declined this request.";
+                GuidanceText.Foreground = DefaultGuidanceFg;
+            }
+            else if (string.Equals(latest?.Status, "pending", StringComparison.OrdinalIgnoreCase))
+            {
+                GuidanceText.Text = $"Still waiting for parent (+{latest!.RequestedMinutes}m).";
+                GuidanceText.Foreground = ActiveGuidanceFg;
+            }
+        }
+        finally
+        {
+            CheckApprovalButton.IsEnabled = true;
         }
     }
 

@@ -69,7 +69,8 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="12,10">
-                    <TextBlock Text="If you think this is a mistake or need more time, ask a parent or guardian to update your family policy."
+                    <TextBlock x:Name="GuidanceText"
+                               Text="If you think this is a mistake or need more time, ask a parent or guardian to update your family policy."
                                FontSize="12.5"
                                Foreground="#475569"
                                TextWrapping="Wrap"
@@ -77,7 +78,7 @@
                 </Border>
             </StackPanel>
 
-            <!-- Footer & Dismiss -->
+            <!-- Footer & Actions -->
             <Border Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
                 <DockPanel LastChildFill="False">
                     <TextBlock Text="Enforced by SproutShield"
@@ -85,12 +86,32 @@
                                DockPanel.Dock="Left"/>
                     <Button Content="Got it"
                             DockPanel.Dock="Right"
-                            Padding="20,7"
+                            Padding="18,7"
+                            Background="#FFFFFF" Foreground="#0F172A"
+                            BorderBrush="#CBD5E1" BorderThickness="1"
+                            FontWeight="SemiBold" Cursor="Hand"
+                            IsCancel="True"
+                            Click="DismissButton_Click"/>
+                    <Button x:Name="CheckApprovalButton"
+                            Content="Check Status"
+                            Visibility="Collapsed"
+                            DockPanel.Dock="Right"
+                            Margin="0,0,8,0"
+                            Padding="14,7"
+                            Background="#FFFFFF" Foreground="#0F766E"
+                            BorderBrush="#0F766E" BorderThickness="1"
+                            FontWeight="SemiBold" Cursor="Hand"
+                            Click="CheckApprovalButton_Click"/>
+                    <Button x:Name="RequestMoreTimeButton"
+                            Content="Request More Time"
+                            Visibility="Collapsed"
+                            DockPanel.Dock="Right"
+                            Margin="0,0,8,0"
+                            Padding="16,7"
                             Background="#0F766E" Foreground="White"
                             BorderBrush="#0F766E" BorderThickness="1"
                             FontWeight="SemiBold" Cursor="Hand"
-                            IsDefault="True" IsCancel="True"
-                            Click="DismissButton_Click"/>
+                            Click="RequestMoreTimeButton_Click"/>
                 </DockPanel>
             </Border>
         </StackPanel>

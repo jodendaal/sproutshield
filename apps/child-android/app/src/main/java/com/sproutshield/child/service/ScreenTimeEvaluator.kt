@@ -122,7 +122,13 @@ object ScreenTimeEvaluator {
             }
         }
 
-        // 3. Per-app daily time limits (including today's bonus grants).
+        val dailyCap = st.dailyLimitMinutes
+        val deviceBonusMinutes = activeGrants
+            .filter { g -> g.scope.equals("device", ignoreCase = true) && isSameLocalDay(g, localNow) }
+            .sumOf { it.bonusMinutes }
+
+        // 3. Per-app daily time limits (including today's app bonus grants; also honor device-wide
+        // bonus grants when no overall daily device cap is configured).
         for (limit in st.appLimits) {
             if (limit.dailyMinutes <= 0 || !AppTargetMatcher.matches(limit.target, packageName)) continue
             val usedSec = todayUsageSecondsByPackage.entries
@@ -138,7 +144,8 @@ object ScreenTimeEvaluator {
                             ))
                 }
                 .sumOf { it.bonusMinutes }
-            val effectiveMinutes = limit.dailyMinutes + appBonusMinutes
+            val fallbackDeviceBonus = if (dailyCap == null || dailyCap <= 0) deviceBonusMinutes else 0
+            val effectiveMinutes = limit.dailyMinutes + appBonusMinutes + fallbackDeviceBonus
             if (usedSec >= effectiveMinutes * 60) {
                 return AppBlockDecision(
                     shouldBlock = true,
@@ -148,14 +155,13 @@ object ScreenTimeEvaluator {
             }
         }
 
-        // 4. Total daily device screen-time limit (including today's bonus grants).
-        val dailyCap = st.dailyLimitMinutes
+        // 4. Total daily device screen-time limit (including today's device & app bonus grants).
         if (dailyCap != null && dailyCap > 0) {
             val totalTodaySec = todayUsageSecondsByPackage.values.sum()
-            val deviceBonusMinutes = activeGrants
-                .filter { g -> g.scope.equals("device", ignoreCase = true) && isSameLocalDay(g, localNow) }
+            val totalAppBonusMinutes = activeGrants
+                .filter { g -> g.scope.equals("app", ignoreCase = true) && isSameLocalDay(g, localNow) }
                 .sumOf { it.bonusMinutes }
-            val effectiveCap = dailyCap + deviceBonusMinutes
+            val effectiveCap = dailyCap + deviceBonusMinutes + totalAppBonusMinutes
             if (totalTodaySec >= effectiveCap * 60) {
                 return AppBlockDecision(
                     shouldBlock = true,

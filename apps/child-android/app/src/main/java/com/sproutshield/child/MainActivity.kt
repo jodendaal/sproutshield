@@ -16,10 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.sproutshield.child.data.local.SecureStorage
+import com.sproutshield.child.data.repository.ChildRepository
+import kotlinx.coroutines.launch
 import com.sproutshield.child.service.InteractiveFeedback
 import com.sproutshield.child.service.PolicyCache
 import com.sproutshield.child.service.SproutAccessibilityService
@@ -226,11 +230,89 @@ private fun SproutShieldApp(
 
     if (showHome) {
         if (blockedPackage != null) {
+            val context = LocalContext.current
+            val coroutineScope = rememberCoroutineScope()
+            val repository = remember(context) { ChildRepository.getInstance(context) }
+            val allowTimeRequests = PolicyCache.current().screenTime.allowTimeRequests
+            var isRequestingTime by remember(blockedPackage, blockedReasonCode) { mutableStateOf(false) }
+            var timeRequestStatus by remember(blockedPackage, blockedReasonCode) { mutableStateOf<String?>(null) }
+
+            val requestScopeAndTarget: Pair<String, String?> = when {
+                blockedReasonCode?.startsWith("daily_app_limit:", ignoreCase = true) == true -> {
+                    val target = blockedReasonCode.removePrefix("daily_app_limit:").trim()
+                        .ifEmpty { blockedPackage }
+                    "app" to target
+                }
+                blockedReasonCode?.startsWith("schedule:", ignoreCase = true) == true -> {
+                    val sched = blockedReasonCode.removePrefix("schedule:").trim().ifEmpty { null }
+                    "schedule" to sched
+                }
+                else -> "device" to null
+            }
+
             AppBlockedScreen(
                 appName = blockedAppLabel ?: blockedPackage,
                 reasonCode = blockedReasonCode,
                 reasonMessage = blockedReason,
                 isWeb = false,
+                allowTimeRequests = allowTimeRequests,
+                isRequestingTime = isRequestingTime,
+                timeRequestStatus = timeRequestStatus,
+                onRequestMoreTime = { minutes, reason ->
+                    isRequestingTime = true
+                    timeRequestStatus = null
+                    coroutineScope.launch {
+                        val (reqScope, reqTarget) = requestScopeAndTarget
+                        repository.requestMoreTime(
+                            requestedMinutes = minutes,
+                            scope = reqScope,
+                            target = reqTarget,
+                            reason = reason
+                        ).onSuccess { req ->
+                            val label = blockedAppLabel ?: blockedPackage
+                            timeRequestStatus = "Asked parent for +${req.requestedMinutes}m for $label (pending)"
+                        }.onFailure { err ->
+                            timeRequestStatus = "Request failed: ${err.localizedMessage ?: "Try again"}"
+                        }
+                        isRequestingTime = false
+                    }
+                },
+                onCheckApproval = {
+                    isRequestingTime = true
+                    coroutineScope.launch {
+                        repository.syncPolicy().onSuccess { resp ->
+                            PolicyCache.persistAndUpdate(context, resp)
+                            SproutVpnService.startIfEnabledAndPrepared(context)
+                        }
+                        repository.getRecentTimeRequests().onSuccess { list ->
+                            val latest = list.firstOrNull()
+                            when (latest?.status) {
+                                "approved" -> {
+                                    timeRequestStatus = "Approved! +${latest.grantedMinutes ?: latest.requestedMinutes}m added."
+                                    onDismissBlock()
+                                    val relaunch = context.packageManager.getLaunchIntentForPackage(blockedPackage)
+                                    if (relaunch != null) {
+                                        relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        runCatching { context.startActivity(relaunch) }
+                                    }
+                                }
+                                "denied" -> {
+                                    timeRequestStatus = latest.parentNote?.let { "Not this time: $it" }
+                                        ?: "Parent declined this request."
+                                }
+                                "pending" -> {
+                                    timeRequestStatus = "Still waiting for parent (+${latest.requestedMinutes}m)."
+                                }
+                                else -> {
+                                    timeRequestStatus = "No update yet — try again in a moment."
+                                }
+                            }
+                        }.onFailure { err ->
+                            timeRequestStatus = "Could not check status: ${err.localizedMessage ?: "Try again"}"
+                        }
+                        isRequestingTime = false
+                    }
+                },
                 onGoHome = onGoHomeFromBlock,
                 onOpenDashboard = onDismissBlock
             )

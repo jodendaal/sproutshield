@@ -242,6 +242,7 @@ export default function ScreenTimeEditor({
   const [domainDrafts, setDomainDrafts] = useState<Record<string, string>>({});
   const [limitTarget, setLimitTarget] = useState("");
   const [limitMinutes, setLimitMinutes] = useState("45");
+  const [bonusTarget, setBonusTarget] = useState<string>("__device__");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
     const initial = new Set<string>();
     if (screenTime.schedules.length === 1) {
@@ -484,10 +485,10 @@ export default function ScreenTimeEditor({
             </p>
             <label
               style={{
-                display: "inline-flex",
+                display: "flex",
                 alignItems: "center",
-                gap: "0.5rem",
-                marginTop: "0.7rem",
+                gap: "0.55rem",
+                marginTop: "0.75rem",
                 fontSize: "0.88rem",
                 fontWeight: 500,
                 cursor: "pointer",
@@ -495,6 +496,7 @@ export default function ScreenTimeEditor({
             >
               <input
                 type="checkbox"
+                style={{ width: 16, height: 16, margin: 0, flexShrink: 0 }}
                 checked={screenTime.allow_time_requests !== false}
                 onChange={(e) =>
                   onChange({
@@ -503,24 +505,47 @@ export default function ScreenTimeEditor({
                   })
                 }
               />
-              Allow child to request more time (on by default; uncheck for strict limits)
+              <span>Allow child to request more time <span style={{ color: "var(--muted)", fontWeight: 400 }}>(on by default; uncheck for strict limits)</span></span>
             </label>
           </div>
 
           {onGrantBonusTime && (
-            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", alignItems: "center" }}>
-              {[15, 30, 60].map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  className="secondary"
-                  disabled={grantingBonusTime}
-                  onClick={() => onGrantBonusTime(mins, "device", null)}
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", alignItems: "flex-end" }}>
+              {screenTime.app_limits.length > 0 && (
+                <select
+                  aria-label="Bonus time target"
+                  value={bonusTarget}
+                  onChange={(e) => setBonusTarget(e.target.value)}
+                  style={{ width: "auto", minWidth: 180, padding: "0.35rem 0.6rem", fontSize: "0.84rem" }}
                 >
-                  <Plus size={14} />
-                  {mins === 60 ? "1h" : `${mins}m`} today
-                </button>
-              ))}
+                  <option value="__device__">Whole device</option>
+                  {screenTime.app_limits.map((l) => (
+                    <option key={l.target} value={l.target}>
+                      App: {formatFriendlyAppTarget(l.target).label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", alignItems: "center" }}>
+                {[15, 30, 60].map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    className="secondary"
+                    disabled={grantingBonusTime}
+                    onClick={() =>
+                      onGrantBonusTime(
+                        mins,
+                        bonusTarget === "__device__" ? "device" : "app",
+                        bonusTarget === "__device__" ? null : bonusTarget
+                      )
+                    }
+                  >
+                    <Plus size={14} />
+                    {mins === 60 ? "1h" : `${mins}m`} today
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -549,7 +574,7 @@ export default function ScreenTimeEditor({
                   <strong>+{grant.bonus_minutes}m</strong>{" "}
                   <span>
                     {grant.scope === "app" && grant.target
-                      ? `for ${grant.target}`
+                      ? `for ${formatFriendlyAppTarget(grant.target).label}`
                       : grant.scope === "schedule"
                         ? grant.target
                           ? `bypass for "${grant.target}"`
