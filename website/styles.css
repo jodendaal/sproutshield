@@ -836,31 +836,89 @@ section h2 {
 
 .compare-wrap.is-wide {
   max-width: 1120px;
+  overflow: visible;
 }
 
 .compare-table.is-matrix {
-  font-size: 0.88rem;
-  min-width: 780px;
+  font-size: 0.85rem;
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .compare-table.is-matrix th,
 .compare-table.is-matrix td {
-  padding: 12px 14px;
+  padding: 11px 10px;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.compare-table.is-matrix th:first-child,
+.compare-table.is-matrix td:first-child {
+  width: 24%;
+  padding-left: 16px;
 }
 
 .compare-table.is-matrix th:not(:first-child),
 .compare-table.is-matrix td:not(:first-child) {
   text-align: center;
+  width: 10.85%;
+}
+
+.compare-table.is-matrix thead th {
+  position: sticky;
+  top: 69px;
+  z-index: 10;
+  border-bottom: 2px solid var(--border);
+  box-shadow: 0 2px 6px rgba(16, 59, 50, 0.06);
+  vertical-align: middle;
+}
+
+.compare-table.is-matrix thead th:first-child {
+  border-top-left-radius: var(--radius-lg);
+}
+
+.compare-table.is-matrix thead th:last-child {
+  border-top-right-radius: var(--radius-lg);
+}
+
+.compare-table.is-matrix thead th.col-sprout {
+  background: #e7f5e2;
+  color: var(--accent);
+}
+
+.compare-table.is-matrix tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius-lg);
+}
+
+.compare-table.is-matrix tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--radius-lg);
 }
 
 .compare-section-row td {
   background: var(--bg-soft);
   font-weight: 700;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
-  padding: 10px 14px;
+  padding: 10px 16px;
+  text-align: left;
+}
+
+@media (max-width: 860px) {
+  .compare-wrap.is-wide {
+    overflow-x: auto;
+  }
+  .compare-table.is-matrix {
+    table-layout: auto;
+    min-width: 720px;
+  }
+  .compare-table.is-matrix thead th {
+    position: static;
+    box-shadow: none;
+  }
 }
 
 .compare-disclaimer {
@@ -1136,26 +1194,26 @@ section h2 {
   .footer-grid {
     grid-template-columns: 1fr;
   }
-  .compare-table thead { display: none; }
-  .compare-table, .compare-table tbody, .compare-table tr, .compare-table td {
+  .compare-table:not(.is-matrix) thead { display: none; }
+  .compare-table:not(.is-matrix), .compare-table:not(.is-matrix) tbody, .compare-table:not(.is-matrix) tr, .compare-table:not(.is-matrix) td {
     display: block;
     width: 100%;
   }
-  .compare-table tr {
+  .compare-table:not(.is-matrix) tr {
     border-bottom: 1px solid var(--border);
     padding: 10px 0;
   }
-  .compare-table tr:last-child { border-bottom: 0; }
-  .compare-table td {
+  .compare-table:not(.is-matrix) tr:last-child { border-bottom: 0; }
+  .compare-table:not(.is-matrix) td {
     border-bottom: 0;
     padding: 6px 16px;
   }
-  .compare-table td:nth-child(2)::before {
+  .compare-table:not(.is-matrix) td:nth-child(2)::before {
     content: "Typical cloud app: ";
     font-weight: 700;
     color: var(--muted);
   }
-  .compare-table td:nth-child(3)::before {
+  .compare-table:not(.is-matrix) td:nth-child(3)::before {
     content: "SproutShield: ";
     font-weight: 700;
     color: var(--accent);
