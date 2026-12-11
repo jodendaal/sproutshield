@@ -61,7 +61,7 @@ class AppBlockedScreenTest {
         )
         assertEquals("Daily Limit Reached", copy.badgeLabel)
         assertEquals(StatusTone.Warning, copy.tone)
-        assertEquals("Minecraft was closed", copy.headline)
+        assertEquals("Daily screen-time limit reached", copy.headline)
         assertTrue(copy.message.contains("daily screen-time limit"))
     }
 

@@ -114,7 +114,7 @@ internal fun buildBlockScreenCopy(
                 badgeLabel = "Daily Limit Reached",
                 tone = StatusTone.Warning,
                 iconRes = R.drawable.ic_clock,
-                headline = "$cleanTarget was closed",
+                headline = "Daily screen-time limit reached",
                 message = reasonMessage ?: "You've reached today's daily screen-time limit on this device."
             )
         }
@@ -159,6 +159,19 @@ fun AppBlockedScreen(
             reasonCode.equals("daily_device_limit", ignoreCase = true) ||
             reasonCode.startsWith("schedule:", ignoreCase = true)
         )
+    val requestButtonLabel = when {
+        reasonCode?.startsWith("daily_app_limit:", ignoreCase = true) == true -> "Request More Time for $appName"
+        reasonCode?.startsWith("schedule:", ignoreCase = true) == true -> "Request More Time"
+        else -> "Request More Screen Time"
+    }
+    val requestDialogTitle = when {
+        reasonCode?.startsWith("daily_app_limit:", ignoreCase = true) == true -> "More time for $appName"
+        reasonCode?.startsWith("schedule:", ignoreCase = true) == true -> {
+            val sched = reasonCode.removePrefix("schedule:").trim()
+            if (sched.isNotEmpty()) "Extend \"$sched\"" else "Request More Time"
+        }
+        else -> "Request More Screen Time"
+    }
     val canRequestMoreTime = allowTimeRequests && isTimeLimitBlock && onRequestMoreTime != null
     var showRequestDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -278,7 +291,7 @@ fun AppBlockedScreen(
                         )
                     ) {
                         Text(
-                            text = if (isRequestingTime) "Sending…" else "Request More Time for $appName",
+                            text = if (isRequestingTime) "Sending…" else requestButtonLabel,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -369,7 +382,7 @@ fun AppBlockedScreen(
                 shape = RoundedCornerShape(18.dp),
                 title = {
                     Text(
-                        text = "More time for $appName",
+                        text = requestDialogTitle,
                         style = MaterialTheme.typography.titleMedium
                     )
                 },
