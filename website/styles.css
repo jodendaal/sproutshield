@@ -834,6 +834,43 @@ section h2 {
   box-shadow: var(--shadow-sm);
 }
 
+.compare-wrap.is-wide {
+  max-width: 1120px;
+}
+
+.compare-table.is-matrix {
+  font-size: 0.88rem;
+  min-width: 780px;
+}
+
+.compare-table.is-matrix th,
+.compare-table.is-matrix td {
+  padding: 12px 14px;
+}
+
+.compare-table.is-matrix th:not(:first-child),
+.compare-table.is-matrix td:not(:first-child) {
+  text-align: center;
+}
+
+.compare-section-row td {
+  background: var(--bg-soft);
+  font-weight: 700;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 10px 14px;
+}
+
+.compare-disclaimer {
+  max-width: 920px;
+  margin: 24px auto 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
 .compare-table {
   width: 100%;
   border-collapse: collapse;
