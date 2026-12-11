@@ -12,10 +12,13 @@ import {
   Plus,
   Bell,
   MapPin,
+  X,
 } from "lucide-react";
-import { api, Alert, Family, PolicyProfile } from "@/lib/api";
+import { api, Alert, Family, PolicyProfile, TimeGrant, TimeRequest } from "@/lib/api";
 import SetupWizardModal from "@/components/SetupWizardModal";
+import TimeRequestsBanner from "@/components/TimeRequestsBanner";
 import { formatCategory, formatDuration, formatRelative, formatPlatform, isDeviceOnline } from "@/lib/format";
+import { formatFriendlyAppTarget } from "@/lib/webFilteringPresets";
 
 interface DashboardStats {
   screenTimeToday: number;
@@ -44,6 +47,8 @@ export default function DashboardPage() {
   const [family, setFamily] = useState<Family | null>(null);
   const [profiles, setProfiles] = useState<PolicyProfile[]>([]);
   const [recentAlerts, setRecentAlerts] = useState<Alert[]>([]);
+  const [timeRequests, setTimeRequests] = useState<TimeRequest[]>([]);
+  const [revokingGrantId, setRevokingGrantId] = useState<string | null>(null);
   const [stats, setStats] = useState<DashboardStats>({
     screenTimeToday: 0,
     totalAlerts: 0,
@@ -59,7 +64,7 @@ export default function DashboardPage() {
   );
 
   async function refreshDashboard(fId: string) {
-    const [data, loadedProfiles, usage, allAlerts, highAlerts] = await Promise.all([
+    const [data, loadedProfiles, usage, allAlerts, highAlerts, pendingRequests] = await Promise.all([
       api.getFamily(fId) as Promise<Family>,
       api.listFamilyProfiles(fId).catch(() => [] as PolicyProfile[]),
       api.getUsageSummary(fId, {
@@ -68,15 +73,29 @@ export default function DashboardPage() {
       }),
       api.listAlerts(fId, { limit: 3, unacknowledged_only: true, bucket: "safety", sort_by: "created_at", sort_order: "desc" }),
       api.listAlerts(fId, { severity: "high", unacknowledged_only: true, bucket: "safety", limit: 1 }),
+      api.getFamilyTimeRequests(fId, "pending").catch(() => [] as TimeRequest[]),
     ]);
     setFamily(data);
     setProfiles(loadedProfiles);
     setRecentAlerts(allAlerts.items || []);
+    setTimeRequests(pendingRequests);
     setStats({
       screenTimeToday: usage.total_seconds,
       totalAlerts: allAlerts.total,
       highSeverityAlerts: highAlerts.total,
     });
+  }
+
+  async function handleRevokeGrant(deviceId: string, grantId: string) {
+    setRevokingGrantId(grantId);
+    try {
+      await api.revokeBonusTime(deviceId, grantId);
+      if (family?.id) await refreshDashboard(family.id);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not revoke bonus time");
+    } finally {
+      setRevokingGrantId(null);
+    }
   }
 
   useEffect(() => {
@@ -125,6 +144,16 @@ export default function DashboardPage() {
     () => (family ? family.devices.filter((d) => isDeviceOnline(d.last_check_in)).length : 0),
     [family]
   );
+
+  const activeExtensions = useMemo(() => {
+    const items: { deviceId: string; deviceName: string; grant: TimeGrant }[] = [];
+    for (const d of family?.devices || []) {
+      for (const grant of d.active_time_grants || []) {
+        items.push({ deviceId: d.id, deviceName: d.name, grant });
+      }
+    }
+    return items;
+  }, [family]);
 
   const deviceNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -214,6 +243,93 @@ export default function DashboardPage() {
               {calm ? "View alerts" : "Review alerts"}
             </Link>
           </div>
+
+          <TimeRequestsBanner
+            requests={timeRequests}
+            onResolved={() => {
+              if (family?.id) refreshDashboard(family.id);
+            }}
+          />
+
+          {activeExtensions.length > 0 && (
+            <div className="card" style={{ marginBottom: "1.5rem" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <Clock size={18} style={{ color: "var(--primary)" }} />
+                  <h2 style={{ margin: 0, fontSize: "1rem" }}>Active Temporary Extensions</h2>
+                  <span className="badge badge-green">{activeExtensions.length}</span>
+                </div>
+                <span style={{ fontSize: "0.82rem", color: "var(--muted)" }}>
+                  Automatically reset when they expire
+                </span>
+              </div>
+              <div style={{ display: "grid", gap: "0.5rem" }}>
+                {activeExtensions.map(({ deviceId: dId, deviceName: dName, grant }) => {
+                  const targetLabel =
+                    grant.scope === "app" && grant.target
+                      ? formatFriendlyAppTarget(grant.target).label
+                      : grant.scope === "schedule"
+                        ? grant.target
+                          ? `"${grant.target}" schedule`
+                          : "schedule bypass"
+                        : "daily screen time";
+                  const expiresDate = new Date(grant.expires_at);
+                  const expiresLabel =
+                    grant.scope === "schedule" && !Number.isNaN(expiresDate.getTime())
+                      ? `until ${expiresDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                      : "today";
+                  return (
+                    <div
+                      key={`${dId}-${grant.id}`}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: "0.6rem",
+                        padding: "0.6rem 0.8rem",
+                        borderRadius: "0.5rem",
+                        background: "var(--bg)",
+                        border: "1px solid var(--border)",
+                        fontSize: "0.88rem",
+                      }}
+                    >
+                      <div>
+                        <strong>{dName}</strong>
+                        {" · "}
+                        <span style={{ color: "var(--primary)", fontWeight: 600 }}>+{grant.bonus_minutes}m</span>
+                        {" for "}
+                        <span>{targetLabel}</span>
+                        <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}> ({expiresLabel})</span>
+                        {grant.note && (
+                          <span style={{ color: "var(--muted)", fontSize: "0.82rem" }}> — {grant.note}</span>
+                        )}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                        <Link
+                          href={`/dashboard/devices/${dId}/policy?tab=screen_time`}
+                          className="button secondary"
+                          style={{ padding: "0.25rem 0.6rem", fontSize: "0.8rem" }}
+                        >
+                          Screen time
+                        </Link>
+                        <button
+                          type="button"
+                          className="ghost-danger"
+                          style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}
+                          disabled={revokingGrantId === grant.id}
+                          onClick={() => handleRevokeGrant(dId, grant.id)}
+                        >
+                          <X size={13} />
+                          {revokingGrantId === grant.id ? "Revoking…" : "Revoke"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div
             className="grid"

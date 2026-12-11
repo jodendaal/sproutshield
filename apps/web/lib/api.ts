@@ -783,6 +783,7 @@ export interface Family {
     protection_status?: ProtectionStatus | null;
     internet_paused?: boolean;
     pause_until?: string | null;
+    active_time_grants?: TimeGrant[];
     last_location?: {
       latitude: number;
       longitude: number;

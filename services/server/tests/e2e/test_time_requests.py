@@ -160,9 +160,19 @@ def test_proactive_bonus_time_grant_and_revoke(client):
     assert len(policy["screen_time"]["time_grants"]) == 1
     assert policy["screen_time"]["time_grants"][0]["id"] == grant_id
 
+    # Family overview also exposes active_time_grants for dashboard visibility
+    fam = client.get(f"/api/v1/families/{family_id}", headers=headers).json()
+    dev = next(d for d in fam["devices"] if d["id"] == device_id)
+    assert len(dev["active_time_grants"]) == 1
+    assert dev["active_time_grants"][0]["id"] == grant_id
+
     revoke_res = client.delete(f"/api/v1/devices/{device_id}/bonus-time/{grant_id}", headers=headers)
     assert revoke_res.status_code == 200
     assert revoke_res.json()["revoked"] is True
+
+    fam_after = client.get(f"/api/v1/families/{family_id}", headers=headers).json()
+    dev_after = next(d for d in fam_after["devices"] if d["id"] == device_id)
+    assert dev_after["active_time_grants"] == []
 
     policy2 = client.get(
         f"/api/v1/devices/{device_id}/policy",

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Settings, BarChart3, Trash2, Plus, MapPin, RefreshCw, MoreHorizontal, PauseCircle, PlayCircle, QrCode } from "lucide-react";
-import { api, Family, PolicyProfile, ProtectionStatus, TimeRequest, UpdateManifest } from "@/lib/api";
+import { api, Family, PolicyProfile, ProtectionStatus, TimeGrant, TimeRequest, UpdateManifest } from "@/lib/api";
 import TimeRequestsBanner from "@/components/TimeRequestsBanner";
 import PairingInstructionsCard from "@/components/PairingInstructionsCard";
 import SetupWizardModal from "@/components/SetupWizardModal";
@@ -16,7 +16,8 @@ function renderDeviceStatus(
   ps?: ProtectionStatus | null,
   policyProfileName?: string | null,
   internetPaused?: boolean,
-  pauseUntil?: string | null
+  pauseUntil?: string | null,
+  activeTimeGrants?: TimeGrant[]
 ) {
   let badgeClass = "badge-amber";
   let label = "Waiting to pair";
@@ -78,11 +79,25 @@ function renderDeviceStatus(
     metaParts.push("Msg scan on");
   }
 
+  const totalBonusMins = (activeTimeGrants || []).reduce((sum, g) => sum + (g.bonus_minutes || 0), 0);
+
   return (
     <div>
-      <span className={`badge ${badgeClass}`} style={{ whiteSpace: "nowrap" }} title={title}>
-        {label}
-      </span>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+        <span className={`badge ${badgeClass}`} style={{ whiteSpace: "nowrap" }} title={title}>
+          {label}
+        </span>
+        {totalBonusMins > 0 && (
+          <Link
+            href={`/dashboard/devices/${deviceId}/policy?tab=screen_time`}
+            className="badge badge-green"
+            style={{ whiteSpace: "nowrap", textDecoration: "none" }}
+            title="Active temporary screen-time extension — click to manage"
+          >
+            +{totalBonusMins}m extra
+          </Link>
+        )}
+      </div>
       {metaParts.length > 0 && (
         <div style={{ fontSize: "0.78rem", color: "var(--muted)", marginTop: "0.2rem", whiteSpace: "nowrap" }}>
           <Link href={`/dashboard/devices/${deviceId}/policy`} style={{ color: "inherit" }}>
@@ -489,7 +504,8 @@ export default function DevicesPage() {
                             device.protection_status,
                             device.policy_profile_name,
                             device.internet_paused,
-                            device.pause_until
+                            device.pause_until,
+                            device.active_time_grants
                           )}
                         </td>
                         <td style={{ whiteSpace: "nowrap", color: "var(--muted)", fontSize: "0.86rem" }}>
@@ -581,7 +597,8 @@ export default function DevicesPage() {
                       device.protection_status,
                       device.policy_profile_name,
                       device.internet_paused,
-                      device.pause_until
+                      device.pause_until,
+                      device.active_time_grants
                     )}
                     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                       <label htmlFor={`mobile-assign-${device.id}`} style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>

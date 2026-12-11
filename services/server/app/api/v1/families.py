@@ -137,6 +137,14 @@ def get_family_details(
                     st := normalize_screen_time(d.policy.screen_time if d.policy else None)
                 ).internet_paused,
                 "pause_until": f"{st.pause_until.isoformat()}Z" if st.pause_until else None,
+                "active_time_grants": [
+                    {
+                        **g.model_dump(mode="json"),
+                        "granted_at": g.granted_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "expires_at": g.expires_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    }
+                    for g in st.time_grants
+                ],
                 "last_location": _last_location(db, d),
             }
             for d in family.devices
