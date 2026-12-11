@@ -353,7 +353,10 @@ def test_family_location_sharing_three_way_opt_in(client):
     sam_hist_path = f"/api/v1/devices/{sam_phone['device_id']}/location/history"
 
     # 1. With sharing 'off', Sam only sees self in /location/family and /location/history?include_family=true
-    live_off = client.get(sam_family_path, headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]))
+    live_off = client.get(
+        sam_family_path,
+        headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]),
+    )
     assert live_off.status_code == 200
     assert [m["name"] for m in live_off.json()["members"]] == ["Sam"]
     assert live_off.json()["members"][0]["is_self"] is True
@@ -388,7 +391,10 @@ def test_family_location_sharing_three_way_opt_in(client):
     assert live_only_res.status_code == 200
     assert live_only_res.json()["location_sharing_mode"] == "live_only"
 
-    live_mom = client.get(sam_family_path, headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]))
+    live_mom = client.get(
+        sam_family_path,
+        headers=sam_key.auth_headers("GET", sam_family_path, sam_phone["access_token"]),
+    )
     assert live_mom.status_code == 200
     members = live_mom.json()["members"]
     assert [m["name"] for m in members] == ["Sam", "Mom"]

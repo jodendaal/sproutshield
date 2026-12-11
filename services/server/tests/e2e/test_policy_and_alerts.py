@@ -317,7 +317,11 @@ def test_policy_blocks_auto_acknowledged_and_bucket_filtering(client):
 
 def test_informational_location_alerts_auto_acknowledged_and_bucketed(client):
     parent_headers = _auth_header(client, email="location-bucket-parent@example.com")
-    family_id = client.post("/api/v1/families", json={"name": "Location Bucket Family"}, headers=parent_headers).json()["id"]
+    family_id = client.post(
+        "/api/v1/families",
+        json={"name": "Location Bucket Family"},
+        headers=parent_headers,
+    ).json()["id"]
     paired, key = pair_test_device(client, parent_headers, family_id, name="ChildPhone")
     device_id = paired["device_id"]
 
