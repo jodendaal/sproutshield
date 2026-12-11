@@ -297,3 +297,31 @@ PYTHONPATH=. python -u scripts/matched_benchmark.py \
 - **Embedding drift:** Avoid `lr >= 1.5e-4` with high `emb_lr_mult`, which drifts `tok.weight` and degrades held-out ROC-AUC (`0.968 -> 0.944`).
 - **Negative mining:** Do **not** mine `Aegis safe`, `PAN12 label=0`, or `TweetEval label=0` as benign negatives—those public splits contain mislabeled genuine harm that degrades ROC-AUC.
 - **Calibration:** Pass `--fixed_alpha --no_per_cat_beta` in `calibrate_head.py`; per-category bias shifts let adjacent categories steal `sextortion` predictions and inflate `eating-disorders`/`gambling` false alarms.
+
+---
+
+## 8. Keeper v1.3+ Cumulative Anonymized Feedback Pipeline
+
+Cumulative anonymized feedback batches are archived in the private repository `https://github.com/jodendaal/sproutshield-training-data` (cloned locally under the gitignored `data/private/training-data/` directory).
+
+```powershell
+# 1. Clone or pull the private anonymized feedback archive (gitignored)
+git clone https://github.com/jodendaal/sproutshield-training-data.git data/private/training-data
+# or: git -C data/private/training-data pull
+
+# 2. Run the end-to-end prep -> fine-tune -> calibrate -> Old vs. New benchmark pipeline
+#    (v1.3 winning recipe: gentle FP weight + confirmed positives, 3 epochs, anchor_reg=0.04)
+$env:PYTHONPATH="."
+$files = (Get-ChildItem data\private\training-data\feedback\*.jsonl).FullName
+.\.venv\Scripts\python.exe -u scripts/run_feedback_pipeline.py `
+  --run-name fb_v1_4 `
+  --feedback $files `
+  --require-anonymized `
+  --include-positives `
+  --epochs 3 `
+  --extra-repeat 1 `
+  --lr 2.5e-5 `
+  --anchor-reg 0.04
+```
+
+> **Note:** `prepare_feedback_dataset.py` automatically strips dev/IDE apps, removes SproutShield self-referential UI captures, deduplicates sliding-window overlaps, de-templates `[USER_1]`/`[LOCATION]`/`[URL]` placeholders into realistic synthetic values, enforces zero overlap with eval/val sets, and holds out 20% of unique clusters for unbiased Old vs. New evaluation. Never overwrite `../../models/keeper-v1.onnx` until the benchmark summary confirms an overall improvement.
