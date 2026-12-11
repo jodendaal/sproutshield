@@ -437,18 +437,28 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
 
     private async Task EnsureCredentialsHydratedAsync(CancellationToken cancellationToken)
     {
-        if (_credentialStore is null || !string.IsNullOrEmpty(_privateKeyPkcs8))
+        if (_credentialStore is null)
             return;
 
         var stored = await _credentialStore.LoadAsync(cancellationToken);
         if (stored is null)
             return;
 
-        _deviceId = string.IsNullOrEmpty(_deviceId) ? stored.DeviceId : _deviceId;
-        _accessToken = string.IsNullOrEmpty(_accessToken) ? stored.AccessToken : _accessToken;
-        _refreshToken = string.IsNullOrEmpty(_refreshToken) ? stored.RefreshToken : _refreshToken;
-        _privateKeyPkcs8 = string.IsNullOrEmpty(_privateKeyPkcs8) ? stored.PrivateKeyPkcs8 : _privateKeyPkcs8;
-        _publicKeySpki = string.IsNullOrEmpty(_publicKeySpki) ? stored.PublicKeySpki : _publicKeySpki;
+        SyncFromCredentialSet(stored, includeAccessToken: true);
+    }
+
+    private void SyncFromCredentialSet(CredentialSet stored, bool includeAccessToken)
+    {
+        if (!string.IsNullOrEmpty(stored.DeviceId))
+            _deviceId = stored.DeviceId;
+        if (includeAccessToken && !string.IsNullOrEmpty(stored.AccessToken))
+            _accessToken = stored.AccessToken;
+        if (!string.IsNullOrEmpty(stored.RefreshToken))
+            _refreshToken = stored.RefreshToken;
+        if (!string.IsNullOrEmpty(stored.PrivateKeyPkcs8))
+            _privateKeyPkcs8 = stored.PrivateKeyPkcs8;
+        if (!string.IsNullOrEmpty(stored.PublicKeySpki))
+            _publicKeySpki = stored.PublicKeySpki;
     }
 
     private async Task<bool> TryRefreshTokensAsync(string? failedAccessToken, CancellationToken cancellationToken)
@@ -463,15 +473,19 @@ public sealed class SproutShieldApiClient : ISproutShieldApiClient
             if (_credentialStore is not null)
             {
                 var latest = await _credentialStore.LoadAsync(cancellationToken);
-                if (latest is not null &&
-                    !string.IsNullOrEmpty(latest.AccessToken) &&
+                if (latest is null)
+                {
+                    _accessToken = null;
+                    _refreshToken = null;
+                    return false;
+                }
+
+                SyncFromCredentialSet(latest, includeAccessToken: false);
+
+                if (!string.IsNullOrEmpty(latest.AccessToken) &&
                     !string.Equals(latest.AccessToken, failedAccessToken, StringComparison.Ordinal))
                 {
-                    _deviceId = latest.DeviceId;
                     _accessToken = latest.AccessToken;
-                    _refreshToken = latest.RefreshToken;
-                    _privateKeyPkcs8 = latest.PrivateKeyPkcs8;
-                    _publicKeySpki = latest.PublicKeySpki;
                     return true;
                 }
             }
