@@ -282,7 +282,7 @@ export const api = {
       sort_order?: "asc" | "desc";
       q?: string;
       unacknowledged_only?: boolean;
-      bucket?: "safety" | "blocked" | "all";
+      bucket?: "safety" | "location" | "blocked" | "all";
     }
   ) => {
     const query = new URLSearchParams();

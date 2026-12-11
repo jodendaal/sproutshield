@@ -957,6 +957,7 @@ def update_location(
                 severity=tr["severity"],
                 summary=tr["summary"],
                 details=tr["details"],
+                acknowledged_at=now,
             )
             db.add(alert)
             created_alerts.append(alert)
@@ -1036,6 +1037,7 @@ def upload_location_batch(
                         severity=tr["severity"],
                         summary=tr["summary"],
                         details=tr["details"],
+                        acknowledged_at=now,
                     )
                     db.add(alert)
                     created_alerts.append(alert)
@@ -1160,6 +1162,7 @@ def child_location_check_in(
         severity="low",
         summary=summary,
         details=", ".join(detail_parts) if detail_parts else None,
+        acknowledged_at=now,
     )
     device.last_check_in = now
     db.add(alert)
@@ -1560,11 +1563,13 @@ def ingest_alert(
         if m:
             app_name = m.group(1).rstrip(".,;:")
 
-    is_policy_block = (payload.category or "").strip().lower() in {
+    category_lower = (payload.category or "").strip().lower()
+    is_policy_block = category_lower in {
         "app_blocked",
         "web_blocked",
         "screen_time",
     }
+    is_informational = category_lower in {"geofence", "check_in"}
 
     alert = Alert(
         family_id=device.family_id,
@@ -1575,7 +1580,7 @@ def ingest_alert(
         app_name=app_name,
         details=payload.details,
         confidence=payload.confidence,
-        acknowledged_at=datetime.now(UTC) if is_policy_block else None,
+        acknowledged_at=datetime.now(UTC) if (is_policy_block or is_informational) else None,
     )
     db.add(alert)
     db.commit()

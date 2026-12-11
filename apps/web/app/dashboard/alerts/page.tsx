@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle, X, Ban, Trash2, SlidersHorizontal } from "lucide-react";
+import { CheckCircle, X, Ban, Trash2, SlidersHorizontal, MapPin } from "lucide-react";
 import { api, Alert, Family, PolicyRule } from "@/lib/api";
 import ParentGuidanceCard from "@/components/ParentGuidanceCard";
 import PushNotificationsCard from "@/components/PushNotificationsCard";
@@ -11,9 +11,18 @@ import { formatCategory, formatRelative, parseUtcDate } from "@/lib/format";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const POLICY_BLOCK_CATEGORIES = new Set(["app_blocked", "web_blocked", "screen_time"]);
+const INFORMATIONAL_CATEGORIES = new Set(["geofence", "check_in"]);
 
 function isPolicyBlockCategory(category: string): boolean {
   return POLICY_BLOCK_CATEGORIES.has((category || "").trim().toLowerCase());
+}
+
+function isInformationalCategory(category: string): boolean {
+  return INFORMATIONAL_CATEGORIES.has((category || "").trim().toLowerCase());
+}
+
+function isNonActionableCategory(category: string): boolean {
+  return isPolicyBlockCategory(category) || isInformationalCategory(category);
 }
 
 interface AlertGroup {
@@ -61,7 +70,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
         firstAt: alert.created_at,
         lastAt: alert.created_at,
         count: 1,
-        reviewed: Boolean(alert.acknowledged_at) || isPolicyBlockCategory(alert.category),
+        reviewed: Boolean(alert.acknowledged_at) || isNonActionableCategory(alert.category),
         llmTriaged: Boolean(alert.llm_triaged),
         localOverride: Boolean(alert.local_override),
         alerts: [alert],
@@ -70,7 +79,7 @@ function groupAlerts(alerts: Alert[]): AlertGroup[] {
       existing.alerts.push(alert);
       existing.lastAt = alert.created_at;
       existing.count += 1;
-      existing.reviewed = existing.reviewed && (Boolean(alert.acknowledged_at) || isPolicyBlockCategory(alert.category));
+      existing.reviewed = existing.reviewed && (Boolean(alert.acknowledged_at) || isNonActionableCategory(alert.category));
       existing.llmTriaged = existing.llmTriaged || Boolean(alert.llm_triaged);
       existing.localOverride = existing.localOverride || Boolean(alert.local_override);
       if (!existing.appName && alert.app_name) existing.appName = alert.app_name;
@@ -97,7 +106,7 @@ export default function AlertsPage() {
   const [pageSize, setPageSize] = useState(25);
 
   const [q, setQ] = useState("");
-  const [reviewFilter, setReviewFilter] = useState<"unreviewed" | "blocked" | "all">("unreviewed");
+  const [reviewFilter, setReviewFilter] = useState<"unreviewed" | "location" | "blocked" | "all">("unreviewed");
   const [severity, setSeverity] = useState<string>("all");
   const [deviceFilter, setDeviceFilter] = useState<string>("all");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
@@ -167,6 +176,14 @@ export default function AlertsPage() {
   }
 
   const hasFilters = q || severity !== "all" || deviceFilter !== "all" || confidenceMin || confidenceMax || fromDate || toDate;
+  const activeBucket =
+    reviewFilter === "unreviewed"
+      ? "safety"
+      : reviewFilter === "location"
+      ? "location"
+      : reviewFilter === "blocked"
+      ? "blocked"
+      : "all";
 
   useEffect(() => {
     async function load() {
@@ -185,7 +202,7 @@ export default function AlertsPage() {
             severity: severity === "all" ? undefined : severity,
             device_id: deviceFilter === "all" ? undefined : deviceFilter,
             unacknowledged_only: reviewFilter === "unreviewed" ? true : undefined,
-            bucket: reviewFilter === "unreviewed" ? "safety" : reviewFilter === "blocked" ? "blocked" : "all",
+            bucket: activeBucket,
             confidence_min: confidenceMin ? parseFloat(confidenceMin) / 100 : undefined,
             confidence_max: confidenceMax ? parseFloat(confidenceMax) / 100 : undefined,
             from_date: fromDate || undefined,
@@ -244,6 +261,7 @@ export default function AlertsPage() {
       severity: severity === "all" ? undefined : severity,
       device_id: deviceFilter === "all" ? undefined : deviceFilter,
       unacknowledged_only: reviewFilter === "unreviewed" ? true : undefined,
+      bucket: activeBucket,
       confidence_min: confidenceMin ? parseFloat(confidenceMin) / 100 : undefined,
       confidence_max: confidenceMax ? parseFloat(confidenceMax) / 100 : undefined,
       from_date: fromDate || undefined,
@@ -381,6 +399,7 @@ export default function AlertsPage() {
           >
             {[
               { value: "unreviewed" as const, label: "Needs review" },
+              { value: "location" as const, label: "Location & check-ins" },
               { value: "blocked" as const, label: "Blocked activity" },
               { value: "all" as const, label: "All alerts" },
             ].map((opt) => {
@@ -560,15 +579,17 @@ export default function AlertsPage() {
             <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
               {selectedGroups.length > 0 ? (
                 <>
-                  <button
-                    type="button"
-                    disabled={bulkBusy}
-                    onClick={() => handleBulkAcknowledge(false)}
-                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
-                  >
-                    <CheckCircle size={14} />
-                    Mark selected reviewed
-                  </button>
+                  {reviewFilter !== "location" && reviewFilter !== "blocked" && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkAcknowledge(false)}
+                      style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
+                    >
+                      <CheckCircle size={14} />
+                      Mark selected reviewed
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="secondary"
@@ -582,16 +603,18 @@ export default function AlertsPage() {
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={bulkBusy}
-                    onClick={() => handleBulkAcknowledge(true)}
-                    style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
-                  >
-                    <CheckCircle size={14} />
-                    Mark all reviewed
-                  </button>
+                  {reviewFilter !== "location" && reviewFilter !== "blocked" && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkAcknowledge(true)}
+                      style={{ padding: "0.35rem 0.7rem", fontSize: "0.85rem" }}
+                    >
+                      <CheckCircle size={14} />
+                      Mark all reviewed
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="secondary"
@@ -613,6 +636,8 @@ export default function AlertsPage() {
           <p style={{ color: "var(--muted)" }}>
             {hasFilters
               ? "No alerts match the current filters."
+              : reviewFilter === "location"
+              ? "No location arrivals, departures, or check-ins recorded yet."
               : reviewFilter === "blocked"
               ? "No blocked apps or websites recorded yet."
               : "No safety alerts need your attention right now."}
@@ -648,17 +673,29 @@ export default function AlertsPage() {
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                      <span
-                        className={`badge ${
-                          group.severity === "high"
-                            ? "badge-red"
-                            : group.severity === "medium"
-                            ? "badge-amber"
-                            : "badge-green"
-                        }`}
-                      >
-                        {group.severity}
-                      </span>
+                      {isInformationalCategory(group.category) ? (
+                        <span
+                          className="badge"
+                          style={{
+                            background: "#eff6ff",
+                            color: "#1d4ed8",
+                          }}
+                        >
+                          Info
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge ${
+                            group.severity === "high"
+                              ? "badge-red"
+                              : group.severity === "medium"
+                              ? "badge-amber"
+                              : "badge-green"
+                          }`}
+                        >
+                          {group.severity}
+                        </span>
+                      )}
                       <strong>{formatCategory(group.category)}</strong>
                       {group.llmTriaged && (
                         <span
@@ -681,6 +718,17 @@ export default function AlertsPage() {
                           }}
                         >
                           Logged
+                        </span>
+                      ) : isInformationalCategory(group.category) ? (
+                        <span
+                          className="badge"
+                          style={{
+                            marginLeft: "auto",
+                            background: "#f1f5f9",
+                            color: "#475569",
+                          }}
+                        >
+                          Update
                         </span>
                       ) : (
                         <span
@@ -779,21 +827,23 @@ export default function AlertsPage() {
               <span
                 className="badge"
                 style={{
-                  background:
-                    selectedGroup.severity === "high"
-                      ? "#fee2e2"
-                      : selectedGroup.severity === "medium"
-                      ? "#fef3c7"
-                      : "#dcfce7",
-                  color:
-                    selectedGroup.severity === "high"
-                      ? "#991b1b"
-                      : selectedGroup.severity === "medium"
-                      ? "#92400e"
-                      : "#166534",
+                  background: isInformationalCategory(selectedGroup.category)
+                    ? "#eff6ff"
+                    : selectedGroup.severity === "high"
+                    ? "#fee2e2"
+                    : selectedGroup.severity === "medium"
+                    ? "#fef3c7"
+                    : "#dcfce7",
+                  color: isInformationalCategory(selectedGroup.category)
+                    ? "#1d4ed8"
+                    : selectedGroup.severity === "high"
+                    ? "#991b1b"
+                    : selectedGroup.severity === "medium"
+                    ? "#92400e"
+                    : "#166534",
                 }}
               >
-                {selectedGroup.severity.toUpperCase()}
+                {isInformationalCategory(selectedGroup.category) ? "INFO" : selectedGroup.severity.toUpperCase()}
               </span>
               <span style={{ marginLeft: "0.5rem", fontWeight: 600 }}>{formatCategory(selectedGroup.category)}</span>
               {selectedGroup.llmTriaged && (
@@ -809,7 +859,18 @@ export default function AlertsPage() {
             <p style={{ fontSize: "1rem", marginBottom: "1rem" }}>{formatAlertSummary(selectedGroup.summary)}</p>
 
             <div style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: "1rem" }}>
-              <div>Status: <strong>{selectedGroup.reviewed ? "Reviewed" : "Needs review"}</strong></div>
+              <div>
+                Status:{" "}
+                <strong>
+                  {isInformationalCategory(selectedGroup.category)
+                    ? "Informational (no review needed)"
+                    : isPolicyBlockCategory(selectedGroup.category)
+                    ? "Logged (policy block)"
+                    : selectedGroup.reviewed
+                    ? "Reviewed"
+                    : "Needs review"}
+                </strong>
+              </div>
               {selectedGroup.appName && (
                 <div>App: <strong>{getAppDisplayName(selectedGroup.appName)}</strong></div>
               )}
@@ -840,14 +901,25 @@ export default function AlertsPage() {
               </details>
             </div>
 
-            <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
-              <button
-                onClick={() => acknowledgeGroup(selectedGroup)}
-                disabled={acknowledging || selectedGroup.reviewed}
-              >
-                <CheckCircle size={16} />
-                {selectedGroup.reviewed ? "Reviewed" : acknowledging ? "Saving…" : "Mark as reviewed"}
-              </button>
+            <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+              {!isNonActionableCategory(selectedGroup.category) && (
+                <button
+                  onClick={() => acknowledgeGroup(selectedGroup)}
+                  disabled={acknowledging || selectedGroup.reviewed}
+                >
+                  <CheckCircle size={16} />
+                  {selectedGroup.reviewed ? "Reviewed" : acknowledging ? "Saving…" : "Mark as reviewed"}
+                </button>
+              )}
+              {isInformationalCategory(selectedGroup.category) && (
+                <button
+                  className="secondary"
+                  onClick={() => router.push("/dashboard/location")}
+                >
+                  <MapPin size={16} />
+                  View on Location map
+                </button>
+              )}
               {selectedGroup.appName && (
                 <button
                   className="secondary"

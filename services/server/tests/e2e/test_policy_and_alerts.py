@@ -315,6 +315,58 @@ def test_policy_blocks_auto_acknowledged_and_bucket_filtering(client):
     assert all_res.json()["total"] == 3
 
 
+def test_informational_location_alerts_auto_acknowledged_and_bucketed(client):
+    parent_headers = _auth_header(client, email="location-bucket-parent@example.com")
+    family_id = client.post("/api/v1/families", json={"name": "Location Bucket Family"}, headers=parent_headers).json()["id"]
+    paired, key = pair_test_device(client, parent_headers, family_id, name="ChildPhone")
+    device_id = paired["device_id"]
+
+    alerts_path = f"/api/v1/devices/{device_id}/alerts"
+
+    # Ingest a geofence alert, a check_in alert, and an actionable safety alert
+    for payload in [
+        {"category": "geofence", "severity": "medium", "summary": "Child left Home"},
+        {"category": "check_in", "severity": "low", "summary": "Child checked in at School"},
+        {"category": "scam", "severity": "high", "summary": "Potential scam detected in Messages"},
+    ]:
+        res = client.post(
+            alerts_path,
+            json=payload,
+            headers=key.auth_headers("POST", alerts_path, paired["access_token"]),
+        )
+        assert res.status_code == 201
+
+    # Safety bucket + unacknowledged_only shows ONLY the actionable safety alert
+    safety_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?unacknowledged_only=true&bucket=safety",
+        headers=parent_headers,
+    )
+    assert safety_res.status_code == 200
+    safety_items = safety_res.json()["items"]
+    assert len(safety_items) == 1
+    assert safety_items[0]["category"] == "scam"
+    assert safety_items[0]["acknowledged_at"] is None
+
+    # Location bucket returns only geofence and check_in, both auto-acknowledged
+    location_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?bucket=location",
+        headers=parent_headers,
+    )
+    assert location_res.status_code == 200
+    location_items = location_res.json()["items"]
+    assert len(location_items) == 2
+    assert {item["category"] for item in location_items} == {"geofence", "check_in"}
+    assert all(item["acknowledged_at"] is not None for item in location_items)
+
+    # All bucket returns all 3
+    all_res = client.get(
+        f"/api/v1/families/{family_id}/alerts?bucket=all",
+        headers=parent_headers,
+    )
+    assert all_res.status_code == 200
+    assert all_res.json()["total"] == 3
+
+
 def test_any_authenticated_device_contact_updates_last_check_in(client, db_session):
     parent_headers = _auth_header(client, email="contact-parent@example.com")
     family_id = _create_family(client, parent_headers, name="Contact Family")

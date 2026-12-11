@@ -12,6 +12,8 @@ from app.db.models import Alert, User
 router = APIRouter(prefix="/families", tags=["alerts"])
 
 POLICY_BLOCK_CATEGORIES = ("app_blocked", "web_blocked", "screen_time")
+INFORMATIONAL_CATEGORIES = ("geofence", "check_in")
+NON_SAFETY_CATEGORIES = POLICY_BLOCK_CATEGORIES + INFORMATIONAL_CATEGORIES
 
 
 class BulkAlertAction(BaseModel):
@@ -36,7 +38,7 @@ def list_alerts(
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
     q: str | None = None,
     unacknowledged_only: bool = False,
-    bucket: str | None = Query(None, pattern="^(safety|blocked|all)$"),
+    bucket: str | None = Query(None, pattern="^(safety|location|blocked|all)$"),
 ):
     family = get_family(db, family_id)
     if not family:
@@ -76,7 +78,9 @@ def list_alerts(
     if unacknowledged_only:
         query = query.filter(Alert.acknowledged_at.is_(None))
     if bucket == "safety":
-        query = query.filter(~func.lower(Alert.category).in_(POLICY_BLOCK_CATEGORIES))
+        query = query.filter(~func.lower(Alert.category).in_(NON_SAFETY_CATEGORIES))
+    elif bucket == "location":
+        query = query.filter(func.lower(Alert.category).in_(INFORMATIONAL_CATEGORIES))
     elif bucket == "blocked":
         query = query.filter(func.lower(Alert.category).in_(POLICY_BLOCK_CATEGORIES))
 
