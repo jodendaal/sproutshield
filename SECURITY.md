@@ -6,8 +6,8 @@ SproutShield protects children online, so we take security seriously.
 
 | Version | Supported |
 |---------|-----------|
-| 0.1.x (MVP) | Security fixes only |
-| < 0.1.0   | Not supported |
+| 0.2.x   | Supported |
+| < 0.2.0 | Not supported |
 
 ## Reporting a vulnerability
 
@@ -30,7 +30,14 @@ We will:
 
 ## Threat model
 
-The MVP assumes a trusted parent manages the server. The child device is considered
-partially untrusted: it stores an auth token that can submit alerts and location.
-Future releases will add certificate pinning, tamper detection, and stronger
-on-device key storage.
+SproutShield assumes a trusted parent or carer manages the server. Protected devices are treated as partially untrusted:
+
+- **On-device key storage & Proof-of-Possession:**
+  - **Android** stores credentials in `EncryptedSharedPreferences` (AES-256-GCM `MasterKey`) and generates a hardware-backed ECDSA P-256 keypair in `AndroidKeyStore`.
+  - **Windows** encrypts stored credentials and its ECDSA P-256 keypair at rest with Windows DPAPI (`LocalMachine` scope, shared between the LocalSystem service and tray app).
+  - **Server** authenticates device API requests with per-request `X-Device-Proof` ECDSA P-256 Proof-of-Possession signatures verified with timestamp skew checks and nonce replay protection.
+- **Tamper detection & resistance:**
+  - **Android** emits `tamper` alerts when Device Admin (uninstall protection), the Accessibility Service, or the Web Shield VPN is disabled, and reports protection health in device check-ins.
+  - **Windows** runs a LocalSystem service and Scheduled Task watchdog that automatically restarts the tray app if closed or killed.
+- **Future hardening:**
+  - Optional pairing-time (TOFU) TLS certificate pinning for self-hosted servers (standard OS TLS verification is used today) and server-side tamper alerts on Windows.

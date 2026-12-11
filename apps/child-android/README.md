@@ -187,7 +187,7 @@ The app requests runtime permissions where possible; some must be granted in sys
 | `PACKAGE_USAGE_STATS` | Future screen-time tracking |
 | Accessibility service | App blocking |
 | VPN service | Future web filtering |
-| Device admin | Future tamper resistance |
+| Device admin | Uninstall protection and tamper alerts |
 
 ## Pairing flow
 
@@ -224,4 +224,3 @@ gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArgumen
 - Geofences
 - Finer-grained app watchlists for screen-text analysis
 - Keyword/slang fallback alongside Lighthouse Keeper
-- Tamper resistance and uninstall protection
