@@ -269,8 +269,12 @@ private fun SproutShieldApp(
                             target = reqTarget,
                             reason = reason
                         ).onSuccess { req ->
-                            val label = blockedAppLabel ?: blockedPackage
-                            timeRequestStatus = "Asked parent for +${req.requestedMinutes}m for $label (pending)"
+                            val subject = when (reqScope) {
+                                "app" -> "for ${blockedAppLabel ?: blockedPackage}"
+                                "schedule" -> if (!reqTarget.isNullOrBlank()) "for \"$reqTarget\"" else "for this schedule"
+                                else -> "of screen time"
+                            }
+                            timeRequestStatus = "Asked parent for +${req.requestedMinutes}m $subject (pending)"
                         }.onFailure { err ->
                             timeRequestStatus = "Request failed: ${err.localizedMessage ?: "Try again"}"
                         }

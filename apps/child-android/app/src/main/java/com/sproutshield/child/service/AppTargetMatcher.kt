@@ -47,7 +47,10 @@ object AppTargetMatcher {
         "com.google.android.packageinstaller",
         "com.android.packageinstaller",
         "com.google.android.inputmethod.latin",
-        "com.samsung.android.honeyboard"
+        "com.samsung.android.honeyboard",
+        "com.coloros.smartsidebar",
+        "com.oplus.smartsidebar",
+        "com.samsung.android.app.cocktailbarservice"
     )
 
     fun isAlwaysExemptPackage(
@@ -60,7 +63,14 @@ object AppTargetMatcher {
         if (lower == selfPackageName.lowercase()) return true
         if (lower in staticExemptPackages) return true
         if (dynamicExemptPackages.any { it.equals(lower, ignoreCase = true) }) return true
-        if ("launcher" in lower || "inputmethod" in lower || "keyboard" in lower || "permissioncontroller" in lower) {
+        if ("launcher" in lower ||
+            "inputmethod" in lower ||
+            "keyboard" in lower ||
+            "permissioncontroller" in lower ||
+            "smartsidebar" in lower ||
+            "cocktailbar" in lower ||
+            "systemui" in lower
+        ) {
             return true
         }
         return false

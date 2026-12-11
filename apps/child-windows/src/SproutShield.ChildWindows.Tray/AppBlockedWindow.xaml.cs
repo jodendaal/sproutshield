@@ -123,7 +123,7 @@ public partial class AppBlockedWindow : Window
                     HeaderTitle: "SproutShield · Screen Time Limit",
                     BadgeLabel: "Daily Limit Reached",
                     IsTimeLimitOrSchedule: true,
-                    Headline: $"{cleanApp} was closed",
+                    Headline: "Daily screen-time limit reached",
                     Message: "You've reached today's daily screen-time limit on this device.");
             }
         }
@@ -153,6 +153,12 @@ public partial class AppBlockedWindow : Window
             ReasonBadge.Background = TimeBadgeBg;
             ReasonBadge.BorderBrush = TimeBadgeBorder;
             ReasonBadgeText.Foreground = TimeBadgeFg;
+            var (scope, _) = ResolveScopeAndTarget();
+            RequestMoreTimeButton.Content = scope == "app"
+                ? $"Request More Time for {appName}"
+                : scope == "schedule"
+                    ? "Request More Time"
+                    : "Request More Screen Time";
             RequestMoreTimeButton.Visibility = Visibility.Visible;
             CheckApprovalButton.Visibility = Visibility.Collapsed;
             GuidanceText.Text = "Need a bit more time? Send a quick request to a parent right from here.";
@@ -218,9 +224,21 @@ public partial class AppBlockedWindow : Window
             // Fall through and let server validate on submit.
         }
 
+        var (dialogScope, dialogTarget) = ResolveScopeAndTarget();
+        var dialogTitle = dialogScope == "app"
+            ? $"More time for {_currentAppName}"
+            : dialogScope == "schedule" && !string.IsNullOrWhiteSpace(dialogTarget)
+                ? $"Extend \"{dialogTarget}\""
+                : "Request More Screen Time";
+        var dialogPrompt = dialogScope == "app"
+            ? $"Ask a parent for extra time for {_currentAppName}:"
+            : dialogScope == "schedule"
+                ? "Ask a parent to extend this schedule:"
+                : "Ask a parent for extra daily screen time:";
+
         var dialog = new Window
         {
-            Title = $"More time for {_currentAppName}",
+            Title = dialogTitle,
             Width = 360,
             Height = 250,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -258,7 +276,7 @@ public partial class AppBlockedWindow : Window
         btnRow.Children.Add(sendBtn);
 
         var stack = new StackPanel { Margin = new Thickness(18) };
-        stack.Children.Add(new TextBlock { Text = $"Ask a parent for extra time for {_currentAppName}:", FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = dialogPrompt, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         stack.Children.Add(minsCombo);
         stack.Children.Add(new TextBlock { Text = "Reason (optional):", FontWeight = FontWeights.SemiBold });
         stack.Children.Add(reasonBox);
@@ -271,19 +289,23 @@ public partial class AppBlockedWindow : Window
         RequestMoreTimeButton.IsEnabled = false;
         try
         {
-            var (scope, target) = ResolveScopeAndTarget();
             var requestedMinutes = (minsCombo.SelectedItem as ComboBoxItem)?.Tag is int m ? m : 15;
             var created = await apiClient.PostTimeRequestAsync(credentials.DeviceId, new TimeRequestCreate
             {
-                Scope = scope,
-                Target = target,
+                Scope = dialogScope,
+                Target = dialogTarget,
                 RequestedMinutes = requestedMinutes,
                 Reason = string.IsNullOrWhiteSpace(reasonBox.Text) ? null : reasonBox.Text.Trim(),
             });
 
             if (created is not null)
             {
-                GuidanceText.Text = $"Asked parent for +{created.RequestedMinutes}m for {_currentAppName} (pending). Click Check Status after they approve.";
+                var subject = dialogScope == "app"
+                    ? $"for {_currentAppName}"
+                    : dialogScope == "schedule" && !string.IsNullOrWhiteSpace(dialogTarget)
+                        ? $"for \"{dialogTarget}\""
+                        : "of screen time";
+                GuidanceText.Text = $"Asked parent for +{created.RequestedMinutes}m {subject} (pending). Click Check Status after they approve.";
                 GuidanceText.Foreground = ActiveGuidanceFg;
                 CheckApprovalButton.Visibility = Visibility.Visible;
             }
