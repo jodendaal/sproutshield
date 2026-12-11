@@ -314,7 +314,7 @@ fun HomeScreen(
         updateManifest = null
         updateStatus = if (manual) "Checking for updates..." else null
         try {
-            repository.getLatestUpdate()
+            repository.getLatestUpdate(forceRefresh = manual)
                 .onSuccess { manifest ->
                     val mode = PolicyCache.current().mlSettings.autoUpdateMode
                     if (manifest.updateAvailable && (manual || mode == "all" || manifest.required)) {
@@ -342,7 +342,23 @@ fun HomeScreen(
             try {
                 AppUpdater.downloadAndLaunchInstaller(context, manifest)
                     .onSuccess { updateStatus = "Installing update... Follow the prompt if shown." }
-                    .onFailure { updateStatus = "Update failed: ${it.localizedMessage}" }
+                    .onFailure { err ->
+                        if (err.message?.contains("HTTP 404") == true) {
+                            val fresh = repository.getLatestUpdate(forceRefresh = true).getOrNull()
+                            if (
+                                fresh != null &&
+                                fresh.updateAvailable &&
+                                (fresh.latestVersion != manifest.latestVersion || fresh.downloadUrl != manifest.downloadUrl)
+                            ) {
+                                updateManifest = fresh
+                                updateStatus = "Found newer release v${fresh.latestVersion}. Tap Download & install again."
+                            } else {
+                                updateStatus = "Update failed: ${err.localizedMessage}"
+                            }
+                        } else {
+                            updateStatus = "Update failed: ${err.localizedMessage}"
+                        }
+                    }
             } finally {
                 isUpdating = false
             }

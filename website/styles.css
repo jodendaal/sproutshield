@@ -190,11 +190,6 @@ a:hover {
   text-align: center;
 }
 
-.hero-subpage .lead {
-  margin-left: auto;
-  margin-right: auto;
-}
-
 .hero-layout {
   display: grid;
   grid-template-columns: 1.35fr 1fr;
@@ -210,7 +205,7 @@ a:hover {
 }
 
 .hero .eyebrow { color: #b7e6a5; margin: 0 0 18px; }
-.section-kicker { color: var(--accent); margin: 0 0 10px; text-align: center; }
+.section-kicker { color: var(--accent); margin: 0 auto 10px; text-align: center; }
 .hero h1 em { font-family: Georgia, serif; color: #c4edaf; }
 
 .example {
@@ -254,12 +249,20 @@ a:hover {
   margin: 0 0 28px;
 }
 
+.hero-subpage .lead {
+  margin: 0 auto 28px;
+}
+
 .hero-actions {
   display: flex;
   gap: 16px;
   justify-content: flex-start;
   flex-wrap: wrap;
   margin-bottom: 22px;
+}
+
+.hero-subpage .hero-actions {
+  justify-content: center;
 }
 
 .hero-note {
@@ -342,19 +345,12 @@ section h2 {
   text-align: center;
 }
 
-section:not(.hero) > .container > p.section-lead,
-section:not(.hero) > .container > p {
+.section-lead {
   color: var(--muted);
   text-align: center;
   max-width: 660px;
   margin: 0 auto 40px;
   font-size: 1.05rem;
-}
-
-section > .container > p.section-kicker {
-  color: var(--accent);
-  font-size: .78rem;
-  margin: 0 auto 10px;
 }
 
 .section-alt {
@@ -1137,11 +1133,12 @@ section > .container > p.section-kicker {
 
 /* Documentation & FAQ pages */
 .article-section { padding: 56px 0 72px; }
-.article { max-width: 880px; }
+.article { max-width: 880px; text-align: left; }
 .crumbs { font-size: .85rem; color: var(--muted); margin: 0 0 1.25rem; }
 .crumbs a { color: var(--muted); }
 .crumbs a:hover { color: var(--text); }
 .article h1 { margin: 0 0 1.25rem; line-height: 1.25; }
+.article > p { margin: 0 0 1rem; color: var(--text); }
 .quick-answer { background: var(--bg-elevated); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 12px 18px; margin: 0 0 1.5rem; }
 .quick-answer p { margin: 0; }
 .article h2 { margin: 2.25rem 0 .75rem; text-align: left; font-size: 1.55rem; }
@@ -1149,12 +1146,13 @@ section > .container > p.section-kicker {
 .article figure { margin: 1.5rem 0; }
 .article figure img, .article figure video { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius); background: #10241d; }
 .article figure img.mobile-shot { max-width: 340px; margin-inline: auto; }
+.article figure:has(.mobile-shot) figcaption { text-align: center; }
 .article figcaption { margin-top: .5rem; color: var(--muted); font-size: .9rem; }
 .article ol, .article ul { padding-left: 1.4rem; }
 .article li { margin-bottom: .5rem; }
-.article .note { background: #fbefd3; border-left: 3px solid #ac7417; padding: 10px 16px; border-radius: 0 8px 8px 0; }
-.related { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border); font-size: .95rem; color: var(--muted); }
-.faq-lede { max-width: 720px; color: var(--muted); }
+.article .note { background: #fbefd3; border-left: 3px solid #ac7417; padding: 10px 16px; border-radius: 0 8px 8px 0; margin: 1.25rem 0; color: var(--text); }
+.article .related { margin: 2.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--border); font-size: .95rem; color: var(--muted); }
+.article .faq-lede { max-width: 720px; color: var(--muted); font-size: 1.05rem; margin: 0 0 1.75rem; }
 
 .how-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 1.25rem 0 2rem; }
 .how-step { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }

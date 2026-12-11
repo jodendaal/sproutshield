@@ -228,7 +228,8 @@ class MockSproutApi : SproutApi {
 
     override suspend fun getLatestUpdate(
         platform: String,
-        currentVersion: String
+        currentVersion: String,
+        refresh: Boolean
     ): Response<UpdateManifestDto> {
         return Response.success(
             UpdateManifestDto(

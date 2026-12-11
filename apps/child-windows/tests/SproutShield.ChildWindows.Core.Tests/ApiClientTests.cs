@@ -11,7 +11,10 @@ namespace SproutShield.ChildWindows.Core.Tests;
 
 public class ApiClientTests
 {
-    private static SproutShieldApiClient CreateClient(HttpMessageHandler handler, AgentSettings? settings = null)
+    private static SproutShieldApiClient CreateClient(
+        HttpMessageHandler handler,
+        AgentSettings? settings = null,
+        ICredentialStore? credentialStore = null)
     {
         var httpClient = new HttpClient(handler)
         {
@@ -21,7 +24,8 @@ public class ApiClientTests
         return new SproutShieldApiClient(
             httpClient,
             Options.Create(settings ?? new AgentSettings()),
-            NullLogger<SproutShieldApiClient>.Instance);
+            NullLogger<SproutShieldApiClient>.Instance,
+            credentialStore);
     }
 
     [Fact]
@@ -349,5 +353,138 @@ public class ApiClientTests
         Assert.Equal("Home", res.Devices[0].Stops[0].PlaceName);
         Assert.Equal("precise", res.Devices[0].Points[0].Precision);
         Assert.Contains("precision=precise", capturedQuery);
+    }
+
+    [Fact]
+    public async Task SendAuthorized_Reloads_RefreshToken_From_Store_When_Another_Process_Rotated_Tokens()
+    {
+        var keys = DeviceKeySigner.GenerateKeyPair();
+        var store = new InMemoryCredentialStore();
+        await store.SaveAsync(new CredentialSet
+        {
+            DeviceId = "dev-1",
+            AccessToken = "access-1",
+            RefreshToken = "refresh-1",
+            PrivateKeyPkcs8 = keys.PrivateKeyPkcs8Base64,
+            PublicKeySpki = keys.PublicKeySpkiBase64,
+        });
+
+        var sentRefreshTokens = new List<string>();
+        string? refreshProof = null;
+
+        var handler = new TestMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/token/refresh"))
+            {
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                using var doc = JsonDocument.Parse(body);
+                sentRefreshTokens.Add(doc.RootElement.GetProperty("refresh_token").GetString()!);
+                refreshProof = request.Headers.TryGetValues("X-Device-Proof", out var vals) ? vals.Single() : null;
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new RefreshTokenResponse
+                    {
+                        AccessToken = "access-3",
+                        RefreshToken = "refresh-3",
+                        ExpiresIn = 3600,
+                    })),
+                };
+            }
+
+            var auth = request.Headers.Authorization?.Parameter;
+            if (auth == "access-2")
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new Policy { Version = 9 })),
+            };
+        });
+
+        var client = CreateClient(handler, credentialStore: store);
+
+        // First call hydrates (access-1, refresh-1, keys) in memory.
+        var initialPolicy = await client.GetPolicyAsync("dev-1");
+        Assert.Equal(9, initialPolicy.Version);
+
+        // Simulate another process rotating (access-1, refresh-1) -> (access-2, refresh-2)
+        // and the local worker calling SetAccessToken("access-2").
+        await store.SaveAsync(new CredentialSet
+        {
+            DeviceId = "dev-1",
+            AccessToken = "access-2",
+            RefreshToken = "refresh-2",
+            PrivateKeyPkcs8 = keys.PrivateKeyPkcs8Base64,
+            PublicKeySpki = keys.PublicKeySpkiBase64,
+        });
+        client.SetAccessToken("access-2");
+
+        var refreshedPolicy = await client.GetPolicyAsync("dev-1");
+        Assert.Equal(9, refreshedPolicy.Version);
+
+        Assert.Equal(new[] { "refresh-2" }, sentRefreshTokens);
+        Assert.DoesNotContain("refresh-1", sentRefreshTokens);
+        Assert.NotNull(refreshProof);
+        Assert.True(DeviceKeySigner.VerifyProof(
+            keys.PublicKeySpkiBase64,
+            refreshProof!,
+            "POST",
+            "/api/v1/devices/dev-1/token/refresh",
+            "refresh-2"));
+
+        var saved = await store.LoadAsync();
+        Assert.NotNull(saved);
+        Assert.Equal("access-3", saved!.AccessToken);
+        Assert.Equal("refresh-3", saved.RefreshToken);
+    }
+
+    [Fact]
+    public async Task SendAuthorized_Does_Not_Refresh_When_Store_Was_Cleared_By_Another_Process()
+    {
+        var keys = DeviceKeySigner.GenerateKeyPair();
+        var store = new InMemoryCredentialStore();
+        await store.SaveAsync(new CredentialSet
+        {
+            DeviceId = "dev-1",
+            AccessToken = "access-1",
+            RefreshToken = "refresh-1",
+            PrivateKeyPkcs8 = keys.PrivateKeyPkcs8Base64,
+            PublicKeySpki = keys.PublicKeySpkiBase64,
+        });
+
+        var refreshCalled = false;
+        var returnUnauthorized = false;
+
+        var handler = new TestMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/token/refresh"))
+            {
+                refreshCalled = true;
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+
+            if (returnUnauthorized)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new Policy { Version = 1 })),
+            };
+        });
+
+        var client = CreateClient(handler, credentialStore: store);
+
+        // Hydrate in-memory credentials.
+        await client.GetPolicyAsync("dev-1");
+
+        // Another process clears credentials (e.g. unpair / revocation).
+        await store.ClearAsync();
+        returnUnauthorized = true;
+
+        var ex = await Assert.ThrowsAsync<SproutShieldApiException>(() => client.GetPolicyAsync("dev-1"));
+        Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
+        Assert.False(refreshCalled);
     }
 }

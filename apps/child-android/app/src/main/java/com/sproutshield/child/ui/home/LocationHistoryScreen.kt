@@ -9,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,6 +94,71 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+internal const val DEFAULT_HISTORY_MAP_ZOOM = 14.0
+internal const val MAX_INITIAL_HISTORY_FIT_ZOOM = 14.0
+private const val MIN_FIT_BOUNDING_SPAN_DEGREES = 1e-4
+
+internal sealed interface InitialMapCameraPlan {
+    data class CenterAt(
+        val latitude: Double,
+        val longitude: Double,
+        val zoom: Double
+    ) : InitialMapCameraPlan
+
+    data class FitBounds(val maxZoom: Double) : InitialMapCameraPlan
+}
+
+internal fun computeInitialHistoryCameraPlan(
+    points: List<Pair<Double, Double>>,
+    defaultZoom: Double = DEFAULT_HISTORY_MAP_ZOOM,
+    maxFitZoom: Double = MAX_INITIAL_HISTORY_FIT_ZOOM
+): InitialMapCameraPlan? {
+    if (points.isEmpty()) return null
+    val effectiveZoom = defaultZoom.coerceAtMost(maxFitZoom)
+    if (points.size == 1) {
+        val (lat, lon) = points[0]
+        return InitialMapCameraPlan.CenterAt(lat, lon, effectiveZoom)
+    }
+    var minLat = Double.POSITIVE_INFINITY
+    var maxLat = Double.NEGATIVE_INFINITY
+    var minLon = Double.POSITIVE_INFINITY
+    var maxLon = Double.NEGATIVE_INFINITY
+    for ((lat, lon) in points) {
+        if (lat < minLat) minLat = lat
+        if (lat > maxLat) maxLat = lat
+        if (lon < minLon) minLon = lon
+        if (lon > maxLon) maxLon = lon
+    }
+    val latSpan = maxLat - minLat
+    val lonSpan = maxLon - minLon
+    if (latSpan < MIN_FIT_BOUNDING_SPAN_DEGREES && lonSpan < MIN_FIT_BOUNDING_SPAN_DEGREES) {
+        return InitialMapCameraPlan.CenterAt(
+            latitude = (minLat + maxLat) / 2.0,
+            longitude = (minLon + maxLon) / 2.0,
+            zoom = effectiveZoom
+        )
+    }
+    return InitialMapCameraPlan.FitBounds(maxZoom = maxFitZoom)
+}
+
+internal fun shouldDisallowParentIntercept(actionMasked: Int): Boolean? = when (actionMasked) {
+    MotionEvent.ACTION_DOWN,
+    MotionEvent.ACTION_POINTER_DOWN,
+    MotionEvent.ACTION_MOVE -> true
+    MotionEvent.ACTION_UP,
+    MotionEvent.ACTION_CANCEL -> false
+    else -> null
+}
+
+private class SingleFingerPanMapView(context: Context) : MapView(context) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        shouldDisallowParentIntercept(ev.actionMasked)?.let { disallow ->
+            parent?.requestDisallowInterceptTouchEvent(disallow)
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+}
 
 private enum class HistoryRangePreset(val label: String) {
     TODAY("Today"),
@@ -377,10 +443,10 @@ fun LocationHistorySection(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        MapView(ctx).apply {
+                        SingleFingerPanMapView(ctx).apply {
                             setTileSource(TileSourceFactory.MAPNIK)
                             setMultiTouchControls(true)
-                            controller.setZoom(14.0)
+                            controller.setZoom(DEFAULT_HISTORY_MAP_ZOOM)
                         }
                     },
                     update = { mapView ->
@@ -903,9 +969,25 @@ private fun renderOsmHistoryMap(
 
     if (devices !== cameraState.lastFittedDevices && allPoints.isNotEmpty()) {
         cameraState.lastFittedDevices = devices
-        val box = BoundingBox.fromGeoPoints(allPoints)
-        mapView.post {
-            runCatching { mapView.zoomToBoundingBox(box, false, 64) }
+        val plan = computeInitialHistoryCameraPlan(allPoints.map { it.latitude to it.longitude })
+        if (plan != null) {
+            mapView.post {
+                runCatching {
+                    when (plan) {
+                        is InitialMapCameraPlan.CenterAt -> {
+                            mapView.controller.setZoom(plan.zoom)
+                            mapView.controller.setCenter(GeoPoint(plan.latitude, plan.longitude))
+                        }
+                        is InitialMapCameraPlan.FitBounds -> {
+                            val box = BoundingBox.fromGeoPoints(allPoints)
+                            mapView.zoomToBoundingBox(box, false, 64, plan.maxZoom, null)
+                            if (mapView.zoomLevelDouble > plan.maxZoom) {
+                                mapView.controller.setZoom(plan.maxZoom)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -48,6 +48,7 @@ Every successful build on `main` is published as a rolling **latest** release:
 
 - **Android release APK** (`sproutshield-android.apk`) — install directly on a phone/tablet (plus `sproutshield-android.aab` for Google Play).
 - **Windows agent** — run on a child's Windows PC.
+  - *Note:* The Windows installer is currently unsigned, so Windows SmartScreen may show *"Windows protected your PC"* — choose **More info → Run anyway**. You can verify any download against `SHA256SUMS.txt` or with `gh attestation verify <file> -R sproutshield/sproutshield` (see [CODE_SIGNING.md](./CODE_SIGNING.md)).
 
 Get them from the [Releases](https://github.com/sproutshield/sproutshield/releases) page. Tagged releases (`v*.*.*`) are marked stable; `latest` is a prerelease snapshot.
 
