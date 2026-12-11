@@ -140,6 +140,7 @@ fun AppBlockedScreen(
     reasonMessage: String?,
     isWeb: Boolean = false,
     allowTimeRequests: Boolean = false,
+    hasPendingRequest: Boolean = false,
     isRequestingTime: Boolean = false,
     timeRequestStatus: String? = null,
     onRequestMoreTime: ((Int, String?) -> Unit)? = null,
@@ -278,41 +279,62 @@ fun AppBlockedScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 if (canRequestMoreTime) {
-                    Button(
-                        onClick = { showRequestDialog = true },
-                        enabled = !isRequestingTime,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SproutTeal,
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Text(
-                            text = if (isRequestingTime) "Sending…" else requestButtonLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    if (timeRequestStatus != null && onCheckApproval != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedButton(
+                    if (hasPendingRequest && onCheckApproval != null) {
+                        Button(
                             onClick = onCheckApproval,
                             enabled = !isRequestingTime,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp),
+                                .height(48.dp),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SproutPrimary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SproutTeal,
+                                contentColor = Color.White
+                            )
                         ) {
                             Text(
-                                text = "Check if Approved",
+                                text = if (isRequestingTime) "Checking…" else "Check if Approved",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = SproutPrimary
+                                fontWeight = FontWeight.SemiBold
                             )
+                        }
+                    } else {
+                        Button(
+                            onClick = { showRequestDialog = true },
+                            enabled = !isRequestingTime,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SproutTeal,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                text = if (isRequestingTime) "Sending…" else requestButtonLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        if (timeRequestStatus != null && onCheckApproval != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = onCheckApproval,
+                                enabled = !isRequestingTime,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, SproutPrimary)
+                            ) {
+                                Text(
+                                    text = "Check if Approved",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = SproutPrimary
+                                )
+                            }
                         }
                     }
 

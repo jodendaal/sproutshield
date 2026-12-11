@@ -402,6 +402,7 @@ public partial class UsageWindow : Window
 
         if (created is not null)
         {
+            AppBlockedWindow.RecordPendingRequest(reqScope, reqTarget, created.RequestedMinutes);
             System.Windows.MessageBox.Show(
                 this,
                 $"Sent request for +{created.RequestedMinutes} minutes to your parent. Click Refresh after they approve.",

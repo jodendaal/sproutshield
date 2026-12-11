@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,9 +29,34 @@ public partial class AppBlockedWindow : Window
     private static readonly SolidColorBrush TimeBadgeFg = new(MediaColor.FromRgb(0x92, 0x40, 0x0E));
     private static readonly SolidColorBrush DefaultGuidanceFg = new(MediaColor.FromRgb(0x47, 0x55, 0x69));
     private static readonly SolidColorBrush ActiveGuidanceFg = new(MediaColor.FromRgb(0x0F, 0x76, 0x6E));
+    private static readonly TimeSpan PendingTtl = TimeSpan.FromHours(6);
+    private static readonly ConcurrentDictionary<string, (int Minutes, DateTimeOffset CreatedAt)> PendingRequests =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private string _currentAppName = string.Empty;
     private string? _currentReason;
+
+    private static string PendingKey(string scope, string? target) =>
+        $"{scope.Trim().ToLowerInvariant()}|{(target ?? string.Empty).Trim().ToLowerInvariant()}";
+
+    internal static void RecordPendingRequest(string scope, string? target, int requestedMinutes) =>
+        PendingRequests[PendingKey(scope, target)] = (requestedMinutes, DateTimeOffset.UtcNow);
+
+    internal static void ClearPendingRequest(string scope, string? target) =>
+        PendingRequests.TryRemove(PendingKey(scope, target), out _);
+
+    private static int? FindPendingRequestMinutes(string scope, string? target)
+    {
+        var key = PendingKey(scope, target);
+        if (!PendingRequests.TryGetValue(key, out var entry))
+            return null;
+        if (DateTimeOffset.UtcNow - entry.CreatedAt > PendingTtl)
+        {
+            PendingRequests.TryRemove(key, out _);
+            return null;
+        }
+        return entry.Minutes;
+    }
 
     public readonly record struct NoticeCopy(
         string HeaderTitle,
@@ -153,16 +179,32 @@ public partial class AppBlockedWindow : Window
             ReasonBadge.Background = TimeBadgeBg;
             ReasonBadge.BorderBrush = TimeBadgeBorder;
             ReasonBadgeText.Foreground = TimeBadgeFg;
-            var (scope, _) = ResolveScopeAndTarget();
-            RequestMoreTimeButton.Content = scope == "app"
-                ? $"Request More Time for {appName}"
-                : scope == "schedule"
-                    ? "Request More Time"
-                    : "Request More Screen Time";
-            RequestMoreTimeButton.Visibility = Visibility.Visible;
-            CheckApprovalButton.Visibility = Visibility.Collapsed;
-            GuidanceText.Text = "Need a bit more time? Send a quick request to a parent right from here.";
-            GuidanceText.Foreground = DefaultGuidanceFg;
+            var (scope, target) = ResolveScopeAndTarget();
+            var pendingMins = FindPendingRequestMinutes(scope, target);
+            if (pendingMins is int mins)
+            {
+                var subject = scope == "app"
+                    ? $"for {appName}"
+                    : scope == "schedule" && !string.IsNullOrWhiteSpace(target)
+                        ? $"for \"{target}\""
+                        : "of screen time";
+                RequestMoreTimeButton.Visibility = Visibility.Collapsed;
+                CheckApprovalButton.Visibility = Visibility.Visible;
+                GuidanceText.Text = $"Waiting for parent approval (+{mins}m {subject}). Click Check Status after they approve.";
+                GuidanceText.Foreground = ActiveGuidanceFg;
+            }
+            else
+            {
+                RequestMoreTimeButton.Content = scope == "app"
+                    ? $"Request More Time for {appName}"
+                    : scope == "schedule"
+                        ? "Request More Time"
+                        : "Request More Screen Time";
+                RequestMoreTimeButton.Visibility = Visibility.Visible;
+                CheckApprovalButton.Visibility = Visibility.Collapsed;
+                GuidanceText.Text = "Need a bit more time? Send a quick request to a parent right from here.";
+                GuidanceText.Foreground = DefaultGuidanceFg;
+            }
         }
         else
         {
@@ -300,6 +342,7 @@ public partial class AppBlockedWindow : Window
 
             if (created is not null)
             {
+                RecordPendingRequest(dialogScope, dialogTarget, created.RequestedMinutes);
                 var subject = dialogScope == "app"
                     ? $"for {_currentAppName}"
                     : dialogScope == "schedule" && !string.IsNullOrWhiteSpace(dialogTarget)
@@ -307,6 +350,7 @@ public partial class AppBlockedWindow : Window
                         : "of screen time";
                 GuidanceText.Text = $"Asked parent for +{created.RequestedMinutes}m {subject} (pending). Click Check Status after they approve.";
                 GuidanceText.Foreground = ActiveGuidanceFg;
+                RequestMoreTimeButton.Visibility = Visibility.Collapsed;
                 CheckApprovalButton.Visibility = Visibility.Visible;
             }
             else
@@ -338,25 +382,44 @@ public partial class AppBlockedWindow : Window
                 return;
 
             apiClient.SetAccessToken(credentials.AccessToken);
+            var (scope, target) = ResolveScopeAndTarget();
             var recent = await apiClient.GetRecentTimeRequestsAsync(credentials.DeviceId);
-            var latest = recent.FirstOrDefault();
+            var latest = recent.FirstOrDefault(r =>
+                string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals((r.Target ?? string.Empty).Trim(), (target ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? recent.FirstOrDefault();
             if (string.Equals(latest?.Status, "approved", StringComparison.OrdinalIgnoreCase))
             {
+                ClearPendingRequest(scope, target);
                 var mins = latest!.GrantedMinutes ?? latest.RequestedMinutes;
                 GuidanceText.Text = $"Approved! +{mins}m added — you can reopen {_currentAppName} now.";
                 GuidanceText.Foreground = ActiveGuidanceFg;
+                CheckApprovalButton.Visibility = Visibility.Collapsed;
+                RequestMoreTimeButton.Visibility = Visibility.Collapsed;
             }
             else if (string.Equals(latest?.Status, "denied", StringComparison.OrdinalIgnoreCase))
             {
+                ClearPendingRequest(scope, target);
                 GuidanceText.Text = !string.IsNullOrWhiteSpace(latest!.ParentNote)
                     ? $"Not this time: {latest.ParentNote}"
                     : "Parent declined this request.";
                 GuidanceText.Foreground = DefaultGuidanceFg;
+                CheckApprovalButton.Visibility = Visibility.Collapsed;
+                RequestMoreTimeButton.Visibility = Visibility.Visible;
             }
             else if (string.Equals(latest?.Status, "pending", StringComparison.OrdinalIgnoreCase))
             {
-                GuidanceText.Text = $"Still waiting for parent (+{latest!.RequestedMinutes}m).";
+                RecordPendingRequest(scope, target, latest!.RequestedMinutes);
+                GuidanceText.Text = $"Still waiting for parent (+{latest.RequestedMinutes}m).";
                 GuidanceText.Foreground = ActiveGuidanceFg;
+            }
+            else
+            {
+                ClearPendingRequest(scope, target);
+                GuidanceText.Text = "No pending request found — you can send a new one.";
+                GuidanceText.Foreground = DefaultGuidanceFg;
+                CheckApprovalButton.Visibility = Visibility.Collapsed;
+                RequestMoreTimeButton.Visibility = Visibility.Visible;
             }
         }
         finally
