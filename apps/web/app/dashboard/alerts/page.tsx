@@ -110,6 +110,7 @@ export default function AlertsPage() {
   const [severity, setSeverity] = useState<string>("all");
   const [deviceFilter, setDeviceFilter] = useState<string>("all");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [confidenceMin, setConfidenceMin] = useState("");
   const [confidenceMax, setConfidenceMax] = useState("");
   const [fromDate, setFromDate] = useState("");
@@ -121,6 +122,20 @@ export default function AlertsPage() {
   const [acknowledging, setAcknowledging] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [familyId, setFamilyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showFilterSheet) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowFilterSheet(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showFilterSheet]);
 
   useEffect(() => {
     let cancelled = false;
@@ -358,10 +373,21 @@ export default function AlertsPage() {
 
   const totalPages = Math.max(1, Math.ceil(groupedAlerts.length / pageSize));
 
+  const activeFilterCount =
+    (q.trim() ? 1 : 0) +
+    (severity !== "all" ? 1 : 0) +
+    (deviceFilter !== "all" ? 1 : 0) +
+    (sortMode !== "newest" ? 1 : 0) +
+    (confidenceMin ? 1 : 0) +
+    (confidenceMax ? 1 : 0) +
+    (fromDate ? 1 : 0) +
+    (toDate ? 1 : 0);
+
   function clearFilters() {
     setQ("");
     setSeverity("all");
     setDeviceFilter("all");
+    setSortMode("newest");
     setConfidenceMin("");
     setConfidenceMax("");
     setFromDate("");
@@ -371,31 +397,38 @@ export default function AlertsPage() {
 
   return (
     <div className="container">
-      <div style={{ marginBottom: "1rem" }}>
-        <h1 style={{ margin: 0 }}>Alerts</h1>
-        <p style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.95rem" }}>
-          Click any alert to inspect details, acknowledge it, or adjust device rules.
-        </p>
+      <div className="alerts-header">
+        <div>
+          <h1 style={{ margin: 0 }}>Alerts</h1>
+          <p className="alerts-header-subtitle" style={{ margin: "0.25rem 0 0", color: "var(--muted)", fontSize: "0.95rem" }}>
+            Click any alert to inspect details, acknowledge it, or adjust device rules.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary alerts-mobile-filter-btn"
+          onClick={() => setShowFilterSheet(true)}
+          aria-label="Open alert filters"
+        >
+          <SlidersHorizontal size={15} />
+          Filters
+          {activeFilterCount > 0 && (
+            <span className="alerts-filter-count">{activeFilterCount}</span>
+          )}
+        </button>
       </div>
 
       {error && <div className="error" style={{ marginBottom: "1rem" }}>{error}</div>}
 
       <PushNotificationsCard />
 
-      <div className="card" style={{ marginBottom: "1rem", padding: "0.85rem 1rem" }}>
+      <div className="card alerts-filter-card" style={{ marginBottom: "1rem", padding: "0.85rem 1rem" }}>
         <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
           {/* Segmented review status control */}
           <div
             role="group"
             aria-label="Review status filter"
-            style={{
-              display: "inline-flex",
-              background: "var(--bg)",
-              padding: "0.2rem",
-              borderRadius: "0.5rem",
-              border: "1px solid var(--border)",
-              gap: "0.15rem",
-            }}
+            className="alerts-tabs"
           >
             {[
               { value: "unreviewed" as const, label: "Needs review" },
@@ -425,7 +458,8 @@ export default function AlertsPage() {
             })}
           </div>
 
-          <select
+          <div className="alerts-desktop-filters">
+            <select
             aria-label="Filter by severity"
             value={severity}
             onChange={(e) => { setSeverity(e.target.value); setPage(0); }}
@@ -495,10 +529,12 @@ export default function AlertsPage() {
               Clear
             </button>
           )}
+          </div>
         </div>
 
         {showMoreFilters && (
           <div
+            className="alerts-desktop-more-filters"
             style={{
               display: "flex",
               gap: "0.75rem",
@@ -558,6 +594,69 @@ export default function AlertsPage() {
           </div>
         )}
       </div>
+
+      {activeFilterCount > 0 && (
+        <div className="alerts-active-chips">
+          {q.trim() && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setQ(""); setPage(0); }}>
+              Search: &ldquo;{q.trim()}&rdquo;
+              <X size={12} />
+            </button>
+          )}
+          {severity !== "all" && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setSeverity("all"); setPage(0); }}>
+              Severity: {severity}
+              <X size={12} />
+            </button>
+          )}
+          {deviceFilter !== "all" && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setDeviceFilter("all"); setPage(0); }}>
+              Device: {deviceNameMap[deviceFilter] || deviceFilter.slice(0, 8)}
+              <X size={12} />
+            </button>
+          )}
+          {sortMode !== "newest" && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setSortMode("newest"); setPage(0); }}>
+              Sort: {sortMode === "oldest" ? "Oldest first" : "Most severe"}
+              <X size={12} />
+            </button>
+          )}
+          {confidenceMin && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setConfidenceMin(""); setPage(0); }}>
+              Min conf: {confidenceMin}%
+              <X size={12} />
+            </button>
+          )}
+          {confidenceMax && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setConfidenceMax(""); setPage(0); }}>
+              Max conf: {confidenceMax}%
+              <X size={12} />
+            </button>
+          )}
+          {fromDate && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setFromDate(""); setPage(0); }}>
+              From: {fromDate}
+              <X size={12} />
+            </button>
+          )}
+          {toDate && (
+            <button type="button" className="alerts-filter-chip" onClick={() => { setToDate(""); setPage(0); }}>
+              To: {toDate}
+              <X size={12} />
+            </button>
+          )}
+          {activeFilterCount >= 2 && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={clearFilters}
+              style={{ padding: "0.25rem 0.55rem", fontSize: "0.78rem", borderRadius: "9999px" }}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="card">
         {groupedAlerts.length > 0 && (
@@ -945,6 +1044,166 @@ export default function AlertsPage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+      )}
+
+      {showFilterSheet && (
+        <div
+          className="filter-sheet-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowFilterSheet(false);
+          }}
+        >
+          <div
+            className="filter-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Filter alerts"
+          >
+            <div className="filter-sheet-handle" />
+            <div className="filter-sheet-header">
+              <strong style={{ fontSize: "1rem" }}>Filters</strong>
+              <button
+                type="button"
+                className="secondary"
+                aria-label="Close filters"
+                onClick={() => setShowFilterSheet(false)}
+                style={{ padding: "0.3rem", border: "none" }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="filter-sheet-body">
+              <div>
+                <label htmlFor="mobile-alert-search">Search</label>
+                <input
+                  id="mobile-alert-search"
+                  type="text"
+                  placeholder="Search alerts…"
+                  value={q}
+                  onChange={(e) => { setQ(e.target.value); setPage(0); }}
+                  className="input"
+                />
+              </div>
+
+              <div className="filter-sheet-grid">
+                <div>
+                  <label htmlFor="mobile-alert-severity">Severity</label>
+                  <select
+                    id="mobile-alert-severity"
+                    value={severity}
+                    onChange={(e) => { setSeverity(e.target.value); setPage(0); }}
+                    className="input"
+                  >
+                    <option value="all">All severities</option>
+                    <option value="high">High</option>
+                    <option value="review">Review</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="mobile-alert-sort">Sort by</label>
+                  <select
+                    id="mobile-alert-sort"
+                    value={sortMode}
+                    onChange={(e) => { setSortMode(e.target.value as "newest" | "oldest" | "severity"); setPage(0); }}
+                    className="input"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="severity">Most severe first</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="mobile-alert-device">Device</label>
+                <select
+                  id="mobile-alert-device"
+                  value={deviceFilter}
+                  onChange={(e) => { setDeviceFilter(e.target.value); setPage(0); }}
+                  className="input"
+                >
+                  <option value="all">All devices</option>
+                  {family?.devices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {devicePersonMap[d.id] ? `${d.name} (${devicePersonMap[d.id]})` : d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="filter-sheet-grid">
+                <div>
+                  <label htmlFor="mobile-conf-min">Min conf %</label>
+                  <input
+                    id="mobile-conf-min"
+                    type="number"
+                    min={0}
+                    max={100}
+                    placeholder="0"
+                    value={confidenceMin}
+                    onChange={(e) => { setConfidenceMin(e.target.value); setPage(0); }}
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="mobile-conf-max">Max conf %</label>
+                  <input
+                    id="mobile-conf-max"
+                    type="number"
+                    min={0}
+                    max={100}
+                    placeholder="100"
+                    value={confidenceMax}
+                    onChange={(e) => { setConfidenceMax(e.target.value); setPage(0); }}
+                    className="input"
+                  />
+                </div>
+              </div>
+
+              <div className="filter-sheet-grid">
+                <div>
+                  <label htmlFor="mobile-from-date">From date</label>
+                  <input
+                    id="mobile-from-date"
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => { setFromDate(e.target.value); setPage(0); }}
+                    className="input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="mobile-to-date">To date</label>
+                  <input
+                    id="mobile-to-date"
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => { setToDate(e.target.value); setPage(0); }}
+                    className="input"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="filter-sheet-footer">
+              <button
+                type="button"
+                className="secondary"
+                disabled={activeFilterCount === 0}
+                onClick={clearFilters}
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFilterSheet(false)}
+                style={{ flex: 1 }}
+              >
+                Show {sortedGroups.length} alert{sortedGroups.length === 1 ? "" : "s"}
+              </button>
+            </div>
           </div>
         </div>
       )}

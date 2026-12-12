@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Send, Smartphone } from "lucide-react";
+import { Bell, BellOff, ChevronDown, ChevronUp, Send, Smartphone } from "lucide-react";
 import { api } from "@/lib/api";
 
 type MinSeverity = "low" | "medium" | "review" | "high";
@@ -28,7 +28,16 @@ function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string {
   return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const MIN_SEVERITY_LABELS: Record<MinSeverity, string> = {
+  low: "All alerts & check-ins",
+  medium: "Medium & above",
+  review: "Review & high risk",
+  high: "High risk only",
+};
+
 export default function PushNotificationsCard() {
+  const [checking, setChecking] = useState<boolean>(true);
+  const [expanded, setExpanded] = useState<boolean>(false);
   const [supported, setSupported] = useState<boolean>(true);
   const [needsIosInstall, setNeedsIosInstall] = useState<boolean>(false);
   const [insecureContext, setInsecureContext] = useState<boolean>(false);
@@ -42,47 +51,51 @@ export default function PushNotificationsCard() {
     let cancelled = false;
 
     async function init() {
-      if (typeof window === "undefined") return;
-
-      const ua = window.navigator.userAgent || "";
-      const isIos = /iPad|iPhone|iPod/.test(ua);
-      const isStandalone =
-        window.matchMedia("(display-mode: standalone)").matches ||
-        Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-      if (isIos && !isStandalone) {
-        if (!cancelled) setNeedsIosInstall(true);
-      }
-
-      if (!window.isSecureContext) {
-        if (!cancelled) {
-          setInsecureContext(true);
-          setSupported(false);
-        }
-        return;
-      }
-
-      const hasApis =
-        "serviceWorker" in window.navigator &&
-        "PushManager" in window &&
-        "Notification" in window;
-      if (!hasApis) {
-        if (!cancelled) setSupported(false);
-        return;
-      }
-
       try {
-        const reg = await window.navigator.serviceWorker.getRegistration("/sw.js");
-        const existingSub = reg ? await reg.pushManager.getSubscription() : null;
-        if (existingSub && !cancelled) {
-          setActiveEndpoint(existingSub.endpoint);
-          const serverSubs = await api.listPushSubscriptions();
-          const match = serverSubs.find((s) => s.endpoint === existingSub.endpoint);
-          if (match && !cancelled) {
-            setMinSeverity(match.min_severity);
-          }
+        if (typeof window === "undefined") return;
+
+        const ua = window.navigator.userAgent || "";
+        const isIos = /iPad|iPhone|iPod/.test(ua);
+        const isStandalone =
+          window.matchMedia("(display-mode: standalone)").matches ||
+          Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+        if (isIos && !isStandalone) {
+          if (!cancelled) setNeedsIosInstall(true);
         }
-      } catch {
-        // Non-fatal: user can still re-subscribe via button.
+
+        if (!window.isSecureContext) {
+          if (!cancelled) {
+            setInsecureContext(true);
+            setSupported(false);
+          }
+          return;
+        }
+
+        const hasApis =
+          "serviceWorker" in window.navigator &&
+          "PushManager" in window &&
+          "Notification" in window;
+        if (!hasApis) {
+          if (!cancelled) setSupported(false);
+          return;
+        }
+
+        try {
+          const reg = await window.navigator.serviceWorker.getRegistration("/sw.js");
+          const existingSub = reg ? await reg.pushManager.getSubscription() : null;
+          if (existingSub && !cancelled) {
+            setActiveEndpoint(existingSub.endpoint);
+            const serverSubs = await api.listPushSubscriptions();
+            const match = serverSubs.find((s) => s.endpoint === existingSub.endpoint);
+            if (match && !cancelled) {
+              setMinSeverity(match.min_severity);
+            }
+          }
+        } catch {
+          // Non-fatal: user can still re-subscribe via button.
+        }
+      } finally {
+        if (!cancelled) setChecking(false);
       }
     }
 
@@ -192,6 +205,44 @@ export default function PushNotificationsCard() {
     }
   }
 
+  if (checking) {
+    return null;
+  }
+
+  if (activeEndpoint && !expanded) {
+    return (
+      <div
+        className="card"
+        style={{
+          marginBottom: "0.75rem",
+          padding: "0.5rem 0.85rem",
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.4rem",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", minWidth: 0, flexWrap: "wrap" }}>
+            <Bell size={15} style={{ color: "var(--primary)", flexShrink: 0 }} />
+            <span style={{ fontWeight: 600, fontSize: "0.875rem" }}>Push alerts active</span>
+            <span style={{ fontSize: "0.8rem", color: "var(--muted)" }}>· {MIN_SEVERITY_LABELS[minSeverity]}</span>
+          </div>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setExpanded(true)}
+            style={{ padding: "0.25rem 0.6rem", fontSize: "0.8rem", flexShrink: 0 }}
+          >
+            Manage
+            <ChevronDown size={14} />
+          </button>
+        </div>
+        {statusMsg && <div style={{ fontSize: "0.82rem", color: "var(--primary)" }}>{statusMsg}</div>}
+        {errorMsg && <div className="error" style={{ fontSize: "0.82rem" }}>{errorMsg}</div>}
+      </div>
+    );
+  }
+
   return (
     <div
       className="card"
@@ -261,6 +312,15 @@ export default function PushNotificationsCard() {
               >
                 <BellOff size={14} />
                 Disable
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setExpanded(false)}
+                style={{ padding: "0.4rem 0.75rem", fontSize: "0.85rem" }}
+              >
+                Done
+                <ChevronUp size={14} />
               </button>
             </>
           )}
